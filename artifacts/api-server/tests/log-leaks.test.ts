@@ -12,10 +12,10 @@
 // no fixture data used elsewhere in the suite.
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
-import { setup, request, accounts as a } from "./support.js";
-import { engine, db } from "./database.js";
+import { eq, sql, and } from "drizzle-orm";
+import { setup, request, accounts as a, departmentIds } from "./support.js";
+import { engine, db, departmentConfigsTable, departmentCatalogTable } from "./database.js";
 import { _arogya } from "../src/lib/arogya.js";
-import { sql } from "drizzle-orm";
 
 process.env.NODE_ENV = "production";
 process.env.LOG_LEVEL = "error";
@@ -131,4 +131,96 @@ test("forced POST /:studentId/academic-logs failure never writes the topic or de
   console.log("academic-log forced-failure response ->", response.status, JSON.stringify(response.body));
   assert.equal(response.status, 500);
   assert.ok(!output.includes(marker), "the academic log topic reached the console");
+});
+
+test("forced POST /:studentId/clinical-works failure never writes the patient fields to the console", async () => {
+  // Per-test setup: enable Clinical Works for fixture index 2 (Cardiology / a.student2 / a.faculty2).
+  const [prevConfig] = await db.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable)
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+  await db.update(departmentConfigsTable)
+    .set({ enabledFeatures: { procedureExperience: true, clinicalWorks: true, hideCaseLogs: true, hideProcedureLogs: true } })
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+  await db.insert(departmentCatalogTable).values(
+    { departmentId: departmentIds[2], kind: "clinical_work_category", name: "CT scan", value: "ct_scan" }
+  );
+
+  let response: { status: number; body: any };
+  let output: string;
+  try {
+    await db.execute(sql`ALTER TABLE clinical_work_logs ADD CONSTRAINT force_fail_cw_post CHECK (false) NOT VALID`);
+    try {
+      ({ result: response, output } = await captureConsole(() =>
+        call("/students/" + a.student2.studentId + "/clinical-works", "student2", "POST",
+          { supervisorId: a.faculty2.id, date: "2026-09-01", category: "ct_scan",
+            patientAge: "F1-MARKER-AGE", patientSex: "female", caseNumber: "F1-MARKER-CASE",
+            clinicalFindings: "F1-MARKER-FINDINGS", competency: "observed" })));
+    } finally {
+      await db.execute(sql`ALTER TABLE clinical_work_logs DROP CONSTRAINT force_fail_cw_post`);
+    }
+  } finally {
+    await db.update(departmentConfigsTable)
+      .set({ enabledFeatures: prevConfig.enabledFeatures })
+      .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+    await db.delete(departmentCatalogTable)
+      .where(and(
+        eq(departmentCatalogTable.departmentId, departmentIds[2]),
+        eq(departmentCatalogTable.kind, "clinical_work_category"),
+        eq(departmentCatalogTable.value, "ct_scan")
+      ));
+  }
+
+  console.log("clinical-works POST forced-failure response ->", response!.status, JSON.stringify(response!.body));
+  assert.equal(response!.status, 500);
+  assert.deepEqual(response!.body, { message: "Internal server error" });
+  assert.ok(!output!.includes("F1-MARKER"), "a clinical work patient field reached the console");
+});
+
+test("forced PATCH /:studentId/clinical-works/:logId failure never writes the patient fields to the console", async () => {
+  // Per-test setup: enable Clinical Works for fixture index 2 (Cardiology / a.student2 / a.faculty2).
+  const [prevConfig] = await db.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable)
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+  await db.update(departmentConfigsTable)
+    .set({ enabledFeatures: { procedureExperience: true, clinicalWorks: true, hideCaseLogs: true, hideProcedureLogs: true } })
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+  await db.insert(departmentCatalogTable).values(
+    { departmentId: departmentIds[2], kind: "clinical_work_category", name: "CT scan", value: "ct_scan" }
+  );
+
+  let response: { status: number; body: any };
+  let output: string;
+  try {
+    // Create a valid seed entry first (no constraint present).
+    const created = await call("/students/" + a.student2.studentId + "/clinical-works", "student2", "POST",
+      { supervisorId: a.faculty2.id, date: "2026-09-01", category: "ct_scan",
+        patientAge: "54", patientSex: "female", caseNumber: "F1-CW-SEED",
+        clinicalFindings: "Seed entry for PATCH leak test", competency: "observed" });
+    assert.equal(created.status, 201);
+    const id: number = created.body.id;
+
+    await db.execute(sql`ALTER TABLE clinical_work_logs ADD CONSTRAINT force_fail_cw_patch CHECK (false) NOT VALID`);
+    try {
+      ({ result: response, output } = await captureConsole(() =>
+        call("/students/" + a.student2.studentId + "/clinical-works/" + id, "student2", "PATCH",
+          { clinicalFindings: "F1-MARKER-FINDINGS-PATCH" })));
+    } finally {
+      await db.execute(sql`ALTER TABLE clinical_work_logs DROP CONSTRAINT force_fail_cw_patch`);
+    }
+  } finally {
+    await db.update(departmentConfigsTable)
+      .set({ enabledFeatures: prevConfig.enabledFeatures })
+      .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+    await db.delete(departmentCatalogTable)
+      .where(and(
+        eq(departmentCatalogTable.departmentId, departmentIds[2]),
+        eq(departmentCatalogTable.kind, "clinical_work_category"),
+        eq(departmentCatalogTable.value, "ct_scan")
+      ));
+  }
+
+  console.log("clinical-works PATCH forced-failure response ->", response!.status, JSON.stringify(response!.body));
+  assert.equal(response!.status, 500);
+  assert.deepEqual(response!.body, { message: "Internal server error" });
+  assert.ok(!output!.includes("F1-MARKER"), "a clinical work patient field reached the console");
 });
