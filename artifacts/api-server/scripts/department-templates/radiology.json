@@ -347,10 +347,6 @@
       "value": "Guided procedures (CT / USG) - Guided Abscess Drainage"
     },
     {
-      "kind": "clinical_work_category",
-      "name": "Emergencies"
-    },
-    {
       "kind": "clinical_work_subtype",
       "name": "Abdominal",
       "parentValue": "Emergencies",

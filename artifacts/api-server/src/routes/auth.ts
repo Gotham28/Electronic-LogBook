@@ -241,7 +241,9 @@ router.post("/login", validate(z.object({ username: z.string().trim().min(1).max
   res.json({ ...await sessionProfile(user.id), token });
 });
 
-router.get("/me", requireAuth, async (req, res) => { res.json(await sessionProfile(req.user!.id)); });
+router.get("/me", requireAuth, async (req, res) => {
+  res.json({ ...await sessionProfile(req.user!.id), impersonated: req.tokenClaims?.impersonatedBy !== undefined });
+});
 // Bumps sessionVersion (same mechanism as change-password below and admin.ts's
 // deactivate/reactivate), so a token captured before logout is rejected by requireAuth's
 // account.sessionVersion check (middlewares/auth.ts:51) rather than staying valid for the

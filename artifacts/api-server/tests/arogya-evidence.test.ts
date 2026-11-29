@@ -47,13 +47,16 @@ test("A. POST /arogya/appraisal-draft/:studentId access controls", async () => {
   const orig = _arogya.call;
   _arogya.call = async () => ({ reply: JSON.stringify({ facultyRemarks: "Good", remediationSuggestions: "Read" }), tokenCount: 15 });
 
+  await db.update(studentsTable).set({ mentorId: a.faculty0.id }).where(eq(studentsTable.id, a.student0.studentId!));
   const studentBase = "/arogya/appraisal-draft/" + a.student0.studentId;
   
   const unauthenticated = await call(studentBase, undefined, "POST");
   const residentCaller = await call(studentBase, "student0", "POST");
   const wrongDeptProfessor = await call(studentBase, "faculty1", "POST");
   const wrongDeptHod = await call(studentBase, "hod1", "POST");
+  const nonMentorProfessor = await call(studentBase, "faculty20", "POST");
   const sameDeptProfessor = await call(studentBase, "faculty0", "POST");
+  const sameDeptHod = await call(studentBase, "hod0", "POST");
   const nonexistent = await call("/arogya/appraisal-draft/" + NONEXISTENT_STUDENT_ID, "faculty0", "POST");
 
   const nullDeptProf = await createAccount("admin", null, "admin-null-dept");
@@ -63,7 +66,9 @@ test("A. POST /arogya/appraisal-draft/:studentId access controls", async () => {
   console.log("Appraisal Draft 403 resident ->", residentCaller.status);
   console.log("Appraisal Draft 403 wrong dept prof ->", wrongDeptProfessor.status);
   console.log("Appraisal Draft 403 wrong dept hod ->", wrongDeptHod.status);
-  console.log("Appraisal Draft 200 correct dept prof ->", sameDeptProfessor.status);
+  console.log("Appraisal Draft 403 same dept non-mentor prof ->", nonMentorProfessor.status);
+  console.log("Appraisal Draft 200 mentor prof ->", sameDeptProfessor.status);
+  console.log("Appraisal Draft 200 same dept hod ->", sameDeptHod.status);
   console.log("Appraisal Draft 404 nonexistent student ->", nonexistent.status);
   console.log("Appraisal Draft 403 null department ->", nullDept.status);
 
@@ -71,7 +76,9 @@ test("A. POST /arogya/appraisal-draft/:studentId access controls", async () => {
   assert.equal(residentCaller.status, 403);
   assert.equal(wrongDeptProfessor.status, 403);
   assert.equal(wrongDeptHod.status, 403);
+  assert.equal(nonMentorProfessor.status, 403);
   assert.equal(sameDeptProfessor.status, 200);
+  assert.equal(sameDeptHod.status, 200);
   assert.equal(nonexistent.status, 404);
   assert.equal(nullDept.status, 403);
 
@@ -143,6 +150,7 @@ async function captureConsole<T>(run: () => Promise<T>): Promise<{ result: T; ou
 }
 
 test("F & G: SEC-11 (appraisal-draft) leak test", async () => {
+  await db.update(studentsTable).set({ mentorId: a.faculty0.id }).where(eq(studentsTable.id, a.student0.studentId!));
   const orig = _arogya.call;
   let interceptedFacts: any;
   

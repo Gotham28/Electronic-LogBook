@@ -12,6 +12,7 @@ let runtime: Awaited<ReturnType<typeof setup>>;
 let procedureId: number;
 let logId: number;
 let setupSql: string;
+const setupFor = (departmentId: number) => setupSql.replaceAll(":'department_id'", `'${departmentId}'`);
 const path = () => `/students/${accounts.student0.studentId}/procedure-logs`;
 const valid = () => ({ procedureName: "Synthetic procedure", procedureGroup: "Synthetic group", date: "2026-11-07",
   patientAge: "30 years", sex: "Male", patientUhid: "DEIDENTIFIED-FIXTURE-001", diagnosis: "Synthetic indication",
@@ -35,8 +36,8 @@ before(async () => {
     configSourceDepartmentId: departmentIds[0] }).where(eq(departmentsTable.id, departmentIds[2]));
   await db.update(departmentConfigsTable).set({ enabledFeatures: { keepExistingFlag: true } })
     .where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
-  await engine.exec(setupSql);
-  await engine.exec(setupSql);
+  await engine.exec(setupFor(departmentIds[0]));
+  await engine.exec(setupFor(departmentIds[0]));
   const created = await request(runtime.base, "/admin/department/procedures", accounts.hod0, "POST", {
     name: "Synthetic procedure", group: "Synthetic group", required: 0,
   });
@@ -52,17 +53,60 @@ after(async () => {
   await engine.close();
 });
 
-test("the supplied SQL creates Surgery, its config and exactly the four requested role codes", async () => {
+test("the supplied SQL configures an existing Surgery department, its config and exactly the four requested role codes", async () => {
   const isolated = new PGlite();
   try {
     await applyMigrations(migrationConnection(isolated));
-    await isolated.exec(setupSql);
-    await isolated.exec(setupSql);
+    const collegeRes = await isolated.query<{ id: number }>(
+      "INSERT INTO colleges (name, code) VALUES ('Synthetic College', 'synthetic-college') RETURNING id"
+    );
+    const collegeId = collegeRes.rows[0].id;
+    const deptRes = await isolated.query<{ id: number }>(
+      `INSERT INTO departments (name, code, is_test, college_id) VALUES ('Surgery', 'SURG', false, ${collegeId}) RETURNING id`
+    );
+    const surgeryId = deptRes.rows[0].id;
+    await isolated.exec(setupFor(surgeryId));
+    await isolated.exec(setupFor(surgeryId));
     const departments = await isolated.query<{ name: string; code: string }>("SELECT name, code FROM departments WHERE code = 'SURG'");
     assert.deepEqual(departments.rows, [{ name: "Surgery", code: "SURG" }]);
     const roles = await isolated.query<{ value: string }>("SELECT value FROM department_catalog WHERE kind = 'competency_level' ORDER BY value");
     assert.deepEqual(roles.rows.map((row) => row.value), ["A", "O", "PI", "PS"]);
+    const departmentsCount = await isolated.query<{ count: number | string }>("SELECT count(*) AS count FROM departments");
+    assert.equal(Number(departmentsCount.rows[0].count), 1);
   } finally { await isolated.close(); }
+});
+
+test("the supplied SQL refuses a missing, non-Surgery or test department", async () => {
+  const isolated = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(isolated));
+    const collegeRes = await isolated.query<{ id: number }>(
+      "INSERT INTO colleges (name, code) VALUES ('Synthetic College', 'synthetic-college') RETURNING id"
+    );
+    const collegeId = collegeRes.rows[0].id;
+    const medRes = await isolated.query<{ id: number }>(
+      `INSERT INTO departments (name, code, is_test, college_id) VALUES ('Medicine', 'MED', false, ${collegeId}) RETURNING id`
+    );
+    const medicineId = medRes.rows[0].id;
+    const testSurgRes = await isolated.query<{ id: number }>(
+      `INSERT INTO departments (name, code, is_test, college_id) VALUES ('Surgery', 'SURG-T', true, ${collegeId}) RETURNING id`
+    );
+    const testSurgeryId = testSurgRes.rows[0].id;
+
+    await assert.rejects(isolated.exec(setupFor(medicineId)));
+    await isolated.exec("ROLLBACK");
+    await assert.rejects(isolated.exec(setupFor(testSurgeryId)));
+    await isolated.exec("ROLLBACK");
+    await assert.rejects(isolated.exec(setupFor(999999)));
+    await isolated.exec("ROLLBACK");
+
+    const countRes = await isolated.query<{ count: number | string }>(
+      "SELECT count(*) AS count FROM department_catalog WHERE kind = 'competency_level'"
+    );
+    assert.equal(Number(countRes.rows[0].count), 0);
+  } finally {
+    await isolated.close();
+  }
 });
 
 test("setup can be rerun and preserves other configuration flags", async () => {

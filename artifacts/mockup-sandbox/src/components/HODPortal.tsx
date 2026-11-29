@@ -4,7 +4,6 @@ import { useLocation } from "wouter";
 import {
   CheckCircle2,
   Clock,
-  AlertTriangle,
   UserCheck,
   Users,
   XCircle,
@@ -16,7 +15,6 @@ import {
   BookOpen,
   GraduationCap,
   Search,
-  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -153,10 +151,6 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
   const [rosterLoading, setRosterLoading] = React.useState(false);
   const [rosterError, setRosterError] = React.useState<string | null>(null);
   const rosterRequest = React.useRef(0);
-
-  const [userToDelete, setUserToDelete] = React.useState<{id: number, name: string, role: string} | null>(null);
-  const [deletingUser, setDeletingUser] = React.useState(false);
-  const [deleteUserError, setDeleteUserError] = React.useState<string | null>(null);
 
   // Roster Filters
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -336,30 +330,6 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
     }
   };
 
-  const handleHardDeleteUser = async () => {
-    if (!userToDelete) return;
-    setDeletingUser(true);
-    setDeleteUserError(null);
-    try {
-      const res: any = await apiDelete(`/api/admin/users/${userToDelete.id}/hard`);
-      
-      let deletedCount = 0;
-      if (res?.deletedRecords) {
-        deletedCount = Object.values(res.deletedRecords).reduce((acc: number, val: any) => acc + (typeof val === 'number' ? val : 0), 0) as number;
-      }
-      
-      const summary = deletedCount > 0 ? ` (${deletedCount} related records removed)` : "";
-      toast.success(`${userToDelete.name} permanently deleted${summary}`);
-      
-      setUserToDelete(null);
-      await fetchRoster();
-    } catch (err: any) {
-      setDeleteUserError(err.message || "Failed to permanently delete user");
-    } finally {
-      setDeletingUser(false);
-    }
-  };
-
   const reactivateUser = async (id: number, name: string) => {
     if (!window.confirm(`Restore department access for ${name}?`)) return;
     try {
@@ -522,60 +492,6 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
           ) : (
             <>
               {isDemoMode() && analyticsData && <DemoLogStatsChart logStats={analyticsData.logStats} />}
-              {userToDelete && (
-                <Card className="border-status-border bg-status shadow-sm mb-6">
-                  <CardContent className="p-4">
-                    <div className="flex items-start gap-3">
-                      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-status">
-                        <AlertTriangle className="h-4 w-4 text-status-foreground" />
-                      </div>
-                      <div className="flex-1 space-y-3">
-                        <div>
-                          <h4 className="font-semibold text-status-foreground">Permanently delete {userToDelete.name}?</h4>
-                          <p className="text-sm text-status-foreground mt-1 leading-relaxed">
-                            This will <strong>permanently delete</strong> the {userToDelete.role} and <strong>all</strong> of their associated data. This action is <strong>irreversible</strong>.
-                          </p>
-                          {userToDelete.role === "student" ? (
-                            <ul className="text-sm text-status-foreground mt-1 ml-4 list-disc space-y-0.5">
-                              <li>Their account and profile</li>
-                              <li>All of their clinical logs, case logs, and procedures</li>
-                              <li>Their assessments, appraisals, and attendance records</li>
-                              <li>Their leave records and applications</li>
-                              <li>Their thesis milestones and research records</li>
-                            </ul>
-                          ) : (
-                            <ul className="text-sm text-status-foreground mt-1 ml-4 list-disc space-y-0.5">
-                              <li>Their account and profile</li>
-                              <li>Any assignment types and assignments they created</li>
-                              <li><strong>Every clinical and academic record belonging to OTHER students</strong> where this faculty appears as reviewer, verifier, or supervisor</li>
-                              <li>Their assessments and appraisals of students</li>
-                            </ul>
-                          )}
-                        </div>
-
-                        {deleteUserError && (
-                          <div className="p-3 bg-status border border-status-border rounded-md text-sm text-status-foreground font-medium">
-                            {deleteUserError}
-                          </div>
-                        )}
-
-                        <div className="flex gap-2 justify-end">
-                          <Button type="button" variant="outline" onClick={() => { setUserToDelete(null); setDeleteUserError(null); }}>
-                            Cancel
-                          </Button>
-                          <Button
-                            onClick={handleHardDeleteUser}
-                            disabled={deletingUser}
-                            className="bg-destructive hover:bg-deep text-white"
-                          >
-                            {deletingUser ? "Deleting..." : `Yes, permanently delete ${userToDelete.name}`}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard label="Approved students" value={roster?.students.filter((student) => student.status === "approved").length ?? 0} />
                 {(() => {
@@ -666,9 +582,6 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                                 <Button size="sm" variant="outline" onClick={() => s.status === "rejected" ? reactivateUser(s.id, s.fullName) : removeUser(s.id, s.fullName)} className="text-status-foreground border-forest hover:bg-status">
                                   <XCircle className="h-4 w-4 mr-1" /> {s.status === "rejected" ? "Reactivate" : "Deactivate"}
                                 </Button>
-                                <Button size="sm" variant="outline" onClick={() => { setUserToDelete({ id: s.id, name: s.fullName, role: "student" }); setDeleteUserError(null); }} className="text-status-foreground border-forest hover:bg-status">
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
                               </div>
                             </TableCell>
                           </TableRow>
@@ -711,9 +624,6 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                               <div className="flex justify-end gap-2">
                                 <Button size="sm" variant="outline" onClick={() => p.status === "rejected" ? reactivateUser(p.id, p.fullName) : removeUser(p.id, p.fullName)} className="text-status-foreground border-forest hover:bg-status">
                                   <XCircle className="h-4 w-4 mr-1" /> {p.status === "rejected" ? "Reactivate" : "Deactivate"}
-                                </Button>
-                                <Button size="sm" variant="outline" onClick={() => { setUserToDelete({ id: p.id, name: p.fullName, role: "professor" }); setDeleteUserError(null); }} className="text-status-foreground border-forest hover:bg-status">
-                                  <Trash2 className="h-4 w-4" />
                                 </Button>
                               </div>
                             </TableCell>

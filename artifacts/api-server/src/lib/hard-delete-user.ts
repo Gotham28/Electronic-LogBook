@@ -3,8 +3,7 @@ import { psychiatryEntriesTable } from "@workspace/db";
 import { usersTable, studentsTable, caseLogsTable, procedureLogsTable, academicLogsTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable, supportTicketsTable } from "@workspace/db";
 
 // Permanently deletes a student or professor and every row tied to them, inside
-// the caller's transaction. Shared by the HOD route (DELETE /api/admin/users/:id/hard)
-// and the admin route (DELETE /api/superadmin/users/:id/hard).
+// the caller's transaction. Used by the admin route (DELETE /api/superadmin/users/:id/hard).
 //
 // targetUserId is a usersTable.id. For a student, the studentsTable.id is resolved
 // from it here, never taken from the caller (AGENTS.md §4).

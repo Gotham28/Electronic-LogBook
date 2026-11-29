@@ -3,7 +3,7 @@ import { and, count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireAuth, requireDepartment, requireRole } from "../middlewares/auth.js";
 import { _arogya, checkAndIncrementLimit, buildProgressFacts, buildAppraisalFacts } from "../lib/arogya.js";
-import { callerCanAccessStudent, findStudent } from "../lib/appraisals.js";
+import { callerCanAccessStudent, callerCanWriteForStudent, findStudent } from "../lib/appraisals.js";
 import { buildDepartmentReportFacts } from "../lib/department-report.js";
 import { assistantUsageEventsTable, db, departmentsTable, studentsTable, usersTable, type ProcedureType } from "@workspace/db";
 import { getDepartmentFeatures } from "../lib/department-features.js";
@@ -494,9 +494,9 @@ router.post("/appraisal-draft/:studentId", requireAuth, trackMochiRequest("appra
       return;
     }
 
-    // Step 5: access control — department match only (mentor relationship not required for draft)
-    if (student.departmentId !== req.user!.departmentId) {
-      res.status(403).json({ error: "Student is outside your department." });
+    // Step 5: access control — same-department HOD or the resident's mentor
+    if (!callerCanWriteForStudent(req.user!, student)) {
+      res.status(403).json({ error: "Only the resident's mentor or the HOD can draft this appraisal." });
       return;
     }
 

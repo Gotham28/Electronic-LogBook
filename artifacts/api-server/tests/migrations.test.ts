@@ -13,7 +13,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 40);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -41,6 +41,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     assert.equal((await database.query<any>("SELECT to_regclass('department_name_change_notifications') AS table_name")).rows[0].table_name, "department_name_change_notifications");
     assert.equal((await database.query<any>("SELECT to_regclass('name_change_email_outbox') AS table_name")).rows[0].table_name, "name_change_email_outbox");
     assert.equal((await database.query<any>("SELECT count(*) AS count FROM pg_indexes WHERE indexname = 'audit_profile_name_history_idx'")).rows[0].count, 1);
+    assert.equal((await database.query<any>("SELECT count(*) AS count FROM pg_indexes WHERE indexname = 'appraisals_student_quarter_year_unique'")).rows[0].count, 1);
     await database.query("UPDATE elogbook_migrations SET checksum = 'tampered' WHERE name = '0002_departments_assignments.sql'");
     await assert.rejects(applyMigrations(migrationConnection(database)), /checksum differs/);
   } finally { await database.close(); }
@@ -110,6 +111,48 @@ test("ambiguous legacy memberships and duplicate HODs abort the entire migration
   } finally { await database.close(); }
 });
 
+test("migration 0041 enforces unique (student_id, quarter, year) on appraisals with SQLSTATE 23505", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+    const { rows: [indexRow] } = await database.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM pg_indexes WHERE indexname = 'appraisals_student_quarter_year_unique'",
+    );
+    assert.equal(indexRow.count, 1);
+
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Test Dept', 'TEST-0040', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [prof] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test Prof', 'prof0040@example.test', 'professor', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [studentUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test Student', 'student0040@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2026', 'REG-0040', '2026-01-01', 'KUHS-0040', 'Test Dept') RETURNING id",
+      [studentUser.id],
+    );
+
+    await database.query(
+      "INSERT INTO appraisals (student_id, evaluator_id, quarter, year) VALUES ($1, $2, 1, 2026)",
+      [student.id, prof.id],
+    );
+    await assert.rejects(
+      database.query(
+        "INSERT INTO appraisals (student_id, evaluator_id, quarter, year) VALUES ($1, $2, 1, 2026)",
+        [student.id, prof.id],
+      ),
+      (error: any) => error?.code === "23505",
+    );
+  } finally {
+    await database.close();
+  }
+});
 
 test("historical 0039 checksum allows pending 0040 without rewriting history and rejects unknown checksums", async () => {
   const database = new PGlite();
@@ -129,7 +172,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 40);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
