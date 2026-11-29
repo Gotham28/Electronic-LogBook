@@ -1,3 +1,4 @@
+import { CompletionTargets } from "@/components/CompletionTargets";
 import * as React from "react";
 import { ProcedureClinicalDetails } from "@/components/ProcedureClinicalDetails";
 import { AcademicRecordDetails } from "@/components/AcademicRecordDetails";
@@ -153,7 +154,16 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   const dynamicProcedureFields = Boolean(config?.enabledFeatures?.dynamicProcedureFields);
   const activeProcedureFields = dynamicProcedureFields ? (procedureFields ?? []) : undefined;
   const showProcedureDetails = dynamicProcedureFields || !!config?.enabledFeatures?.procedureClinicalDetails || deptProcedures.some((item) => item.requiredLogFields?.length);
-  const canVerifyCompetency = Boolean(config?.enabledFeatures?.procedureExperience)
+  const [policy, setPolicy] = React.useState<{enrolled:boolean;roles?:string[]}>();
+  React.useEffect(() => {
+    let active = true;
+    setPolicy(undefined);
+    const load = isDemoMode() ? Promise.resolve({enrolled:false}) : apiGet("/api/completion/policy");
+    load.then(p => { if(active) setPolicy(p); }).catch(() => { if(active) toast.error("Could not load procedure review settings"); });
+    return () => { active = false; };
+  }, [currentUser?.departmentId]);
+  const roleChoices = React.useMemo(() => policy?.enrolled ? (policy.roles ?? []).map((value,i)=>({id:i,value,name:value})) : competencyLevels, [policy,competencyLevels]);
+  const canVerifyCompetency = policy?.enrolled || Boolean(config?.enabledFeatures?.procedureExperience)
     && (!dynamicProcedureFields || Boolean(activeProcedureFields?.some((f) => f.id === "competencyLevel") && competencyLevels.length > 0));
   const microbiologyCaseFields = Boolean(config?.enabledFeatures?.microbiologyCaseFields);
   // Behaviour comes only from the department's stored settings. A mentee always belongs to the viewer's department.
@@ -312,8 +322,8 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
   // Reset competencyOverride to default level when navigating to a new queue item or active competency list changes
   React.useEffect(() => {
-    setCompetencyOverride(competencyLevels[0]?.value ?? "");
-  }, [currentIndex, competencyLevels]);
+    setCompetencyOverride(policy?.enrolled ? "" : competencyLevels[0]?.value ?? "");
+  }, [currentIndex, reviews[currentIndex]?.dbId, policy, competencyLevels]);
 
   // ── Fetch /logs and /progress in parallel when selectedMentee changes ────────
   React.useEffect(() => {
@@ -438,6 +448,9 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
   const handleReviewAction = async (status: "verified" | "rejected") => {
     if (!currentItem || isSubmitting) return;
+    if (currentItem.logType === "procedure" && status === "verified" && (!policy || (policy.enrolled && !competencyOverride))) {
+      toast.error("Confirm the role performed before verifying"); return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -849,13 +862,13 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                   <CardContent className="p-4 space-y-4">
                     {currentItem.type === "Procedure" && canVerifyCompetency && (
                       <div className="space-y-2">
-                        <label className="text-xs font-semibold text-ink">Verified Competency Level</label>
+                        <label className="text-xs font-semibold text-ink">{policy?.enrolled ? "Confirm role performed" : "Verified Competency Level"}</label>
                         <Select value={competencyOverride} onValueChange={setCompetencyOverride}>
                           <SelectTrigger className="text-xs">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {competencyLevels.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
+                            {roleChoices.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
                           </SelectContent>
                         </Select>
                         <p className="text-[10px] text-helper">Available only while reviewing procedure logs.</p>
@@ -1228,7 +1241,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                       </Button>
                     </div>
                   ) : menteeProgress ? (
-                    <ProgressTabContent
+                    <ProgressTabContent studentId={selectedMentee.id}
                       progress={menteeProgress}
                       deptCaseCategories={deptCaseCategories}
                       deptProcedures={deptProcedures}
@@ -1584,11 +1597,15 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                                           </section>
                                         )}
                                         {/* Inline review action form - only for pending logs the caller is authorised to review */}
-                                        {log.status === "pending" && (callerIsHod || currentUser?.role === "hod" || log.supervisorId === currentUser?.id) && (
+                                        {(log.status === "pending" || (policy?.enrolled && log.status==="verified" && (!log.facultyVerifiedLevel || !log.reviewedAt || !log.reviewedBy))) && (callerIsHod || currentUser?.role === "hod" || log.supervisorId === currentUser?.id) && (
                                           <ProcedureLogReviewForm
                                             logId={log.id}
                                             studentId={selectedMentee.id}
-                                            competencyLevels={competencyLevels}
+                                            correction={log.status==="verified"}
+                                            reviewedAt={log.reviewedAt}
+                                            pilot={policy?.enrolled}
+                                            policyLoaded={!!policy}
+                                            competencyLevels={roleChoices}
                                             procedureExperience={canVerifyCompetency}
                                             initialCompetency={log.competencyLevel ?? log.competencyDeclared}
                                             onDone={async () => {
@@ -2092,7 +2109,7 @@ function FilterBanner({
 type DeptProcedure = { id: number; name: string; group: string; required: number };
 type CatalogItem = { id: number; name: string; value: string; required: number; period: "total" | "month" };
 
-function ProgressTabContent({
+function ProgressTabContent({ studentId,
   progress,
   deptCaseCategories,
   deptProcedures,
@@ -2109,6 +2126,7 @@ function ProgressTabContent({
   setShowAllAcadBars,
   onBarClick,
 }: {
+  studentId: number;
   progress: MenteeProgress;
   deptCaseCategories: CatalogItem[];
   deptProcedures: DeptProcedure[];
@@ -2403,6 +2421,7 @@ function ProgressTabContent({
       {/* ── Section 2: Procedures (grouped) ── */}
       {showProcedures && <div data-tour="faculty-progress-procedures" className="space-y-3">
         <h3 className="text-sm font-semibold text-ink">Procedures</h3>
+        <CompletionTargets studentId={studentId} revision={progress} legacy={<>
         {procBarItems.length === 0 ? (
           <p className="text-xs text-helper rounded-xl border border-dashed border-line-soft p-4 text-center">
             No procedures configured for this department.
@@ -2439,6 +2458,7 @@ function ProgressTabContent({
             )}
           </>
         )}
+        </>} />
       </div>}
 
       {/* ── Section 3: Clinical Work ── */}
@@ -3028,14 +3048,14 @@ function AssessmentEditForm({ assessment, studentId, busy, onDone }: {
 // ── ProcedureLogReviewForm ─────────────────────────────────────────────────────────
 
 function ProcedureLogReviewForm({
-  logId,
+  correction, reviewedAt, pilot, policyLoaded, logId,
   studentId,
   competencyLevels,
   procedureExperience,
   initialCompetency,
   onDone,
 }: {
-  logId: number;
+  correction?:boolean; reviewedAt?:string|null; pilot?: boolean; policyLoaded: boolean; logId: number;
   studentId: number;
   competencyLevels: any[];
   procedureExperience: boolean;
@@ -3044,21 +3064,26 @@ function ProcedureLogReviewForm({
 }) {
   const [remarks, setRemarks] = React.useState("");
   const defaultCompetency = React.useMemo(() => {
+    if (pilot) return "";
     if (initialCompetency && competencyLevels?.some((c) => c.value === initialCompetency)) {
       return initialCompetency;
     }
     return competencyLevels?.[0]?.value || "";
-  }, [initialCompetency, competencyLevels]);
+  }, [initialCompetency, competencyLevels,pilot]);
   const [competencyOverride, setCompetencyOverride] = React.useState(defaultCompetency);
   React.useEffect(() => {
     setCompetencyOverride(defaultCompetency);
-  }, [defaultCompetency]);
+  }, [defaultCompetency,logId]);
   const [submitting, setSubmitting] = React.useState(false);
 
   async function submit(status: "verified" | "rejected") {
+    if(status==="verified" && (!policyLoaded || (pilot && !competencyOverride))) {toast.error("Confirm the role performed");return;}
     setSubmitting(true);
     try {
-      await apiPatch(`/api/logs/procedure/${logId}/review`, {
+      if(correction){
+        if(status!=="verified")throw new Error("Only the confirmed role can be corrected.");
+        await apiPost("/api/completion/procedures/"+logId+"/confirm-role",{role:competencyOverride,expectedReviewedAt:reviewedAt??null});
+      } else await apiPatch(`/api/logs/procedure/${logId}/review`, {
         status,
         comments: remarks || undefined,
         ...(procedureExperience && competencyOverride ? { facultyVerifiedLevel: competencyOverride } : {}),

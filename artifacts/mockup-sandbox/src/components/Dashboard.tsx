@@ -57,7 +57,9 @@ export function Dashboard() {
       setIsLoading(true);
       setError(null);
       const logsData = await apiGet(`/api/students/${user.studentProfileId}/logs`);
-      setLogs(logsData);
+      const completion = isDemoMode() ? {enrolled:false} : await apiGet("/api/completion/students/"+user.studentProfileId);
+      if(typeof completion?.enrolled!=="boolean")throw new Error("Could not confirm procedure targets.");
+      setLogs({...logsData,completion});
     } catch (err: any) {
       setError(err.message || "Failed to load dashboard data");
     } finally {
@@ -128,7 +130,9 @@ export function Dashboard() {
   const clinicalTarget = clinicalWorkCategories.filter((item) => item.period === "total").reduce((sum, item) => sum + item.required, 0);
   const allCategories = [
     { label: "Clinical cases", logged: logs.caseLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredCases ?? 0, verified: logs.caseLogs?.filter((l: any) => l.status === "verified").length || 0, icon: FileText, href: "/cases", hasTarget: deptConfig?.requiredCases !== null && deptConfig?.requiredCases !== undefined },
-    { label: "Procedures", logged: logs.procedureLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredProcedures ?? 0, verified: logs.procedureLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/procedures", hasTarget: deptConfig?.requiredProcedures !== null && deptConfig?.requiredProcedures !== undefined },
+    logs.completion?.enrolled ? {label:"Procedure target credit", logged:logs.completion.summary?.logged??0,
+      required:logs.completion.summary?.requiredTotal??0,verified:logs.completion.summary?.creditedTowardTotal??0,
+      icon:Stethoscope,href:"/procedures",hasTarget:!!logs.completion.summary} : { label: "Procedures", logged: logs.procedureLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredProcedures ?? 0, verified: logs.procedureLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/procedures", hasTarget: deptConfig?.requiredProcedures !== null && deptConfig?.requiredProcedures !== undefined },
     { label: "Clinical work", logged: logs.clinicalWorkLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: clinicalTarget, verified: logs.clinicalWorkLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/clinical-works", hasTarget: clinicalTarget > 0 },
     { label: "Academic activities", logged: logs.academicLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredAcademic ?? 0, verified: logs.academicLogs?.filter((l: any) => l.status === "verified").length || 0, icon: GraduationCap, href: "/academics", hasTarget: deptConfig?.requiredAcademic !== null && deptConfig?.requiredAcademic !== undefined },
   ];
@@ -141,7 +145,7 @@ export function Dashboard() {
   const clinicalNames = new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name]));
 
   const configured = categories.filter((item) => item.hasTarget && item.required > 0);
-  const completion = configured.length ? Math.round(configured.reduce((sum, item) => sum + Math.min(item.verified / item.required, 1), 0) / configured.length * 100) : null;
+  const completion = configured.length && !(logs.completion?.enrolled && !logs.completion.configured) ? Math.round(configured.reduce((sum, item) => sum + Math.min(item.verified / item.required, 1), 0) / configured.length * 100) : null;
 
   const hideUhid = isDemoMode();
   const mappedCaseLogs = (logs.caseLogs || []).map((l: any) => ({
@@ -175,7 +179,9 @@ export function Dashboard() {
 
   const hasAnyNumericTargets = configured.length > 0;
   const progressGaps = progressGapsState?.userId === user?.id ? progressGapsState : null;
-  const allGaps = progressGaps && "gaps" in progressGaps ? progressGaps.gaps : [];
+  const legacyGaps = progressGaps && "gaps" in progressGaps ? progressGaps.gaps : [];
+  const allGaps:ProgressGap[] = logs.completion?.enrolled ? [...legacyGaps.filter(g=>!g.label.includes(":")&&g.label!=="Procedures"),
+    ...(logs.completion.targets??[]).filter((t:{remaining:number})=>t.remaining>0).map((t:{group:string;name:string;credited:number;required:number})=>({label:t.group+": "+t.name,verified:t.credited,target:t.required}))] : legacyGaps;
   const hasSubCategories = allGaps.some((g) => g.label.includes(":"));
   const categoryGaps = hasSubCategories ? allGaps.filter((g) => !g.label.includes(":")) : [];
   const procedureGaps = hasSubCategories ? allGaps.filter((g) => g.label.includes(":")) : allGaps;
@@ -309,7 +315,7 @@ export function Dashboard() {
                   <p className="mt-4 text-sm font-semibold text-ink">{item.label}</p>
                   {item.hasTarget ? (
                     <>
-                      <p className="mt-1 text-[11px] text-helper"><DemoCount value={item.logged} /> of <DemoCount value={item.required} /> required</p>
+                      <p className="mt-1 text-[11px] text-helper"><DemoCount value={item.label==="Procedure target credit"?item.verified:item.logged} /> of <DemoCount value={item.required} /> required</p>
                       <DemoProgress value={percent} className={`mt-4 h-2 ${accent.barTrack}`} indicatorClassName={accent.barIndicator} />
                       <div className="mt-3 flex items-center justify-between text-[11px] text-helper">
                         <span><DemoCount value={remaining} /> remaining</span>

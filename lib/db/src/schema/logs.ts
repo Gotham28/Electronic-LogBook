@@ -1,7 +1,8 @@
-import { pgTable, serial, text, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, jsonb, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { studentsTable } from "./students.js";
 import { usersTable } from "./users.js";
+import { procedureTypesTable } from "./procedure_types.js";
 
 export const caseLogsTable = pgTable("case_logs", {
   id: serial("id").primaryKey(),
@@ -43,6 +44,7 @@ export const procedureLogsTable = pgTable("procedure_logs", {
   supervisorId: integer("supervisor_id").references(() => usersTable.id),
   procedureGroup: text("procedure_group").notNull(),
   procedureName: text("procedure_name").notNull(),
+  procedureTypeId: integer("procedure_type_id").references(() => procedureTypesTable.id, { onDelete: "restrict" }),
   date: text("date").notNull(),
   patientUhid: text("patient_uhid").notNull(),
   patientAge: text("patient_age").notNull(),
@@ -58,7 +60,7 @@ export const procedureLogsTable = pgTable("procedure_logs", {
   reviewedAt: timestamp("reviewed_at"),
   deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => ({ procedureTypeIdx: index("procedure_logs_procedure_type_id_idx").on(table.procedureTypeId) }));
 
 export const insertProcedureLogSchema = createInsertSchema(procedureLogsTable);
 export type InsertProcedureLog = typeof procedureLogsTable.$inferInsert;

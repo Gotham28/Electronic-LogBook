@@ -25,6 +25,7 @@ export async function applyMigrations(connection: MigrationConnection, adoptExis
   files.push("0037_psychiatry_workspace.sql");
   files.push("0038_posting_attachments.sql");
   files.push("0039_enable_microbiology_posting_attachments.sql");
+  files.push("0040_completion_review_policies.sql");
   await connection.query("BEGIN");
   try {
     await connection.query("SELECT pg_advisory_xact_lock(hashtext('elogbook-schema-migrations'))");
@@ -34,7 +35,16 @@ export async function applyMigrations(connection: MigrationConnection, adoptExis
       const checksum = createHash("sha256").update(sql.replaceAll("\r\n", "\n")).digest("hex");
       const { rows: applied } = await connection.query("SELECT checksum FROM elogbook_migrations WHERE name = $1", [name]);
       if (applied.length) {
-        if (applied[0].checksum !== checksum) throw new Error("Applied migration checksum differs: " + name);
+        // 21977db changed 0039 after installations had recorded its original SQL.
+        // Both versions have the same effect for a database where the original succeeded.
+        // Accept only this exact historical/current pair and retain the original ledger row.
+        const knownHistoricalMicrobiologyMigration =
+          name === "0039_enable_microbiology_posting_attachments.sql" &&
+          checksum === "ca88488f40723b861b50600e90bf7703e42a918d611ffa30c62b578e83ff43ae" &&
+          applied[0].checksum === "0bcfd0944d8730d5c2f1e7ad8fcecae0c469273e50ca4ca865a115aa6acd9153";
+        if (applied[0].checksum !== checksum && !knownHistoricalMicrobiologyMigration) {
+          throw new Error("Applied migration checksum differs: " + name);
+        }
         continue;
       }
       const { rows: existing } = await connection.query("SELECT to_regclass('public.users') AS users");

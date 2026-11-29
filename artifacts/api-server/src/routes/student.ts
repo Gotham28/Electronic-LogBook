@@ -1,3 +1,5 @@
+import {departmentCompletion} from "../lib/department-completion.js";
+import { departmentPolicy } from "../lib/completion-policy.js";
 import express, { Router, type IRouter } from "express";
 import { getFileStorage, newCertificateFileKey } from "../lib/file-storage.js";
 import crypto from "crypto";
@@ -135,6 +137,8 @@ router.get("/:studentId/dashboard", requireAuth, async (req, res) => {
     const configSourceId = await resolveConfigDepartmentId(student.departmentId!);
     const [config] = await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configSourceId));
     const reqCases = config?.requiredCases ?? 0;
+    const pilot = caller.role === "student" || caller.role === "hod" ? await departmentCompletion(student.departmentId!,[studentId]) : null;
+    const credit = pilot?.get(studentId)?.summary;
     const reqProcs = config?.requiredProcedures ?? 0;
     const reqAcad = config?.requiredAcademic ?? 0;
     const reqClinical = clinicalWorks ? await clinicalWorkTarget(configSourceId) : 0;
@@ -165,7 +169,7 @@ router.get("/:studentId/dashboard", requireAuth, async (req, res) => {
       },
       categories: [
         ...(features.hideCaseLogs ? [] : [{ id: "cases", name: "Clinical Cases Presented", logged: cases.total, required: reqCases, verified: cases.verified, percentage: Math.min(100, Math.round((cases.verified / (reqCases || 1)) * 100)) }]),
-        ...(features.hideProcedureLogs ? [] : [{ id: "procedures", name: "Required Procedures", logged: procs.total, required: reqProcs, verified: procs.verified, percentage: Math.min(100, Math.round((procs.verified / (reqProcs || 1)) * 100)) }]),
+        ...(features.hideProcedureLogs || (pilot && !credit) ? [] : [{ id: "procedures", name: credit ? "Procedure target credit" : "Required Procedures", logged: procs.total, required: credit?.requiredTotal ?? reqProcs, verified: procs.verified, credited: credit?.creditedTowardTotal, percentage: Math.min(100, Math.round(((credit?.creditedTowardTotal ?? procs.verified) / (credit?.requiredTotal || reqProcs || 1)) * 100)) }]),
         ...(clinicalWorks ? [{ id: "clinicalWorks", name: "Clinical Work", logged: clinicalWorks.total, required: reqClinical, verified: clinicalWorks.verified, percentage: Math.min(100, Math.round((clinicalWorks.verified / (reqClinical || 1)) * 100)) }] : []),
         { id: "academics", name: "Academic Activities", logged: acads.total, required: reqAcad, verified: acads.verified, percentage: Math.min(100, Math.round((acads.verified / (reqAcad || 1)) * 100)) },
       ],
@@ -1530,12 +1534,18 @@ router.post("/:studentId/procedure-logs", validate(z.object({
     const freeTextProcedures = !!enabledFeatures.freeTextProcedures;
     const finalProcedureGroup = freeTextProcedures ? "N/A" : procedureGroup;
     let requiredLogFields: string[] = [];
+    let procedureTypeId: number | null = null;
 
     if (!freeTextProcedures) {
-      const [option] = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
-        eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, procedureName), eq(procedureTypesTable.group, finalProcedureGroup))).limit(1);
+      const options = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
+        eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, procedureName), eq(procedureTypesTable.group, finalProcedureGroup))).limit(2);
+      const [option] = options;
       if (!option) { res.status(400).json({ message: "Select a procedure from your department" }); return; }
       requiredLogFields = option.requiredLogFields;
+      if ((await departmentPolicy(configSourceId)).policy) {
+        if (options.length !== 1) { res.status(409).json({ message: "Procedure catalogue contains duplicate entries" }); return; }
+        procedureTypeId = option.id;
+      }
     }
 
     const dynamicEnabled = !!enabledFeatures.dynamicProcedureFields;
@@ -1631,6 +1641,7 @@ router.post("/:studentId/procedure-logs", validate(z.object({
       studentId,
       supervisorId: supervisorIdNum,
       procedureGroup: finalProcedureGroup,
+      procedureTypeId,
       procedureName,
       date,
       patientUhid: finalPatientUhid,
@@ -2058,11 +2069,17 @@ router.patch("/:studentId/procedure-logs/:logId", requireAuth, validate(z.object
     const freeTextProcedures = !!enabledFeatures.freeTextProcedures;
     const resulting = { ...guard.log, ...req.body };
     let requiredLogFields: string[] = [];
+    let procedureTypeId: number | null = null;
     if (!freeTextProcedures) {
-      const [option] = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
-        eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, resulting.procedureName), eq(procedureTypesTable.group, resulting.procedureGroup))).limit(1);
+      const options = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
+        eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, resulting.procedureName), eq(procedureTypesTable.group, resulting.procedureGroup))).limit(2);
+      const [option] = options;
       if (!option) { res.status(400).json({ message: "Select a procedure from your department" }); return; }
       requiredLogFields = option.requiredLogFields;
+      if ((await departmentPolicy(configSourceId)).policy) {
+        if (options.length !== 1) { res.status(409).json({ message: "Procedure catalogue contains duplicate entries" }); return; }
+        procedureTypeId = option.id;
+      }
     }
     if (freeTextProcedures && (req.body.procedureName || req.body.procedureGroup)) req.body.procedureGroup = "N/A";
 
@@ -2163,6 +2180,7 @@ router.patch("/:studentId/procedure-logs/:logId", requireAuth, validate(z.object
       if (req.body.customFields !== undefined) updateBody.customFields = mergedCustom;
     }
 
+    updateBody.procedureTypeId = procedureTypeId;
     const [updated] = await db.update(procedureLogsTable).set(updateBody)
       .where(and(eq(procedureLogsTable.id, logId), eq(procedureLogsTable.studentId, studentId), isNull(procedureLogsTable.deletedAt))).returning();
     if (!updated) { res.status(400).json({ message: "Log not found" }); return; }
