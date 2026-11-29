@@ -359,6 +359,7 @@ export type AdminDepartment = {
   facultyCount?: number;
   residentCount?: number;
   pendingCount?: number;
+  completionPolicy: { version: number; state: "draft" | "published" | "suspended" } | null;
   mirrorDepartmentId: number | null;
   mirrorDepartmentName: string | null;
   mirrorHod: { id: number; fullName: string; email: string } | null;
