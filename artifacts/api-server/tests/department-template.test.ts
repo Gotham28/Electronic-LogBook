@@ -29,7 +29,9 @@ test("the radiology template matches the requested lists", () => {
   assert.equal(names("posting").length, 7);
   const months = (year: number) => radiology.postingSchedule.filter((row) => row.trainingYear === year).reduce((sum, row) => sum + row.months, 0);
   assert.deepEqual([months(1), months(2), months(3)], [12, 12, 12]);
-  assert.deepEqual(radiology.features, { hideCaseLogs: true, hideProcedureLogs: true, clinicalWorks: true });
+  assert.equal(names("clinical_work_subtype").length, 56);
+  assert.equal(names("competency_level").length, 4);
+  assert.deepEqual(radiology.features, { hideCaseLogs: true, hideProcedureLogs: true, clinicalWorks: true, radiologyFields: true });
 });
 
 test("a template whose schedule names a posting it does not define is rejected", () => {
@@ -40,7 +42,7 @@ test("a template whose schedule names a posting it does not define is rejected",
 test("a dry run reports the changes and saves nothing", async () => {
   const result = await applyDepartmentTemplate({ departmentId: radiologyId, expectName: "Radiology", template: radiology, apply: false });
   assert.equal(result.applied, false);
-  assert.equal(result.catalogAdded, 30);
+  assert.equal(result.catalogAdded, 90);
   assert.equal(result.scheduleRowsWritten, 12);
   assert.equal(result.featuresAfter.clinicalWorks, true);
   assert.equal(await catalogCount("posting"), 0);
@@ -52,7 +54,7 @@ test("a dry run reports the changes and saves nothing", async () => {
 test("applying merges flags without dropping existing ones and loads the catalog and schedule", async () => {
   const result = await applyDepartmentTemplate({ departmentId: radiologyId, expectName: "Radiology", template: radiology, apply: true });
   assert.equal(result.applied, true);
-  assert.deepEqual(result.featuresAfter, { procedureExperience: true, keepMe: true, hideCaseLogs: true, hideProcedureLogs: true, clinicalWorks: true });
+  assert.deepEqual(result.featuresAfter, { procedureExperience: true, keepMe: true, hideCaseLogs: true, hideProcedureLogs: true, clinicalWorks: true, radiologyFields: true });
   assert.equal(await catalogCount("clinical_work_category"), 13);
   assert.equal(await catalogCount("academic"), 10);
   assert.equal(await catalogCount("posting"), 7);
@@ -77,7 +79,7 @@ test("applying a template sets the department totals from its targets", async ()
 test("applying twice changes nothing more", async () => {
   const result = await applyDepartmentTemplate({ departmentId: radiologyId, expectName: "Radiology", template: radiology, apply: true });
   assert.equal(result.catalogAdded, 0);
-  assert.equal(result.catalogAlreadyPresent, 30);
+  assert.equal(result.catalogAlreadyPresent, 90);
   assert.equal(await catalogCount("posting"), 7);
   const schedule = await db.select().from(departmentPostingScheduleTable).where(eq(departmentPostingScheduleTable.departmentId, radiologyId));
   assert.equal(schedule.length, 12);

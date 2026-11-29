@@ -34,7 +34,7 @@ function evidence(t: TestContext, label: string, method: string, path: string, w
 }
 
 const entry = (overrides: Record<string, unknown> = {}) => ({ supervisorId: a[`faculty${on}`].id, date: "2026-09-01",
-  category: "ct_scan", subType: "ct_scan::chest", patientAge: "54", patientSex: "female", caseNumber: "TEST-CW-1", ...overrides });
+  category: "ct_scan", subType: "ct_scan::chest", patientAge: "54", patientSex: "female", caseNumber: "TEST-CW-1", competency: "observed", ...overrides });
 
 async function createEntry(overrides: Record<string, unknown> = {}) {
   const res = await call(`/students/${a[`student${on}`].studentId}/clinical-works`, `student${on}`, "POST", entry(overrides));

@@ -1,30 +1,40 @@
 -- Run 0027_procedure_log_fields.sql and 0028_surgery_dynamic_procedure_fields.sql before deploying the new application code.
--- This script creates/configures department metadata only. It creates no users,
--- patient records, procedure lists or training targets.
--- SURG is the default code for a new Surgery department. If a real department
--- named Surgery already exists, its current code and ID are retained.
+-- This script creates NO department. First create the real Surgery department
+-- in Superadmin (see docs/DEPARTMENT_ONBOARDING.md), under the correct college.
+-- Then run with psql passing the department id, for example:
+--   psql "$DATABASE_URL" -v department_id=<id> -f surgery-setup.sql
+-- If department_id is not supplied, psql fails with a syntax error and nothing runs.
+-- This script creates no users, patient records, procedure lists or training targets.
 BEGIN;
+
+SELECT set_config('surgery_setup.department_id', :'department_id', true);
 
 DO $$
 DECLARE
-  surgery_id integer;
-  matches integer;
+  surgery_id integer := nullif(current_setting('surgery_setup.department_id', true), '')::integer;
+  dept_name text;
+  dept_is_test boolean;
+  dept_source_id integer;
 BEGIN
-  SELECT count(*), min(id) INTO matches, surgery_id
-  FROM public.departments
-  WHERE lower(btrim(name)) = 'surgery'
-    AND is_test = false AND config_source_department_id IS NULL;
-
-  IF matches > 1 THEN
-    RAISE EXCEPTION 'Multiple Surgery departments exist. Resolve the duplicate before running setup.';
+  IF surgery_id IS NULL THEN
+    RAISE EXCEPTION 'department_id is required. Run with -v department_id=<id>.';
   END IF;
 
-  IF surgery_id IS NULL THEN
-    IF EXISTS (SELECT 1 FROM public.departments WHERE upper(code) = 'SURG') THEN
-      RAISE EXCEPTION 'SURG already belongs to another department. Choose the department code before continuing.';
-    END IF;
-    INSERT INTO public.departments (name, code, is_test)
-      VALUES ('Surgery', 'SURG', false) RETURNING id INTO surgery_id;
+  SELECT name, is_test, config_source_department_id
+  INTO dept_name, dept_is_test, dept_source_id
+  FROM public.departments
+  WHERE id = surgery_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Department % does not exist.', surgery_id;
+  END IF;
+
+  IF lower(btrim(dept_name)) <> 'surgery' THEN
+    RAISE EXCEPTION 'Department % is named "%", expected "Surgery".', surgery_id, dept_name;
+  END IF;
+
+  IF dept_is_test = true OR dept_source_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Department % is a test or mirror department. Only real departments may be configured.', surgery_id;
   END IF;
 
   INSERT INTO public.department_configs (department_id, enabled_features)
@@ -41,7 +51,6 @@ END $$;
 SELECT d.id, d.name, d.code, c.enabled_features
 FROM public.departments d
 JOIN public.department_configs c ON c.department_id = d.id
-WHERE lower(btrim(d.name)) = 'surgery' AND d.is_test = false
-  AND d.config_source_department_id IS NULL;
+WHERE d.id = nullif(current_setting('surgery_setup.department_id', true), '')::integer;
 
 COMMIT;
