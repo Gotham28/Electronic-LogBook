@@ -13,9 +13,11 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { eq, sql, and } from "drizzle-orm";
+import pino from "pino";
 import { setup, request, accounts as a, departmentIds } from "./support.js";
 import { engine, db, departmentConfigsTable, departmentCatalogTable } from "./database.js";
 import { _arogya } from "../src/lib/arogya.js";
+import { logger } from "../src/lib/logger.js";
 
 process.env.NODE_ENV = "production";
 process.env.LOG_LEVEL = "error";
@@ -120,6 +122,20 @@ async function captureConsole<T>(run: () => Promise<T>): Promise<{ result: T; ou
   finally { process.stdout.write = out; process.stderr.write = err; }
 }
 
+// pino writes through its own destination (sonic-boom), not process.stdout.write. Wrap that
+// destination's write for the duration of one call so the test sees pino's exact JSON line.
+async function capturePino<T>(run: () => Promise<T>): Promise<{ result: T; lines: string[] }> {
+  const stream = (logger as any)[pino.symbols.streamSym];
+  const lines: string[] = [];
+  const original = stream.write;
+  stream.write = function (this: unknown, chunk: unknown, ...rest: unknown[]) {
+    lines.push(String(chunk));
+    return original.call(this, chunk, ...rest);
+  };
+  try { return { result: await run(), lines }; }
+  finally { stream.write = original; }
+}
+
 test("forced POST /:studentId/academic-logs failure never writes the topic or description to the console", async () => {
   const marker = "ACADEMIC-LOG-MARKER-patient-history-do-not-log";
   await db.execute(sql`ALTER TABLE academic_logs ADD CONSTRAINT force_fail_academic CHECK (false) NOT VALID`);
@@ -147,14 +163,19 @@ test("forced POST /:studentId/clinical-works failure never writes the patient fi
 
   let response: { status: number; body: any };
   let output: string;
+  let pinoLines: string[] = [];
   try {
     await db.execute(sql`ALTER TABLE clinical_work_logs ADD CONSTRAINT force_fail_cw_post CHECK (false) NOT VALID`);
     try {
-      ({ result: response, output } = await captureConsole(() =>
-        call("/students/" + a.student2.studentId + "/clinical-works", "student2", "POST",
-          { supervisorId: a.faculty2.id, date: "2026-09-01", category: "ct_scan",
-            patientAge: "F1-MARKER-AGE", patientSex: "female", caseNumber: "F1-MARKER-CASE",
-            clinicalFindings: "F1-MARKER-FINDINGS", competency: "observed" })));
+      const captured = await captureConsole(() =>
+        capturePino(() =>
+          call("/students/" + a.student2.studentId + "/clinical-works", "student2", "POST",
+            { supervisorId: a.faculty2.id, date: "2026-09-01", category: "ct_scan",
+              patientAge: "F1-MARKER-AGE", patientSex: "female", caseNumber: "F1-MARKER-CASE",
+              clinicalFindings: "F1-MARKER-FINDINGS", competency: "observed" })));
+      response = captured.result.result;
+      pinoLines = captured.result.lines;
+      output = captured.output;
     } finally {
       await db.execute(sql`ALTER TABLE clinical_work_logs DROP CONSTRAINT force_fail_cw_post`);
     }
@@ -174,6 +195,26 @@ test("forced POST /:studentId/clinical-works failure never writes the patient fi
   assert.equal(response!.status, 500);
   assert.deepEqual(response!.body, { message: "Internal server error" });
   assert.ok(!output!.includes("F1-MARKER"), "a clinical work patient field reached the console");
+
+  const parsedPinoLogs: any[] = [];
+  for (const raw of pinoLines) {
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        parsedPinoLogs.push(JSON.parse(trimmed));
+      } catch {
+        // ignore lines that are not JSON
+      }
+    }
+  }
+  const hasExpectedErrorLog = parsedPinoLogs.some(
+    (log) => log.msg === "Error creating clinical work log" && log.status === 500
+  );
+  assert.ok(hasExpectedErrorLog, "pino capture was vacuous: missing error line with msg 'Error creating clinical work log' and status 500");
+
+  const pinoText = pinoLines.join("");
+  assert.ok(!pinoText.includes("F1-MARKER"), "a clinical work patient field reached pino's log line");
 });
 
 test("forced PATCH /:studentId/clinical-works/:logId failure never writes the patient fields to the console", async () => {
@@ -190,6 +231,7 @@ test("forced PATCH /:studentId/clinical-works/:logId failure never writes the pa
 
   let response: { status: number; body: any };
   let output: string;
+  let pinoLines: string[] = [];
   try {
     // Create a valid seed entry first (no constraint present).
     const created = await call("/students/" + a.student2.studentId + "/clinical-works", "student2", "POST",
@@ -201,9 +243,13 @@ test("forced PATCH /:studentId/clinical-works/:logId failure never writes the pa
 
     await db.execute(sql`ALTER TABLE clinical_work_logs ADD CONSTRAINT force_fail_cw_patch CHECK (false) NOT VALID`);
     try {
-      ({ result: response, output } = await captureConsole(() =>
-        call("/students/" + a.student2.studentId + "/clinical-works/" + id, "student2", "PATCH",
-          { clinicalFindings: "F1-MARKER-FINDINGS-PATCH" })));
+      const captured = await captureConsole(() =>
+        capturePino(() =>
+          call("/students/" + a.student2.studentId + "/clinical-works/" + id, "student2", "PATCH",
+            { clinicalFindings: "F1-MARKER-FINDINGS-PATCH" })));
+      response = captured.result.result;
+      pinoLines = captured.result.lines;
+      output = captured.output;
     } finally {
       await db.execute(sql`ALTER TABLE clinical_work_logs DROP CONSTRAINT force_fail_cw_patch`);
     }
@@ -223,4 +269,24 @@ test("forced PATCH /:studentId/clinical-works/:logId failure never writes the pa
   assert.equal(response!.status, 500);
   assert.deepEqual(response!.body, { message: "Internal server error" });
   assert.ok(!output!.includes("F1-MARKER"), "a clinical work patient field reached the console");
+
+  const parsedPinoLogs: any[] = [];
+  for (const raw of pinoLines) {
+    for (const line of raw.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        parsedPinoLogs.push(JSON.parse(trimmed));
+      } catch {
+        // ignore lines that are not JSON
+      }
+    }
+  }
+  const hasExpectedErrorLog = parsedPinoLogs.some(
+    (log) => log.msg === "Error updating clinical work log" && log.status === 500
+  );
+  assert.ok(hasExpectedErrorLog, "pino capture was vacuous: missing error line with msg 'Error updating clinical work log' and status 500");
+
+  const pinoText = pinoLines.join("");
+  assert.ok(!pinoText.includes("F1-MARKER"), "a clinical work patient field reached pino's log line");
 });
