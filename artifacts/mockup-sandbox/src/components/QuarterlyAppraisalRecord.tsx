@@ -6,9 +6,6 @@ import { appraisalScoreBand, quarterlyAppraisalCategories, type QuarterlyApprais
 
 export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAppraisal }) {
   const [printing, setPrinting] = React.useState(false);
-  const scorePairs = quarterlyAppraisalCategories.map(({ key, label }) => ({ label, score: appraisal[key] }));
-  const hasDetailedScores = scorePairs.every(({ score }) => typeof score === "number");
-
   React.useEffect(() => {
     if (!printing) return;
     const clearPrintState = () => {
@@ -28,15 +25,27 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
   return (
     <Card className={`quarterly-appraisal-record border-line-soft bg-white ${printing ? "quarterly-appraisal-print-target" : ""}`}>
       <CardContent className="space-y-5 p-5 sm:p-6">
+        <QuarterlyAppraisalBody appraisal={appraisal} action={<Button type="button" variant="outline" size="sm" className="print-hidden gap-2" onClick={() => setPrinting(true)}>
+            <Printer className="h-4 w-4" aria-hidden="true" /> Print appraisal
+          </Button>} />
+      </CardContent>
+    </Card>
+  );
+}
+
+export function QuarterlyAppraisalBody({ appraisal, action }: { appraisal: QuarterlyAppraisal; action?: React.ReactNode }) {
+  const scorePairs = quarterlyAppraisalCategories.map(({ key, label }) => ({ label, score: appraisal[key] }));
+  const hasDetailedScores = scorePairs.every(({ score }) => typeof score === "number");
+
+  const hasAnyScores = scorePairs.some(({score}) => typeof score === "number");
+  return <section className="space-y-4 break-words py-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-forest">Postgraduate Students Quarterly Appraisal Form</p>
             <h3 className="mt-1 text-lg font-bold text-ink">Quarter {appraisal.quarter}, {appraisal.year}</h3>
             <p className="mt-1 text-sm text-soft-ink">{appraisal.departmentName} · {appraisal.studentName}</p>
           </div>
-          <Button type="button" variant="outline" size="sm" className="print-hidden gap-2" onClick={() => setPrinting(true)}>
-            <Printer className="h-4 w-4" aria-hidden="true" /> Print appraisal
-          </Button>
+          {action}
         </div>
 
         <dl className="grid gap-x-6 gap-y-3 rounded-lg border border-line-soft bg-mist p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -44,11 +53,12 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
           <div><dt className="text-xs text-helper">Registration number</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.registrationNumber}</dd></div>
           <div><dt className="text-xs text-helper">Batch / year</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.batch}</dd></div>
           <div><dt className="text-xs text-helper">Date / month</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.appraisalDate || "—"}</dd></div>
-          <div><dt className="text-xs text-helper">Publications</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.publications === null ? "—" : appraisal.publications ? "Yes" : "No"}</dd></div>
+          <div><dt className="text-xs text-helper">Publications</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.publications == null ? "—" : appraisal.publications ? "Yes" : "No"}</dd></div>
           <div><dt className="text-xs text-helper">Consultant / evaluator</dt><dd className="mt-0.5 font-semibold text-ink">{appraisal.evaluatorName}</dd></div>
         </dl>
 
-        {hasDetailedScores ? (
+        {hasAnyScores && !hasDetailedScores && <p>Incomplete assessment data</p>}
+        {hasAnyScores ? (
           <div className="overflow-x-auto rounded-lg border border-line-soft">
             <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
               <caption className="sr-only">Quarterly appraisal category scores</caption>
@@ -59,7 +69,7 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
                 {scorePairs.map(({ label, score }) => (
                   <tr key={label}>
                     <th scope="row" className="px-4 py-3 font-medium text-ink">{label}</th>
-                    <td className="px-4 py-3 font-semibold text-ink">{score} <span className="font-normal text-soft-ink">· {appraisalScoreBand(score!)}</span></td>
+                    <td className="px-4 py-3 font-semibold text-ink">{score ?? "Missing"} {typeof score === "number" && <span className="font-normal text-soft-ink">· {appraisalScoreBand(score)}</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -73,7 +83,7 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
               <div><dt className="text-xs text-helper">Patient care</dt><dd className="mt-1 font-medium">{appraisal.patientCareGrade || "—"}</dd></div>
               <div><dt className="text-xs text-helper">Professional attributes</dt><dd className="mt-1 font-medium">{appraisal.professionalAttributesGrade || "—"}</dd></div>
             </dl>
-            {appraisal.facultyRemarks && <p className="mt-3 text-sm text-ink">{appraisal.facultyRemarks}</p>}
+
           </div>
         )}
 
@@ -96,7 +106,5 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
             <div key={label} className="border-t border-input pt-2">{label}</div>
           ))}
         </div>
-      </CardContent>
-    </Card>
-  );
+  </section>;
 }

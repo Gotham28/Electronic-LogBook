@@ -1,3 +1,4 @@
+import { departmentCompletion } from "../lib/department-completion.js";
 import { Router } from "express";
 import { db, usersTable, studentsTable, departmentsTable, departmentConfigsTable, procedureTypesTable, caseLogsTable, procedureLogsTable, academicLogsTable, departmentCatalogTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable } from "@workspace/db";
 import { eq, and, count, inArray, sql, or, isNull } from "drizzle-orm";
@@ -854,6 +855,7 @@ router.get("/roster", async (req, res) => {
       academics: config?.requiredAcademic ?? 0,
       clinicalWork: clinicalWorkTotal,
     };
+    const pilot = await departmentCompletion(departmentId, studentIds);
     const studentsWithProgress = students.map((student) => {
       const verified = {
         cases: caseCounts.get(student.studentProfileId) || 0,
@@ -861,9 +863,10 @@ router.get("/roster", async (req, res) => {
         academics: academicCounts.get(student.studentProfileId) || 0,
         clinicalWork: clinicalWorkCounts.get(student.studentProfileId) || 0,
       };
-      const completion = completionPercent([[verified.cases, targets.cases], [verified.procedures, targets.procedures], [verified.academics, targets.academics],
+      const summary = pilot?.get(student.studentProfileId)?.summary;
+      const completion = pilot && !summary ? null : completionPercent([[verified.cases, targets.cases], [summary?.creditedTowardTotal ?? verified.procedures, summary?.requiredTotal ?? targets.procedures], [verified.academics, targets.academics],
         [verified.clinicalWork, targets.clinicalWork]]);
-      return { ...student, verified, targets, completion };
+      return { ...student, verified, targets, completion, ...(pilot ? { procedureCredit: summary ?? null } : {}) };
     });
 
     const professors = await db

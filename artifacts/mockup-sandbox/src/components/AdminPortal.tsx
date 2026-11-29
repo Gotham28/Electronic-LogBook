@@ -1,3 +1,4 @@
+import {apiPost} from "@/lib/apiClient";
 import { MaintenanceAnnouncements } from './MaintenanceAnnouncements';
 import { SupportTicketsAdmin } from './SupportTicketsAdmin';
 import { SUPPORT_FEATURE_ENABLED } from './SupportWidget';
@@ -1279,6 +1280,11 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
             </div>
           </div>
           <div className="flex gap-2 shrink-0">
+            <Button variant="outline" onClick={async()=>{
+              if(!window.confirm("Enable completion policy setup for "+department.name+" ("+department.code+") in the selected college?"))return;
+              try { await apiPost("/api/superadmin/departments/"+department.id+"/completion-enrolment",{collegeId:department.collegeId});
+                toast.success("Completion policy setup enabled"); } catch { toast.error("Could not enable completion policy setup"); }
+            }}>Enable completion policy setup</Button>
             <Button variant="outline" onClick={() => setShowReplaceHod(!showReplaceHod)} className="bg-white shadow-sm">
               {department.hod?.id ? "Replace HOD" : "Appoint HOD"}
             </Button>

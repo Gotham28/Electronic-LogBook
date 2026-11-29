@@ -1,3 +1,4 @@
+import { CompletionTargets } from "@/components/CompletionTargets";
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Clock, PlusCircle, Stethoscope, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -772,6 +773,7 @@ export function ProcedureLogsPage() {
 
       {!hideProcedureProgress && (
         <>
+          {user?.studentProfileId && <CompletionTargets studentId={user.studentProfileId} revision={logs} legacy={<>
           {!PROCEDURE_REQUIREMENTS.length && <p className="rounded-xl bg-mist p-4 text-sm text-forest">{hideUhid && isFreeTextProcedures ? "Procedure names can be entered directly. This demo department has no configured procedure list or target." : "Your HOD has not configured procedure types for this department yet."}</p>}
           {(PROCEDURE_REQUIREMENTS.length > 0 || !hideUhid) && <div className="grid gap-4 md:grid-cols-2">
             {(Object.keys(PROCEDURE_GROUPS) as ProcedureGroup[]).map((group) => {
@@ -789,6 +791,7 @@ export function ProcedureLogsPage() {
               );
             })}
           </div>}
+
 
           {(!hideUhid || hasProcedureTarget) && <div className="flex items-center gap-3 rounded-2xl border border-status-border bg-status p-4">
             <AlertCircle className="h-5 w-5 text-status-foreground" />
@@ -827,6 +830,7 @@ export function ProcedureLogsPage() {
               </Table>
             </CardContent>
           </Card>}
+          </>} />}
         </>
       )}
 

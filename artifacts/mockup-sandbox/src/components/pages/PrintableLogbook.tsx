@@ -4,12 +4,15 @@ import { AcademicRecordDetails } from "@/components/AcademicRecordDetails";
 import { readAcademicRecord, academicSectionName } from "@/lib/academic-logbook";
 import { isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { loadPrintableRecord } from "@/lib/printable-logbook";
 import { apiGet } from "@/lib/apiClient";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { useDepartment } from "@/lib/department-context";
 import { logCustomFieldVisible } from "@/lib/log-custom-fields";
 import { Printer, X, BookOpen } from "lucide-react";
 import { useMobileCellLabels } from "@/components/ui/table";
+import { QuarterlyAppraisalBody } from "@/components/QuarterlyAppraisalRecord";
+import { type QuarterlyAppraisal } from "@/lib/quarterly-appraisal";
 
 class PrintErrorBoundary extends React.Component<{children: React.ReactNode}, {error: Error | null}> {
   constructor(props: {children: React.ReactNode}) {
@@ -58,7 +61,7 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-function CoverPage({ profile, name }: { profile: any; name: string }) {
+function CoverPage({ profile, name, pilot }: { profile: any; name: string; pilot:boolean }) {
   if (!profile) return null;
   const mentorRole = profile.mentorRole === "hod" ? "Head of Department" : profile.mentorRole === "professor" ? "Professor" : "Supervisor";
   const dateRange = profile.dateOfJoining
@@ -66,10 +69,10 @@ function CoverPage({ profile, name }: { profile: any; name: string }) {
     : "Present";
   const printedDate = new Date().toLocaleString("en-IN", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-  const [course, setCourse] = React.useState(() => localStorage.getItem("logbook_course") || profile.course || "MD/MS Program");
+  const [course, setCourse] = React.useState(() => (pilot ? profile.course : localStorage.getItem("logbook_course")) || profile.course || "MD/MS Program");
   
   React.useEffect(() => {
-    localStorage.setItem("logbook_course", course);
+    if (!pilot) localStorage.setItem("logbook_course", course);
   }, [course]);
 
   return (
@@ -99,7 +102,7 @@ function CoverPage({ profile, name }: { profile: any; name: string }) {
         <div className="mt-4 mb-2 flex items-center justify-center w-full">
           <input 
             type="text" 
-            value={course} 
+            readOnly={pilot} value={course}
             onChange={(e) => setCourse(e.target.value)}
             className="text-xl sm:text-2xl font-bold text-forest bg-transparent text-center border-b border-transparent hover:border-input focus:border-forest focus:outline-none w-3/4 placeholder:text-helper transition-colors"
             placeholder="Enter Course (e.g. MD Pediatrics)"
@@ -208,6 +211,7 @@ export function PrintableLogbook() {
   const documentRef = React.useRef<HTMLDivElement>(null);
   useMobileCellLabels(documentRef, true, data);
   const printStarted = React.useRef(false);
+  const loadSequence = React.useRef(0);
 
   const closePrintView = React.useCallback(() => {
     if (window.opener && !window.opener.closed) { window.close(); return; }
@@ -216,6 +220,8 @@ export function PrintableLogbook() {
   }, []);
 
   const fetchAll = React.useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    printStarted.current = false;
     if (!user?.studentProfileId) {
       setError("User profile ID not found in session. Please log in again.");
       setLoading(false);
@@ -223,49 +229,39 @@ export function PrintableLogbook() {
     }
     setLoading(true);
     setError(null);
+    setData(null);
     try {
       const id = user.studentProfileId;
-      const [logsBundle, postings, assessments, thesisRes, certRes, appraisalsRes] = await Promise.all([
-        apiGet(`/api/students/${id}/logs`),
-        apiGet(`/api/students/${id}/postings`),
-        apiGet(`/api/students/${id}/assessments`),
-        apiGet(`/api/students/${id}/thesis`),
-        apiGet(`/api/students/${id}/certifications`),
-        apiGet(`/api/appraisals/mine`),
-      ]);
-
-      setData({
-        profile: logsBundle.profile || null,
-        cases: logsBundle.caseLogs || [],
-        procs: logsBundle.procedureLogs || [],
-        clinicalWorks: logsBundle.clinicalWorkLogs || [],
-        academics: logsBundle.academicLogs || [],
-        postings: Array.isArray(postings) ? postings : postings?.data || [],
-        assessments: Array.isArray(assessments) ? assessments : assessments?.data || [],
-        thesis: thesisRes.data || null,
-        certifications: Array.isArray(certRes) ? certRes : [],
-        appraisals: Array.isArray(appraisalsRes) ? appraisalsRes : appraisalsRes?.data || [],
-      });
+      const record = await loadPrintableRecord(id, hideUhid, apiGet);
+      if (sequence !== loadSequence.current) return;
+      setData(record);
 
     } catch (err) {
+      if (sequence !== loadSequence.current) return;
       setError(err instanceof Error ? err.message : "Could not load your complete logbook.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [user?.studentProfileId]);
+  }, [user?.studentProfileId, hideUhid]);
 
-  React.useEffect(() => { fetchAll(); }, [fetchAll]);
+  React.useEffect(() => { void fetchAll(); return () => { loadSequence.current++; }; }, [fetchAll]);
 
   React.useEffect(() => {
-    if (loading || !data || error || printStarted.current) return undefined;
+    if (loading || !data || data.studentId !== user?.studentProfileId || error || printStarted.current) return undefined;
 
-    printStarted.current = true;
     window.addEventListener("afterprint", closePrintView, { once: true });
-    const timer = window.setTimeout(() => window.print(), 500);
-    return () => window.clearTimeout(timer);
-  }, [closePrintView, data, error, loading]);
+    const timer = window.setTimeout(() => {
+      if (!documentRef.current) return;
+      printStarted.current = true;
+      window.print();
+    }, 500);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("afterprint",closePrintView);
+    };
+  }, [closePrintView, data, error, loading, user?.studentProfileId]);
 
-  if (loading) return (
+  if (loading || (data && data.studentId !== user?.studentProfileId)) return (
     <div className="flex flex-col items-center justify-center min-h-screen gap-4 text-helper">
       <div className="w-10 h-10 rounded-full border-4 border-line-soft border-t-forest animate-spin" />
       <p className="text-sm font-medium">Preparing your logbook PDF…</p>
@@ -324,7 +320,7 @@ export function PrintableLogbook() {
         }
       `}</style>
 
-      <CoverPage profile={data.profile} name={user?.name ?? "—"} />
+      <CoverPage pilot={data.pilot} profile={data.profile} name={user?.name ?? "—"} />
 
       {/* Main document */}
       <div ref={documentRef} className="bg-white px-4 py-8 sm:px-10 sm:py-10 max-w-[900px] mx-auto text-ink" style={{ fontFamily: "system-ui, sans-serif" }}>
@@ -625,6 +621,18 @@ export function PrintableLogbook() {
         </div>
 
         {/* ── 9. Quarterly Appraisals ────────────────────── */}
+        {data.pilot ? <>
+          <section className="mb-16">
+            <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
+            {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
+              <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
+          </section>
+          <section><h2>{data.review.status==="approved"?"Final completion decision":"Interim Logbook Record"}</h2>
+            <p>{data.review.status}</p>{data.review.currentDecision && <p>Signer {data.review.currentDecision.signerId} · {formatLogbookDate(data.review.currentDecision.decidedAt)} · Policy {data.review.version}</p>}
+            {data.review.gaps?.map((gap:string)=><p key={gap}>{gap}</p>)}
+            {data.review.progress?.targets?.map((t:any)=><p key={t.targetKey}>{t.group} · {t.name}: {t.credited}/{t.required} credited, {t.remaining} remaining</p>)}
+            {data.review.months?.map((m:any)=><p key={m.month}>{m.month} · {m.status} · {m.signerId??"—"} · {m.date?formatLogbookDate(m.date):"—"}</p>)}</section>
+        </> : <>
         <div className="mb-16 no-break">
           <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
           {(() => { const rows = data.appraisals; return !rows || rows.length === 0 ? <EmptySection /> : (
@@ -676,6 +684,7 @@ export function PrintableLogbook() {
           </div>
         </div>
 
+              </>}
               </td>
             </tr>
           </tbody>

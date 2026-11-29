@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { psychiatryEntriesTable } from "@workspace/db";
+import { completionPolicyVersionsTable, psychiatryEntriesTable } from "@workspace/db";
 import { db, usersTable, collegesTable, departmentsTable, studentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, caseLogsTable, procedureLogsTable, academicLogsTable, leaveRecordsTable, postingsTable, researchTable, assessmentsTable, attendanceLogsTable, leaveApplicationsTable, thesisMilestonesTable, appraisalsTable, auditTable, clinicalWorkLogsTable, departmentPostingScheduleTable, conferencesTable, awardsTable, certificationsTable, supportTicketsTable } from "@workspace/db";
 import { eq, and, sql, inArray, or, gt, isNull, desc } from "drizzle-orm";
 import { z } from "zod";
@@ -1268,6 +1268,14 @@ router.post("/users/:id/impersonate", validate(z.object({}).strict()), async (re
     req.log.error({ targetId, adminId, status: 500 }, "Error impersonating user");
     return res.status(500).json({ message: "Internal server error" });
   }
+});
+
+router.post("/departments/:id/completion-enrolment", async (req,res) => {
+  const departmentId = Number(req.params.id);
+  const [dept] = await db.select().from(departmentsTable).where(and(eq(departmentsTable.id, departmentId), eq(departmentsTable.collegeId, req.adminCollegeId!)));
+  if (!dept || dept.isTest || dept.configSourceDepartmentId !== null) { res.status(403).json({message:"Select the real department in this college"}); return; }
+  await db.insert(completionPolicyVersionsTable).values({departmentId,version:1,createdBy:req.user!.id}).onConflictDoNothing();
+  res.json({enrolled:true});
 });
 
 export default router;
