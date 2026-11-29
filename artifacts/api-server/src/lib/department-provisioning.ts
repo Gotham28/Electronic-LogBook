@@ -11,7 +11,7 @@ import { recomputeCatalogRequirements, recomputeProcedureRequirement } from "./d
 export const setupSchema = z.object({
   collegeId: z.number().int().positive(), copyFromDepartmentId: z.number().int().positive().optional(),
   name: nameSchema, code: z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/), description: z.string().max(1000).optional(),
-  hod: z.object({ fullName: nameSchema, email: emailSchema }).strict(),
+  hod: z.object({ fullName: nameSchema, email: emailSchema }).strict().optional(),
   config: configSchema.optional(),
   procedures: z.array(z.object({ name: nameSchema, group: nameSchema, required: targetSchema }).strict()).max(1000).optional(),
   catalog: z.array(z.object({ kind: z.enum(["posting", "academic", "case_category", "competency_level", "leave_type"]), name: nameSchema, value: nameSchema,
@@ -22,10 +22,10 @@ export const setupSchema = z.object({
   path: ["copyFromDepartmentId"],
 });
 
-export async function provisionDepartment(input: unknown, initialPassword: unknown) {
+export async function provisionDepartment(input: unknown, initialPassword?: unknown) {
   const setup = setupSchema.parse(input);
-  const password = passwordSchema.parse(initialPassword);
-  const passwordHash = await bcrypt.hash(password, 12);
+  const password = setup.hod ? passwordSchema.parse(initialPassword) : undefined;
+  const passwordHash = password ? await bcrypt.hash(password, 12) : undefined;
   const result = await db.transaction(async (tx) => {
     const [source] = setup.copyFromDepartmentId
       ? await tx.select({ id: departmentsTable.id, collegeId: departmentsTable.collegeId, isTest: departmentsTable.isTest })
@@ -62,10 +62,17 @@ export async function provisionDepartment(input: unknown, initialPassword: unkno
       const sections = await tx.select().from(departmentLogbookSectionsTable).where(eq(departmentLogbookSectionsTable.departmentId, source.id));
       if (sections.length) await tx.insert(departmentLogbookSectionsTable).values(sections.map(({ id: _id, departmentId: _departmentId, ...row }) => ({ ...row, departmentId: department.id })));
     }
-    const [hod] = await tx.select({ id: usersTable.id, email: usersTable.email }).from(usersTable)
-      .where(and(eq(usersTable.departmentId, department.id), eq(usersTable.role, "hod"), eq(usersTable.status, "approved"))).limit(1);
-    if (hod) throw new Error("An active HOD already exists. No accounts or credentials were changed.");
-    const [created] = await tx.insert(usersTable).values({ ...setup.hod, passwordHash, role: "hod", status: "approved", departmentId: department.id }).returning({ id: usersTable.id });
+    let hodId: number | null = null;
+    if (setup.hod && passwordHash) {
+      const [hod] = await tx.select({ id: usersTable.id, email: usersTable.email }).from(usersTable)
+        .where(and(eq(usersTable.departmentId, department.id), eq(usersTable.role, "hod"), eq(usersTable.status, "approved"))).limit(1);
+      if (hod) throw new Error("An active HOD already exists. No accounts or credentials were changed.");
+      const [existingUser] = await tx.select({ id: usersTable.id }).from(usersTable)
+        .where(eq(usersTable.email, setup.hod.email)).limit(1);
+      if (existingUser) throw new Error("Email already registered");
+      const [created] = await tx.insert(usersTable).values({ ...setup.hod, passwordHash, role: "hod", status: "approved", departmentId: department.id }).returning({ id: usersTable.id });
+      hodId = created.id;
+    }
     if (setup.config) {
       const enabledFeatures = { procedureExperience: true, ...setup.config.enabledFeatures };
       await tx.insert(departmentConfigsTable).values({ ...setup.config, enabledFeatures, departmentId: department.id })
@@ -114,7 +121,7 @@ export async function provisionDepartment(input: unknown, initialPassword: unkno
       }).where(eq(departmentConfigsTable.departmentId, department.id));
     }
 
-    return { departmentId: department.id, hodId: created.id };
+    return { departmentId: department.id, hodId };
   });
 
   // New manually configured departments derive totals from their targets. Copied settings
@@ -131,12 +138,14 @@ export async function provisionDepartment(input: unknown, initialPassword: unkno
   }
 
   let emailAccepted = false;
-  try {
-    await sendAccountCreatedEmail(setup.hod.email, setup.hod.fullName, password as string, "hod", setup.name);
-    emailAccepted = true;
-  } catch {
-    // The department id only; never the HOD's email address or name in a log.
-    console.warn(`HOD account created but the welcome email failed to send (department ${result.departmentId})`);
+  if (setup.hod && password) {
+    try {
+      await sendAccountCreatedEmail(setup.hod.email, setup.hod.fullName, password as string, "hod", setup.name);
+      emailAccepted = true;
+    } catch {
+      // The department id only; never the HOD's email address or name in a log.
+      console.warn(`HOD account created but the welcome email failed to send (department ${result.departmentId})`);
+    }
   }
 
   return { ...result, emailAccepted };
