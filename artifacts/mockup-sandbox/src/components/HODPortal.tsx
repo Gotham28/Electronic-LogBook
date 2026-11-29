@@ -94,6 +94,65 @@ function isValidWeeklyDigest(data: unknown): data is WeeklyDigestResponse {
   return data.status === "pending";
 }
 
+type ParsedWeeklyDigestSummary = {
+  approvedResidents: number;
+  verifiedLogs: number;
+  pendingLogs: number;
+  rejectedLogs: number;
+  nextStep: string;
+};
+
+function parseWeeklyDigestSummary(summary: string): ParsedWeeklyDigestSummary | null {
+  const match = /^Approved residents: (\d+)\. Logs: (\d+) verified, (\d+) pending, (\d+) rejected\.\s*(.+)$/.exec(summary.trim());
+  if (!match) return null;
+
+  const [approvedResidents, verifiedLogs, pendingLogs, rejectedLogs] = match.slice(1, 5).map(Number);
+  if (![approvedResidents, verifiedLogs, pendingLogs, rejectedLogs].every(Number.isSafeInteger)) return null;
+
+  return { approvedResidents, verifiedLogs, pendingLogs, rejectedLogs, nextStep: match[5] };
+}
+
+function WeeklyDigestSummary({ summary }: { summary: string }) {
+  const parsed = parseWeeklyDigestSummary(summary);
+
+  if (!parsed) {
+    return (
+      <div className="space-y-3">
+        <p className="rounded-xl border border-line-soft bg-white px-4 py-3 text-sm leading-relaxed text-ink">
+          {summary}
+        </p>
+      </div>
+    );
+  }
+
+  const metrics = [
+    { label: "Approved residents", value: parsed.approvedResidents, icon: Users, color: "text-forest", surface: "bg-forest/5", border: "border-forest/15" },
+    { label: "Verified logs", value: parsed.verifiedLogs, icon: CheckCircle2, color: "text-emerald-700", surface: "bg-emerald-50", border: "border-emerald-100" },
+    { label: "Pending logs", value: parsed.pendingLogs, icon: Clock, color: "text-amber-700", surface: "bg-amber-50", border: "border-amber-100" },
+    { label: "Rejected logs", value: parsed.rejectedLogs, icon: XCircle, color: "text-rose-700", surface: "bg-rose-50", border: "border-rose-100" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {metrics.map(({ label, value, icon: Icon, color, surface, border }) => (
+          <div key={label} className={"rounded-xl border " + border + " " + surface + " p-3"}>
+            <div className={"flex items-center gap-2 text-xs font-medium " + color}>
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span>{label}</span>
+            </div>
+            <p className={"mt-2 text-2xl font-semibold leading-none " + color}>{value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-line-soft bg-white px-4 py-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-forest">Suggested focus</p>
+        <p className="mt-1 text-sm leading-relaxed text-ink">{parsed.nextStep}</p>
+      </div>
+    </div>
+  );
+}
+
 function formatDigestSnapshotDate(generatedAt: string): string {
   try {
     const date = new Date(generatedAt);
@@ -434,41 +493,42 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
 
         <TabsContent value="mentees" className="pt-4">
           {activeDigest && (
-            <Card className="mb-4 border-line-soft bg-white shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base font-semibold">This week</CardTitle>
+            <Card className="mb-5 overflow-hidden border-line-soft bg-white shadow-sm">
+              <div aria-hidden="true" className="h-1 bg-gradient-to-r from-forest via-emerald-500 to-teal-400" />
+              <CardHeader className="flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-start">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-base font-semibold">Department weekly digest</CardTitle>
+                    <Badge variant="secondary">Mochi</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-helper">A weekly snapshot and suggested focus for your department.</p>
+                </div>
+                {activeDigest.status === "ready" && (
+                  <span className="shrink-0 rounded-full bg-forest/5 px-3 py-1 text-xs text-helper">
+                    Updated {formatDigestSnapshotDate(activeDigest.generatedAt)}
+                  </span>
+                )}
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-0">
                 {activeDigest.status === "loading" && (
-                  <p role="status" className="text-sm text-helper">
-                    Loading this week’s Mochi digest…
-                  </p>
+                  <div role="status" className="rounded-xl border border-line-soft bg-white px-4 py-3 text-sm text-helper">
+                    Preparing the weekly snapshot...
+                  </div>
                 )}
                 {activeDigest.status === "pending" && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm text-soft-ink">Mochi is preparing this week’s digest.</p>
-                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>
-                      Check again
-                    </Button>
+                  <div className="flex flex-col gap-3 rounded-xl border border-line-soft bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-soft-ink">Mochi is preparing this week's snapshot.</p>
+                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>Check again</Button>
                   </div>
                 )}
                 {activeDigest.status === "error" && (
-                  <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-status-foreground">
-                      This week’s Mochi digest is unavailable.
-                    </p>
-                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>
-                      Try again
-                    </Button>
+                  <div role="alert" className="flex flex-col gap-3 rounded-xl border border-status-border bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm font-medium text-status-foreground">This week's Mochi digest is unavailable.</p>
+                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>Try again</Button>
                   </div>
                 )}
                 {activeDigest.status === "ready" && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-ink leading-relaxed">{activeDigest.summary}</p>
-                    <p className="text-xs text-helper">
-                      Snapshot from {formatDigestSnapshotDate(activeDigest.generatedAt)}
-                    </p>
-                  </div>
+                  <WeeklyDigestSummary summary={activeDigest.summary} />
                 )}
               </CardContent>
             </Card>
