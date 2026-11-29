@@ -52,11 +52,16 @@ if (values.template) {
 
 try {
   const result = await applyDepartmentTemplate({ departmentId, expectName, template, set, apply: values.apply });
-  console.log(`${result.applied ? "APPLIED" : "DRY RUN (nothing saved; add --apply to save)"} for "${result.departmentName}" (id ${departmentId})`);
+  const departmentLabel = result.collegeName ? `${result.collegeName} → ${result.departmentName}` : result.departmentName;
+  console.log(`${result.applied ? "APPLIED" : "DRY RUN (nothing saved; add --apply to save)"} for "${departmentLabel}" (id ${departmentId})`);
   console.log(`Feature flags before: ${JSON.stringify(result.featuresBefore)}`);
   console.log(`Feature flags after:  ${JSON.stringify(result.featuresAfter)}`);
   console.log(`Catalog rows added: ${result.catalogAdded}, already present: ${result.catalogAlreadyPresent}`);
   console.log(`Posting schedule rows written: ${result.scheduleRowsWritten}`);
+  if (result.layoutAdded) {
+    const { caseFields, wording, procedures } = result.layoutAdded;
+    console.log(`Layout additions: ${caseFields} case fields, ${wording} wording labels, ${procedures} laboratory activities`);
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Failed");
   process.exitCode = 1;
