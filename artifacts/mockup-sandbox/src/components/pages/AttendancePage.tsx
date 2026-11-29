@@ -2,6 +2,7 @@ import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Redirect } from "wouter";
 import { CalendarDays, CheckCircle2, Clock, XCircle } from "lucide-react";
@@ -27,25 +28,25 @@ function renderAttendanceStatusBadge(status: string) {
   switch (status) {
     case "present":
       return (
-        <Badge className="border-status-border bg-status text-[11px] font-semibold text-status-foreground">
+        <Badge className={`${statusBadgeClasses("present")} text-[11px] font-semibold`}>
           <CheckCircle2 className="mr-1 h-3 w-3" /> Present
         </Badge>
       );
     case "absent":
       return (
-        <Badge className="border-status-border bg-status text-[11px] font-semibold text-status-foreground">
+        <Badge className={`${statusBadgeClasses("absent")} text-[11px] font-semibold`}>
           <XCircle className="mr-1 h-3 w-3" /> Absent
         </Badge>
       );
     case "half_day":
       return (
-        <Badge className="border-status-border bg-status text-[11px] font-semibold text-status-foreground">
+        <Badge className={`${statusBadgeClasses("half_day")} text-[11px] font-semibold`}>
           <Clock className="mr-1 h-3 w-3" /> Half Day
         </Badge>
       );
     case "leave":
       return (
-        <Badge className="border-line-soft bg-sage text-[11px] font-semibold text-ink">
+        <Badge className={`${statusBadgeClasses("info")} text-[11px] font-semibold`}>
           <CalendarDays className="mr-1 h-3 w-3" /> Leave
         </Badge>
       );

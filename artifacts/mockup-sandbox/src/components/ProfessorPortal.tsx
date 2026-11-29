@@ -77,6 +77,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { QuarterlyAppraisalSection } from "@/components/QuarterlyAppraisalSection";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { useDepartment } from "@/lib/department-context";
+import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
 import {
   ChartContainer,
   ChartTooltip,
@@ -2335,10 +2336,10 @@ function ProgressTabContent({
   const sumOf = (rows: { verified: number; pending: number }[]) => ({
     verified: rows.reduce((s, r) => s + r.verified, 0), pending: rows.reduce((s, r) => s + r.pending, 0) });
   const tiles = [
-    ...(showCases ? [{ label: "Cases Logged", ...sumOf(progress.caseCategories) }] : []),
-    ...(showProcedures ? [{ label: "Procedures Logged", ...sumOf(progress.procedures) }] : []),
-    ...(showClinical ? [{ label: "Clinical Work Logged", ...sumOf(clinicalProgress) }] : []),
-    { label: "Academic Activities", ...sumOf(progress.academics) },
+    ...(showCases ? [{ key: "cases", label: "Cases Logged", ...sumOf(progress.caseCategories) }] : []),
+    ...(showProcedures ? [{ key: "procedures", label: "Procedures Logged", ...sumOf(progress.procedures) }] : []),
+    ...(showClinical ? [{ key: "clinical-works", label: "Clinical Work Logged", ...sumOf(clinicalProgress) }] : []),
+    { key: "academics", label: "Academic Activities", ...sumOf(progress.academics) },
   ];
 
   // ── Group procedures by group name ────────────────────────────────────────────
@@ -2352,13 +2353,16 @@ function ProgressTabContent({
     <div className="space-y-6">
       {/* Summary tiles */}
       <div data-tour="faculty-progress-summary" className={`grid grid-cols-2 gap-2 sm:gap-4 ${tiles.length >= 3 ? "sm:grid-cols-3" : ""}`}>
-        {tiles.map((tile) => (
-          <div key={tile.label} className="rounded-xl border border-line-soft bg-mist p-3 text-center sm:p-4">
-            <p className="metric-value">{tile.verified + tile.pending}</p>
-            <p className="metric-label mt-1">{tile.label}</p>
-            <p className="mt-1 text-[11px] text-helper">{tile.verified} verified · {tile.pending} pending</p>
-          </div>
-        ))}
+        {tiles.map((tile) => {
+          const accent = getCategoryAccent(tile.key);
+          return (
+            <div key={tile.label} className={`rounded-xl border border-line-soft ${accent.cardTint} bg-white p-3 text-center shadow-xs sm:p-4`}>
+              <p className={`metric-value ${accent.text}`}>{tile.verified + tile.pending}</p>
+              <p className="metric-label mt-1">{tile.label}</p>
+              <p className="mt-1 text-[11px] text-helper">{tile.verified} verified · {tile.pending} pending</p>
+            </div>
+          );
+        })}
       </div>
 
       {/* ── Section 1: Case Categories ── */}
@@ -2523,7 +2527,7 @@ type ProgressSectionItem = {
 const progressChartConfig = {
   verified: { label: "Verified", color: "var(--chart-1)" },
   pending: { label: "Pending", color: "var(--chart-2)" },
-  remaining: { label: "Remaining", color: "var(--chart-5)" },
+  remaining: { label: "Remaining", color: "#e2e8f0" },
 } satisfies ChartConfig;
 
 function ProgressSection({
@@ -2563,7 +2567,7 @@ function ProgressSection({
           >
             <defs>
               <pattern id={pendingPatternId} width="6" height="6" patternUnits="userSpaceOnUse">
-                <rect width="6" height="6" fill="var(--gothos-mist)" />
+                <rect width="6" height="6" fill="var(--tone-amber-soft)" />
                 <path d="M0 6L6 0" stroke="var(--chart-2)" strokeWidth="1.5" />
               </pattern>
             </defs>
@@ -2582,8 +2586,8 @@ function ProgressSection({
                 if (!active || !payload || !payload.length) return null;
                 const data = payload[0].payload;
                 const isDone = data.done && data.required !== null;
-                const vColor = isDone ? "bg-forest" : "bg-forest";
-                const pColor = "bg-pending-mark";
+                const vColor = isDone ? "bg-emerald-600" : "bg-emerald-500";
+                const pColor = "bg-amber-500";
 
                 return (
                   <div className="min-w-[200px] rounded-xl border border-line-soft bg-white p-3 shadow-lg z-50">
@@ -2605,7 +2609,7 @@ function ProgressSection({
                         <>
                           <div className="flex items-center justify-between gap-4">
                             <span className="flex items-center gap-1.5">
-                              <span className="h-2.5 w-2.5 rounded-sm bg-sage"></span>Remaining:
+                              <span className="h-2.5 w-2.5 rounded-sm bg-slate-200 border border-slate-300"></span>Remaining:
                             </span>
                             <span className="font-semibold text-ink">{data.remainingVal}</span>
                           </div>
@@ -2653,7 +2657,7 @@ function ProgressSection({
                 return (
                   <Cell
                     key={`cell-ver-${index}`}
-                    fill={isDone ? "var(--chart-3)" : "var(--chart-1)"}
+                    fill={isDone ? "#059669" : "#10b981"}
                     className="cursor-pointer"
                   />
                 );
@@ -2673,8 +2677,8 @@ function ProgressSection({
             <Bar
               dataKey="remainingVal"
               stackId="a"
-              fill="var(--chart-5)"
-              stroke="var(--gothos-muted)"
+              fill="#e2e8f0"
+              stroke="#cbd5e1"
               strokeWidth={1}
               radius={[0, 4, 4, 0]}
               isAnimationActive={animateDemo}
@@ -2714,7 +2718,7 @@ function ProgressList({
               </div>
               <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-sage" aria-hidden>
                 <div className={`bg-forest ${animateDemo ? "demo-progress-fill" : ""}`} style={{ width: `${verifiedPct}%` }} />
-                <div className={`bg-mint inset-ring-1 inset-ring-helper ${animateDemo ? "demo-progress-fill" : ""}`} style={{ width: `${pendingPct}%` }} />
+                <div className={`bg-ochre ${animateDemo ? "demo-progress-fill" : ""}`} style={{ width: `${pendingPct}%` }} />
               </div>
               <p className="mt-1.5 text-[11px] text-helper">
                 {item.pending} pending
@@ -2734,24 +2738,24 @@ function ProgressList({
 function renderShortfallBadge(status: string) {
   switch (status) {
     case "on_track":
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">On Track</Badge>;
+      return <Badge className={`${statusBadgeClasses("on_track")} text-[10px]`}>On Track</Badge>;
     case "behind":
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">Behind</Badge>;
+      return <Badge className={`${statusBadgeClasses("behind")} text-[10px]`}>Behind</Badge>;
     case "not_tracked":
       return <Badge variant="outline" className="text-helper text-[10px]">No targets set</Badge>;
     default:
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">At Risk</Badge>;
+      return <Badge className={`${statusBadgeClasses("at_risk")} text-[10px]`}>At Risk</Badge>;
   }
 }
 
 function renderLogStatusBadge(status: string) {
   switch (status) {
     case "verified":
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">Verified</Badge>;
+      return <Badge className={`${statusBadgeClasses("verified")} text-[10px]`}>Verified</Badge>;
     case "rejected":
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">Rejected</Badge>;
+      return <Badge className={`${statusBadgeClasses("rejected")} text-[10px]`}>Rejected</Badge>;
     default:
-      return <Badge className="bg-status text-status-foreground border-status-border text-[10px]">Pending</Badge>;
+      return <Badge className={`${statusBadgeClasses("pending")} text-[10px]`}>Pending</Badge>;
   }
 }
 

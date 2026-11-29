@@ -2,6 +2,7 @@ import * as React from "react";
 import { CalendarDays, PlusCircle, Edit3 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -254,11 +255,7 @@ export function PostingsPage() {
                     {(!isFreeTextWard || freeTextPostingSupervisor) && <TableCell>{item.supervisorName || "—"}</TableCell>}
                     {(!isFreeTextWard || freeTextPostingSupervisor) && (
                       <TableCell>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          item.status === "verified" ? "bg-status text-status-foreground" :
-                          item.status === "rejected" ? "bg-status text-status-foreground" :
-                          "bg-status text-status-foreground"
-                        }`}>
+                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClasses(item.status)}`}>
                           {item.status === "verified" ? "Verified" : item.status === "rejected" ? "Rejected" : "Pending"}
                         </span>
                       </TableCell>

@@ -6,6 +6,7 @@ import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -357,7 +358,7 @@ export function ConferencesPage() {
                     <TableCell className="uppercase text-xs font-semibold">{log.conferenceType === "cme" ? "CME" : "Conference"}</TableCell>
                     <TableCell className="max-w-sm font-semibold">{log.conferenceName}</TableCell>
                     <TableCell>{log.level ? <span className="capitalize">{conferenceLevels?.find((l: any) => l.value === log.level)?.name || log.level}</span> : "—"}</TableCell>
-                    <TableCell><Badge variant="outline" className="border-line-soft bg-mist text-forest capitalize">{log.role}</Badge></TableCell>
+                    <TableCell><Badge variant="outline" className="border-plum-border bg-plum-soft text-plum capitalize">{log.role}</Badge></TableCell>
                     {!config?.enabledFeatures?.hideConferenceLocation && <TableCell>{log.location ? <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{log.location}</span> : "—"}</TableCell>}
                     <TableCell>{log.faculty}</TableCell>
                     <TableCell className="text-xs max-w-[160px]">
@@ -367,7 +368,7 @@ export function ConferencesPage() {
                           ? <span title={log.facultyRemarks} className="block truncate cursor-help text-soft-ink">{log.facultyRemarks}</span>
                           : <span className="text-helper">No remark</span>}
                     </TableCell>
-                    <TableCell>{log.status === "verified" ? <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge> : log.status === "rejected" ? <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Rejected</Badge> : <Badge className="border-status-border bg-status text-status-foreground"><Clock className="mr-1 h-3 w-3" /> Pending</Badge>}</TableCell>
+                    <TableCell>{log.status === "verified" ? <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge> : log.status === "rejected" ? <Badge className={statusBadgeClasses("rejected")}><CheckCircle2 className="mr-1 h-3 w-3" /> Rejected</Badge> : <Badge className={statusBadgeClasses("pending")}><Clock className="mr-1 h-3 w-3" /> Pending</Badge>}</TableCell>
                     <TableCell className="text-right">
                       {log.status === "pending" && (
                         <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {

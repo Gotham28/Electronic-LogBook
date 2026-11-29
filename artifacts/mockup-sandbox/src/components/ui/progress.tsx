@@ -7,8 +7,10 @@ import { cn } from "@/lib/utils"
 
 const Progress = React.forwardRef<
   React.ElementRef<typeof ProgressPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root>
->(({ className, value, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root> & {
+    indicatorClassName?: string
+  }
+>(({ className, indicatorClassName, value, ...props }, ref) => (
   <ProgressPrimitive.Root
     ref={ref}
     className={cn(
@@ -18,14 +20,22 @@ const Progress = React.forwardRef<
     {...props}
   >
     <ProgressPrimitive.Indicator
-      className="h-full w-full flex-1 bg-forest transition-transform duration-700 ease-out"
+      className={cn("h-full w-full flex-1 bg-forest transition-transform duration-700 ease-out", indicatorClassName)}
       style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
     />
   </ProgressPrimitive.Root>
 ))
 Progress.displayName = ProgressPrimitive.Root.displayName
 
-function ProgressRing({ value, strokeWidth }: { value: number; strokeWidth: number }) {
+function ProgressRing({
+  value,
+  strokeWidth,
+  strokeClassName,
+}: {
+  value: number
+  strokeWidth: number
+  strokeClassName?: string
+}) {
   const radius = (100 - strokeWidth) / 2
   return (
     <svg aria-hidden="true" viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 size-full -rotate-90" fill="none">
@@ -36,7 +46,7 @@ function ProgressRing({ value, strokeWidth }: { value: number; strokeWidth: numb
           cy="50"
           r={radius}
           strokeWidth={strokeWidth}
-          className="stroke-forest"
+          className={cn("stroke-forest", strokeClassName)}
           pathLength="100"
           strokeDasharray={value === 100 ? undefined : value + " 100"}
         />
