@@ -1080,8 +1080,7 @@ router.post("/users/:id/reactivate", validate(z.object({}).strict()), async (req
 
 // ---------------------------------------------------------------------------
 // DELETE /api/superadmin/users/:id/hard — permanently delete a resident or faculty
-// member in any department, with the same cascade as the HOD route
-// (admin.ts DELETE /users/:id/hard). Refuses admin and HOD accounts (403).
+// member in any department. Refuses admin and HOD accounts (403).
 // :id is a usersTable.id; the studentsTable.id is resolved inside the cascade (§4).
 // ---------------------------------------------------------------------------
 router.delete("/users/:id/hard", async (req, res) => {

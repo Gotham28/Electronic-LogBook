@@ -11,8 +11,6 @@ import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
 import { recomputeProcedureRequirement, recomputeCatalogRequirements } from "../lib/department-requirements.js";
 import { clinicalWorkTarget, verifiedClinicalWorkCounts } from "../lib/clinical-work-progress.js";
 import { getEmailFailure, sendAccountCreatedEmail, sendStudentApprovalEmail } from "../lib/mailer.js";
-import { hardDeleteUserCascade } from "../lib/hard-delete-user.js";
-import { deleteStoredFilesBestEffort } from "../lib/file-storage.js";
 import { departmentLogbookSectionsTable } from "@workspace/db";
 import { getDepartmentFeatures } from "../lib/department-features.js";
 import {
@@ -950,56 +948,6 @@ router.patch("/department/catalog/:id", validate(z.object({ required: targetSche
     await recomputeCatalogRequirements(req.user!.departmentId!);
   }
   res.json(row);
-});
-
-// DELETE /api/admin/users/:id/hard
-// Permanently delete a student or professor and cascade through all their associated data
-router.delete("/users/:id/hard", async (req, res) => {
-  try {
-    const targetUserId = parseInt(req.params.id);
-    if (isNaN(targetUserId)) {
-      res.status(400).json({ message: "Invalid user ID" });
-      return;
-    }
-
-    const departmentId = req.user?.departmentId;
-    const [target] = await db.select().from(usersTable).where(eq(usersTable.id, targetUserId)).limit(1);
-
-    if (!target || target.departmentId !== departmentId || !["student", "professor"].includes(target.role)) {
-      res.status(403).json({ message: "Cannot hard-delete this user" });
-      return;
-    }
-
-    // Prevent removing yourself
-    if (target.id === req.user?.id) {
-      res.status(400).json({ message: "Cannot remove your own account" });
-      return;
-    }
-
-    const role = target.role as "student" | "professor";
-    let deletedCounts: Record<string, number> = {};
-    let certificateFileKeys: string[] = [];
-
-    await db.transaction(async (tx) => {
-      ({ deletedCounts, certificateFileKeys } = await hardDeleteUserCascade(tx, targetUserId, role, req.user!.id));
-    });
-
-    // After commit only; best-effort, never alters the response.
-    await deleteStoredFilesBestEffort(certificateFileKeys, req.log);
-
-    req.log.info({ targetUserId, departmentId, status: 200 }, "Account hard-deleted by HOD");
-    res.json({ message: "Account and associated records permanently deleted", deletedRecords: deletedCounts });
-
-  } catch (error: any) {
-    const pgErrorCode = error.code ?? error.cause?.code;
-    if (pgErrorCode === "23503") {
-      req.log.error({ targetUserId: parseInt(req.params.id), departmentId: req.user!.departmentId, status: 409 }, "Hard-delete blocked by FK constraint");
-      res.status(409).json({ message: "Hard-delete failed due to related data conflict" });
-      return;
-    }
-    req.log.error({ targetUserId: parseInt(req.params.id), departmentId: req.user!.departmentId, status: 500 }, "Error hard-deleting user");
-    res.status(500).json({ message: "Internal server error" });
-  }
 });
 
 // GET /department/catalog/:id/usage-count

@@ -1,16 +1,25 @@
 import { before, after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
-import { setup, request, accounts as a, departmentIds } from "./support.js";
-import { engine, db, departmentConfigsTable, departmentCatalogTable, clinicalWorkLogsTable } from "./database.js";
+import { setup, request, accounts as a, departmentIds, password } from "./support.js";
+import { engine, db, usersTable, departmentConfigsTable, departmentCatalogTable, clinicalWorkLogsTable } from "./database.js";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
+let adminAccount: { id: number; token: string };
 // Fixture index 2 has Clinical Works switched on; index 0 does not.
 const on = 2;
 const off = 0;
 
 before(async () => {
   runtime = await setup();
+  const hash = await bcrypt.hash(password, 10);
+  const [admin] = await db.insert(usersTable).values({
+    fullName: "Test Admin Clinical Works", email: "admin-clinical-works@example.test",
+    role: "admin", status: "approved", departmentId: null, passwordHash: hash,
+  }).returning();
+  adminAccount = { id: admin.id, token: jwt.sign({ id: admin.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }) };
   await db.update(departmentConfigsTable).set({ enabledFeatures: { procedureExperience: true, clinicalWorks: true, hideCaseLogs: true, hideProcedureLogs: true } })
     .where(eq(departmentConfigsTable.departmentId, departmentIds[on]));
   await db.insert(departmentCatalogTable).values([
@@ -24,8 +33,12 @@ before(async () => {
 });
 after(async () => { if (runtime) await new Promise<void>((done) => runtime.server.close(() => done())); await engine.close(); });
 
-const call = (path: string, who?: keyof typeof a, method = "GET", body?: unknown) =>
-  request(runtime.base, path, who ? a[who] : undefined, method, body);
+const call = (path: string, who?: keyof typeof a | "admin", method = "GET", body?: unknown) => {
+  const account = who === "admin"
+    ? { ...adminAccount, role: "admin", email: "admin-clinical-works@example.test", departmentId: 0 }
+    : who ? a[who] : undefined;
+  return request(runtime.base, path, account as any, method, body);
+};
 
 // Evidence for AGENTS.md §11: request line, status and response message/id only. No patient fields.
 function evidence(t: TestContext, label: string, method: string, path: string, who: string, res: { status: number; body: any }) {
@@ -258,12 +271,13 @@ test("the database refuses a sub-type without a parent and a parent on any other
   await assert.rejects(db.insert(departmentCatalogTable).values({ departmentId: departmentIds[on], kind: "posting", name: "Bad", value: "bad", parentValue: "ct_scan" }));
 });
 
-test("HOD hard-delete of a student removes their clinical work logs", async () => {
+test("Admin hard-delete of a student removes their clinical work logs", async () => {
   const studentUser = a[`student2${on}` as keyof typeof a];
   const res = await call(`/students/${studentUser.studentId}/clinical-works`, `student2${on}` as any, "POST",
     entry({ caseNumber: "TEST-CW-DEL" }));
   assert.equal(res.status, 201);
-  const del = await call(`/admin/users/${studentUser.id}/hard`, `hod${on}`, "DELETE");
+  // usersTable.id is used in the URL (§4); studentUser.id is usersTable.id
+  const del = await call(`/superadmin/users/${studentUser.id}/hard`, "admin", "DELETE");
   assert.equal(del.status, 200, JSON.stringify(del.body));
   assert.equal(del.body.deletedRecords.clinicalWorkLogs, 1);
   const left = await db.select().from(clinicalWorkLogsTable).where(eq(clinicalWorkLogsTable.studentId, studentUser.studentId!));
