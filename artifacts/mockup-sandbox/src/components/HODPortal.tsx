@@ -849,7 +849,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
 }
 
 function SummaryCard({ label, value, error }: { label: string; value: string | number; error?: string | null }) {
-  return <Card className={`border-line-soft bg-white ${isDemoMode() ? "demo-lift-card" : ""}`}><CardContent className="p-5"><p className="text-[10px] font-bold uppercase tracking-[.14em] text-helper">{label}</p>{error ? <p className="mt-2 text-sm font-medium text-status-foreground">{error}</p> : <p className="mt-2 text-3xl font-semibold text-ink">{typeof value === "number" && isDemoMode() ? <DemoCount value={value} /> : value}</p>}</CardContent></Card>;
+  return <Card className={`border-line-soft border-t-2 border-t-teal bg-white ${isDemoMode() ? "demo-lift-card" : ""}`}><CardContent className="p-5"><p className="text-[10px] font-bold uppercase tracking-[.14em] text-helper">{label}</p>{error ? <p className="mt-2 text-sm font-medium text-terracotta">{error}</p> : <p className="mt-2 text-3xl font-semibold text-ink">{typeof value === "number" && isDemoMode() ? <DemoCount value={value} /> : value}</p>}</CardContent></Card>;
 }
 
 function CompletionRing({ value }: { value: number }) {
@@ -868,7 +868,7 @@ function DemoLogStatsChart({ logStats }: { logStats: AnalyticsData["logStats"] }
   const rows = [
     { name: "Verified", value: logStats.verified, color: "var(--chart-1)" },
     { name: "Pending", value: logStats.pending, color: "var(--chart-2)" },
-    { name: "Returned", value: logStats.rejected, color: "var(--chart-3)" },
+    { name: "Returned", value: logStats.rejected, color: "var(--destructive)" },
   ];
   return (
     <Card data-tour="hod-log-activity" className="mb-6 border-line-soft bg-white shadow-sm">

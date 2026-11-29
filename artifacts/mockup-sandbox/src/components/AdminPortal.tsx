@@ -625,7 +625,7 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
               >
                 <div className="flex justify-between items-start mb-1">
                   <div className="text-sm font-semibold text-ink leading-tight">{dept.name}</div>
-                  <Badge variant="outline" className="text-[10px] uppercase font-mono text-helper tracking-wider bg-mist">{dept.code}</Badge>
+                  <Badge variant="outline" className="text-[10px] uppercase font-mono text-cobalt border-cobalt-border tracking-wider bg-cobalt-soft">{dept.code}</Badge>
                 </div>
                 
                 <div className="text-xs mb-1.5">
@@ -1525,7 +1525,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                         <TableCell className="text-helper text-sm">{u.email}</TableCell>
                         <TableCell>
                           {u.role === "hod" ? (
-                            <Badge className="bg-sage text-forest hover:bg-sage border-none shadow-none rounded-full">HOD</Badge>
+                            <Badge className="bg-plum-soft text-plum hover:bg-plum-soft border border-plum-border shadow-none rounded-full">HOD</Badge>
                           ) : (
                             <Badge variant={u.status === "approved" ? "default" : "secondary"} className={`rounded-full ${u.status === 'approved' ? 'bg-deep' : ''}`}>
                               {u.status === "rejected" ? "Deactivated" : u.status}
@@ -1557,7 +1557,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                                         Reactivate
                                       </Button>
                                     ) : (
-                                      <Button size="sm" variant="outline" onClick={() => handleDeactivate(u.id, u.role)} className="text-status-foreground border-status-border hover:bg-status h-8 px-3">
+                                      <Button size="sm" variant="outline" onClick={() => handleDeactivate(u.id, u.role)} className="text-terracotta border-terracotta-border hover:bg-terracotta-soft h-8 px-3">
                                         Deactivate
                                       </Button>
                                     )}
