@@ -31,6 +31,7 @@ import { isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDepartment } from "@/lib/department-context";
 import { openArogya } from "@/lib/arogya-context";
+import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
 
 type ProgressGap = { label: string; verified: number; target: number };
 type ProgressGapsState = { userId: number; gaps: ProgressGap[] } | { userId: number; error: string };
@@ -56,7 +57,9 @@ export function Dashboard() {
       setIsLoading(true);
       setError(null);
       const logsData = await apiGet(`/api/students/${user.studentProfileId}/logs`);
-      setLogs(logsData);
+      const completion = isDemoMode() ? {enrolled:false} : await apiGet("/api/completion/students/"+user.studentProfileId);
+      if(typeof completion?.enrolled!=="boolean")throw new Error("Could not confirm procedure targets.");
+      setLogs({...logsData,completion});
     } catch (err: any) {
       setError(err.message || "Failed to load dashboard data");
     } finally {
@@ -127,7 +130,9 @@ export function Dashboard() {
   const clinicalTarget = clinicalWorkCategories.filter((item) => item.period === "total").reduce((sum, item) => sum + item.required, 0);
   const allCategories = [
     { label: "Clinical cases", logged: logs.caseLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredCases ?? 0, verified: logs.caseLogs?.filter((l: any) => l.status === "verified").length || 0, icon: FileText, href: "/cases", hasTarget: deptConfig?.requiredCases !== null && deptConfig?.requiredCases !== undefined },
-    { label: "Procedures", logged: logs.procedureLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredProcedures ?? 0, verified: logs.procedureLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/procedures", hasTarget: deptConfig?.requiredProcedures !== null && deptConfig?.requiredProcedures !== undefined },
+    logs.completion?.enrolled ? {label:"Procedure target credit", logged:logs.completion.summary?.logged??0,
+      required:logs.completion.summary?.requiredTotal??0,verified:logs.completion.summary?.creditedTowardTotal??0,
+      icon:Stethoscope,href:"/procedures",hasTarget:!!logs.completion.summary} : { label: "Procedures", logged: logs.procedureLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredProcedures ?? 0, verified: logs.procedureLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/procedures", hasTarget: deptConfig?.requiredProcedures !== null && deptConfig?.requiredProcedures !== undefined },
     { label: "Clinical work", logged: logs.clinicalWorkLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: clinicalTarget, verified: logs.clinicalWorkLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/clinical-works", hasTarget: clinicalTarget > 0 },
     { label: "Academic activities", logged: logs.academicLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredAcademic ?? 0, verified: logs.academicLogs?.filter((l: any) => l.status === "verified").length || 0, icon: GraduationCap, href: "/academics", hasTarget: deptConfig?.requiredAcademic !== null && deptConfig?.requiredAcademic !== undefined },
   ];
@@ -140,7 +145,7 @@ export function Dashboard() {
   const clinicalNames = new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name]));
 
   const configured = categories.filter((item) => item.hasTarget && item.required > 0);
-  const completion = configured.length ? Math.round(configured.reduce((sum, item) => sum + Math.min(item.verified / item.required, 1), 0) / configured.length * 100) : null;
+  const completion = configured.length && !(logs.completion?.enrolled && !logs.completion.configured) ? Math.round(configured.reduce((sum, item) => sum + Math.min(item.verified / item.required, 1), 0) / configured.length * 100) : null;
 
   const hideUhid = isDemoMode();
   const mappedCaseLogs = (logs.caseLogs || []).map((l: any) => ({
@@ -174,7 +179,9 @@ export function Dashboard() {
 
   const hasAnyNumericTargets = configured.length > 0;
   const progressGaps = progressGapsState?.userId === user?.id ? progressGapsState : null;
-  const allGaps = progressGaps && "gaps" in progressGaps ? progressGaps.gaps : [];
+  const legacyGaps = progressGaps && "gaps" in progressGaps ? progressGaps.gaps : [];
+  const allGaps:ProgressGap[] = logs.completion?.enrolled ? [...legacyGaps.filter(g=>!g.label.includes(":")&&g.label!=="Procedures"),
+    ...(logs.completion.targets??[]).filter((t:{remaining:number})=>t.remaining>0).map((t:{group:string;name:string;credited:number;required:number})=>({label:t.group+": "+t.name,verified:t.credited,target:t.required}))] : legacyGaps;
   const hasSubCategories = allGaps.some((g) => g.label.includes(":"));
   const categoryGaps = hasSubCategories ? allGaps.filter((g) => !g.label.includes(":")) : [];
   const procedureGaps = hasSubCategories ? allGaps.filter((g) => g.label.includes(":")) : allGaps;
@@ -182,21 +189,21 @@ export function Dashboard() {
   return (
     <div className="section-spacing pb-12">
       {rejectedCount > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-status-border bg-status p-4 text-status-foreground shadow-sm animate-float-up">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-status text-status-foreground">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terracotta text-white">
               <RotateCcw className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-bold text-status-foreground">
+              <p className="text-sm font-bold text-terracotta">
                 {rejectedCount} {rejectedCount === 1 ? "entry requires" : "entries require"} revision
               </p>
-              <p className="text-xs text-status-foreground">
+              <p className="text-xs text-soft-ink">
                 Faculty requested changes on your submitted logs. Review the feedback and resubmit them.
               </p>
             </div>
           </div>
-          <Button asChild size="sm" variant="outline" className="border-status-border bg-white text-status-foreground hover:bg-status shrink-0 font-semibold text-xs">
+          <Button asChild size="sm" variant="outline" className="border-terracotta-border bg-white text-terracotta hover:bg-terracotta-soft shrink-0 font-semibold text-xs">
             <Link href={primaryLogHref}>Review &amp; resubmit <ArrowRight className="ml-1 h-3.5 w-3.5" /></Link>
           </Button>
         </div>
@@ -251,20 +258,28 @@ export function Dashboard() {
                   <h2 className="mt-1 text-xl font-semibold text-ink sm:text-2xl">Keep logging your work.</h2>
                 )}
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-soft-ink">{pendingCount > 0 ? <><DemoCount value={pendingCount} /> {pendingCount === 1 ? "entry is" : "entries are"} waiting for faculty verification.</> : "All submitted entries have been reviewed."}</p>
-                {hasAnyNumericTargets && <Badge variant="secondary" className="mt-4 rounded-full border-card-edge bg-mist px-3 py-1 text-forest">{progressLabel}</Badge>}
+                {hasAnyNumericTargets && (
+                  <Badge
+                    variant={completion !== null && completion >= 75 ? "verified" : completion !== null && completion >= 40 ? "pending" : "info"}
+                    className="mt-4 rounded-full px-3 py-1"
+                  >
+                    {progressLabel}
+                  </Badge>
+                )}
               </div>
             </div>
             {hasAnyNumericTargets && (
-              <div className="space-y-4 rounded-[22px] border border-line-soft bg-mist p-5">
+              <div className="space-y-4 rounded-[22px] border border-line-soft bg-white/80 p-5">
                 {configured.map((item) => {
                   const percent = item.required > 0 ? Math.min(Math.round(item.verified / item.required * 100), 100) : 0;
+                  const accent = getCategoryAccent(item.href.slice(1));
                   return (
                     <div key={item.label}>
                       <div className="mb-2 flex items-center justify-between text-xs">
                         <span className="font-semibold text-ink">{item.label}</span>
-                        <span className="font-bold text-forest"><DemoCount value={percent} suffix="%" /></span>
+                        <span className={`font-bold ${accent.text}`}><DemoCount value={percent} suffix="%" /></span>
                       </div>
-                      <DemoProgress value={percent} className="h-2 bg-sage" />
+                      <DemoProgress value={percent} className={`h-2 ${accent.barTrack}`} indicatorClassName={accent.barIndicator} />
                     </div>
                   );
                 })}
@@ -279,16 +294,17 @@ export function Dashboard() {
           const Icon = item.icon;
           const percent = item.required > 0 ? Math.min(Math.round(item.verified / item.required * 100), 100) : 0;
           const remaining = Math.max(item.required - item.verified, 0);
+          const accent = getCategoryAccent(item.href.slice(1));
           return (
             <Link key={item.label} href={item.href}>
-              <Card data-tour={`dashboard-${item.href.slice(1)}`} className={`h-full cursor-pointer border-card-edge bg-card shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_8%,transparent)] ${isDemoMode() ? "demo-lift-card" : ""}`}>
+              <Card data-tour={`dashboard-${item.href.slice(1)}`} className={`h-full cursor-pointer border-card-edge ${accent.cardTint} shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_8%,transparent)] ${isDemoMode() ? "demo-lift-card" : ""}`}>
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between gap-4">
-                    <div className={`flex h-11 w-11 items-center justify-center rounded-2xl bg-forest text-white shadow-[0_12px_28px_color-mix(in_srgb,var(--gothos-forest)_18%,transparent)]`}><Icon className="h-5 w-5" /></div>
+                    <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${accent.iconBg} shadow-sm`}><Icon className="h-5 w-5" /></div>
                     {item.hasTarget ? (
-                      <CircularProgress value={percent} />
+                      <CircularProgress value={percent} strokeClassName={accent.ringStroke} />
                     ) : (
-                      <div className="grid h-14 w-14 place-items-center rounded-full bg-sage shadow-inner">
+                      <div className={`grid h-14 w-14 place-items-center rounded-full ${accent.barTrack} shadow-inner`}>
                         <div className="grid h-10 w-10 place-items-center rounded-full bg-white text-xs font-bold text-ink"><DemoCount value={item.logged} /></div>
                       </div>
                     )}
@@ -299,11 +315,11 @@ export function Dashboard() {
                   <p className="mt-4 text-sm font-semibold text-ink">{item.label}</p>
                   {item.hasTarget ? (
                     <>
-                      <p className="mt-1 text-[11px] text-helper"><DemoCount value={item.logged} /> of <DemoCount value={item.required} /> required</p>
-                      <DemoProgress value={percent} className="mt-4 h-2" />
+                      <p className="mt-1 text-[11px] text-helper"><DemoCount value={item.label==="Procedure target credit"?item.verified:item.logged} /> of <DemoCount value={item.required} /> required</p>
+                      <DemoProgress value={percent} className={`mt-4 h-2 ${accent.barTrack}`} indicatorClassName={accent.barIndicator} />
                       <div className="mt-3 flex items-center justify-between text-[11px] text-helper">
                         <span><DemoCount value={remaining} /> remaining</span>
-                        <span><DemoCount value={percent} suffix="%" /></span>
+                        <span className={`font-semibold ${accent.text}`}><DemoCount value={percent} suffix="%" /></span>
                       </div>
                     </>
                   ) : (
@@ -346,13 +362,13 @@ export function Dashboard() {
                     <TableRow key={`${item.type}-${item.number}`} className={isDemoMode() ? "demo-stagger-item" : undefined} style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}>
                       <TableCell className="font-bold">{index + 1}</TableCell>
                       <TableCell>{formatLogbookDate(item.date)}</TableCell>
-                      <TableCell><Badge variant="outline" className="border-line-soft bg-mist text-forest">{item.type}</Badge></TableCell>
+                      <TableCell><Badge variant="outline" className={getCategoryAccent(item.href.slice(1)).badge}>{item.type}</Badge></TableCell>
                       <TableCell className="max-w-xs font-semibold">{item.title}</TableCell>
                       {!hideUhid && <TableCell className="text-xs font-semibold text-forest">{item.patientUhid}</TableCell>}
                       <TableCell><Status value={item.status} /></TableCell>
                       <TableCell className="text-right">
                         {item.status === "rejected" ? (
-                          <Button asChild size="sm" variant="outline" className="border-status-border text-status-foreground bg-status hover:bg-status hover:text-status-foreground text-xs font-semibold h-7 px-2.5">
+                          <Button asChild size="sm" variant="outline" className="border-terracotta-border text-terracotta bg-terracotta-soft hover:bg-terracotta-soft/80 text-xs font-semibold h-7 px-2.5">
                             <Link href={item.href}>
                               <RotateCcw className="h-3 w-3 mr-1" /> Resubmit
                             </Link>
@@ -545,17 +561,17 @@ function ProfileField({ label, value }: { label: string; value: string }) {
 }
 
 function Status({ value }: { value: string }) {
-  if (value === "verified") return <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
-  if (value === "rejected") return <Badge className="border-status-border bg-status text-status-foreground">Revision</Badge>;
-  return <Badge className="border-status-border bg-status text-status-foreground">Pending</Badge>;
+  if (value === "verified") return <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
+  if (value === "rejected") return <Badge className={statusBadgeClasses("rejected")}>Revision</Badge>;
+  return <Badge className={statusBadgeClasses("pending")}>Pending</Badge>;
 }
 
-function CircularProgress({ value }: { value: number }) {
+function CircularProgress({ value, strokeClassName }: { value: number; strokeClassName?: string }) {
   const animatedValue = useDemoAnimatedValue(value);
   const safeValue = Math.max(0, Math.min(Math.round(animatedValue), 100));
   return (
     <div className="relative grid h-14 w-14 place-items-center rounded-full">
-      <ProgressRing value={safeValue} strokeWidth={14.2857} />
+      <ProgressRing value={safeValue} strokeWidth={14.2857} strokeClassName={strokeClassName} />
       <div className="grid h-10 w-10 place-items-center relative rounded-full bg-white text-[11px] font-bold text-ink">{safeValue}%</div>
     </div>
   );

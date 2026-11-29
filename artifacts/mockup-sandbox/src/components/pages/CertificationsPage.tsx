@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatLogbookDate } from "@/lib/logbook-config";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { apiGet, apiPost, apiPatch, apiPutFile, openCertificateFile } from "@/lib/apiClient";
 import { compressImage, MAX_PDF_BYTES } from "@/lib/compressImage";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
@@ -138,11 +139,7 @@ export function CertificationsPage() {
               </TableCell><TableCell>{item.provider || "Not recorded"}</TableCell>
               <TableCell>{formatLogbookDate(item.issueDate)}</TableCell><TableCell>{formatLogbookDate(item.expiryDate)}</TableCell>
               <TableCell>
-                <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  (item as any).status === "verified" ? "bg-status text-status-foreground" :
-                  (item as any).status === "rejected" ? "bg-status text-status-foreground" :
-                  "bg-status text-status-foreground"
-                }`}>
+                <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClasses((item as any).status)}`}>
                   {(item as any).status === "verified" ? "Verified" : (item as any).status === "rejected" ? "Rejected" : "Pending review"}
                 </span>
                 {(item as any).facultyRemarks && (

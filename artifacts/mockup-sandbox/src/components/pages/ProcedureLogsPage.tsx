@@ -1,3 +1,4 @@
+import { CompletionTargets } from "@/components/CompletionTargets";
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Clock, PlusCircle, Stethoscope, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -6,6 +7,7 @@ import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -771,6 +773,7 @@ export function ProcedureLogsPage() {
 
       {!hideProcedureProgress && (
         <>
+          {user?.studentProfileId && <CompletionTargets studentId={user.studentProfileId} revision={logs} legacy={<>
           {!PROCEDURE_REQUIREMENTS.length && <p className="rounded-xl bg-mist p-4 text-sm text-forest">{hideUhid && isFreeTextProcedures ? "Procedure names can be entered directly. This demo department has no configured procedure list or target." : "Your HOD has not configured procedure types for this department yet."}</p>}
           {(PROCEDURE_REQUIREMENTS.length > 0 || !hideUhid) && <div className="grid gap-4 md:grid-cols-2">
             {(Object.keys(PROCEDURE_GROUPS) as ProcedureGroup[]).map((group) => {
@@ -788,6 +791,7 @@ export function ProcedureLogsPage() {
               );
             })}
           </div>}
+
 
           {(!hideUhid || hasProcedureTarget) && <div className="flex items-center gap-3 rounded-2xl border border-status-border bg-status p-4">
             <AlertCircle className="h-5 w-5 text-status-foreground" />
@@ -826,6 +830,7 @@ export function ProcedureLogsPage() {
               </Table>
             </CardContent>
           </Card>}
+          </>} />}
         </>
       )}
 
@@ -931,7 +936,7 @@ function Field({ label, children, isAiFilled }: { label: string; children: React
 }
 
 function statusBadge(status: ProcedureLog["status"]) {
-  if (status === "verified") return <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
-  if (status === "rejected") return <Badge className="border-status-border bg-status text-status-foreground"><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge>;
-  return <Badge className="border-status-border bg-status text-status-foreground"><Clock className="mr-1 h-3 w-3" /> Pending</Badge>;
+  if (status === "verified") return <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
+  if (status === "rejected") return <Badge className={statusBadgeClasses("rejected")}><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge>;
+  return <Badge className={statusBadgeClasses("pending")}><Clock className="mr-1 h-3 w-3" /> Pending</Badge>;
 }

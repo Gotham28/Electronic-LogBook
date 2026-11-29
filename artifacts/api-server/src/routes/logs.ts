@@ -7,6 +7,8 @@ import { validate } from "../lib/validation.js";
 import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
 import { PROCEDURE_ROLE_CODES, redactPsychiatryShortCaseId, resolveProcedureFieldDefinitions } from "@workspace/api-zod";
 
+import { departmentPolicy, reviewRoles } from "../lib/completion-policy.js";
+
 const router: IRouter = Router();
 
 // PATCH /api/logs/:logType/:logId/review
@@ -103,6 +105,13 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
         .limit(1);
       
       const enabledFeatures = config?.enabledFeatures as Record<string, boolean> | undefined;
+      const { policy } = await departmentPolicy(reviewer.departmentId!);
+      if (policy && status === "verified") {
+        if (!(await reviewRoles(configSourceId)).includes(facultyVerifiedLevel)) {
+          res.status(400).json({ message: "Confirm the role performed before verifying this procedure" }); return;
+        }
+        procedureUpdateData.facultyVerifiedLevel = facultyVerifiedLevel;
+      }
       if (enabledFeatures?.dynamicProcedureFields) {
         if (facultyVerifiedLevel !== undefined && facultyVerifiedLevel !== "") {
           const activeFields = resolveProcedureFieldDefinitions(config?.procedureLogFields, true);

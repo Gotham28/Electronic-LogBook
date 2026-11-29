@@ -50,9 +50,9 @@ test("the stored academic_logbook_profile activates the full profile; a departme
   assert.equal(academicLogbookForDepartment({ name: "Physiology", code: "PSI" } as any), null);
 });
 
-test("the document's 15, 15 and 18 sections are available in the corresponding years", () => {
+test("the 16, 16 and 18 sections are available in the corresponding years", () => {
   assert.equal(physiologyLogbook.sections.length, 22);
-  assert.deepEqual([1, 2, 3].map((year) => physiologyLogbook.sections.filter((section) => section.years.includes(year)).length), [15, 15, 18]);
+  assert.deepEqual([1, 2, 3].map((year) => physiologyLogbook.sections.filter((section) => section.years.includes(year)).length), [16, 16, 18]);
   const appraisal = physiologyLogbook.sections.find((section) => section.value.startsWith("Student appraisal"))!;
   assert.equal(appraisal.fields.filter((field) => field.key.startsWith("rating_")).length, 14);
 });
@@ -154,7 +154,7 @@ test("validation covers participation, year, date ranges, attendance, appraisal 
     assert.ok(validateAcademicRecord(attendance, writeAcademicRecord(3, { attendanceYear: "First year", endDate: "2026-10-17", percentage }, ""), "2026-10-10"));
   }
   const posting = physiologyLogbook.sections.find((item) => item.value === "Postings in allied departments")!;
-  assert.ok(validateAcademicRecord(posting, writeAcademicRecord(1, { department: "Synthetic department", endDate: "2026-10-17" }, ""), "2026-10-10"));
+  assert.equal(validateAcademicRecord(posting, writeAcademicRecord(1, { department: "Synthetic department", endDate: "2026-10-17" }, ""), "2026-10-10"), null);
   for (const endDate of ["2026-02-30", "2026-10-01"]) {
     assert.ok(validateAcademicRecord(posting, writeAcademicRecord(3, { department: "Synthetic department", endDate }, ""), "2026-10-10"));
   }

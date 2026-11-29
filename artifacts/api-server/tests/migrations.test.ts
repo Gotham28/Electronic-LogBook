@@ -13,7 +13,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 40);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -111,7 +111,7 @@ test("ambiguous legacy memberships and duplicate HODs abort the entire migration
   } finally { await database.close(); }
 });
 
-test("migration 0040 enforces unique (student_id, quarter, year) on appraisals with SQLSTATE 23505", async () => {
+test("migration 0041 enforces unique (student_id, quarter, year) on appraisals with SQLSTATE 23505", async () => {
   const database = new PGlite();
   try {
     await applyMigrations(migrationConnection(database));
@@ -152,4 +152,33 @@ test("migration 0040 enforces unique (student_id, quarter, year) on appraisals w
   } finally {
     await database.close();
   }
+});
+
+test("historical 0039 checksum allows pending 0040 without rewriting history and rejects unknown checksums", async () => {
+  const database = new PGlite();
+  const connection = migrationConnection(database);
+  const migration39 = "0039_enable_microbiology_posting_attachments.sql";
+  const migration40 = "0040_completion_review_policies.sql";
+  const completionSql = await readFile(new URL("../../../lib/db/migrations/0040_completion_review_policies.sql", import.meta.url), "utf8");
+  const originalChecksum = "0bcfd0944d8730d5c2f1e7ad8fcecae0c469273e50ca4ca865a115aa6acd9153";
+  try {
+    // Build the pre-0040 fixture without changing the migration files on disk.
+    await applyMigrations({query: async (statement, values) => {
+      if (statement === completionSql || statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration40) return { rows: [] };
+      return connection.query(statement, values);
+    }});
+    await database.query("UPDATE elogbook_migrations SET checksum = $1 WHERE name = $2", [originalChecksum, migration39]);
+    assert.equal((await database.query<{name:string|null}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, null);
+    const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
+    await applyMigrations(connection);
+    await applyMigrations(connection);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
+    assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
+    assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
+    await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
+    await assert.rejects(applyMigrations(connection), /checksum differs: 0039/);
+    await database.query("UPDATE elogbook_migrations SET checksum = $1 WHERE name = $2", [originalChecksum, migration39]);
+    await database.query("UPDATE elogbook_migrations SET checksum = $1 WHERE name = '0038_posting_attachments.sql'", [originalChecksum]);
+    await assert.rejects(applyMigrations(connection), /checksum differs: 0038/);
+  } finally { await database.close(); }
 });

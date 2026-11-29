@@ -1,3 +1,4 @@
+import {apiPost} from "@/lib/apiClient";
 import { MaintenanceAnnouncements } from './MaintenanceAnnouncements';
 import { SupportTicketsAdmin } from './SupportTicketsAdmin';
 import { SUPPORT_FEATURE_ENABLED } from './SupportWidget';
@@ -23,6 +24,7 @@ import {
   createAdminDepartment, 
   getAdminDepartmentRoster, 
   replaceAdminHod, 
+  appointAdminHod,
   createAdminFaculty, 
   createAdminStudent, 
   deleteAdminDepartment,
@@ -207,8 +209,14 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDeptForm.name || !newDeptForm.code || !newDeptForm.hodFullName || !newDeptForm.hodEmail) {
-      toast.error("Please fill in all fields.");
+    if (!newDeptForm.name.trim() || !newDeptForm.code.trim()) {
+      toast.error("Please provide both department name and code.");
+      return;
+    }
+    const hasHodName = Boolean(newDeptForm.hodFullName.trim());
+    const hasHodEmail = Boolean(newDeptForm.hodEmail.trim());
+    if ((hasHodName && !hasHodEmail) || (!hasHodName && hasHodEmail)) {
+      toast.error("Please provide both HOD full name and email, or leave both blank to appoint an HOD later.");
       return;
     }
     const targetCollegeId = selectedCollegeId;
@@ -219,16 +227,18 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
         setup: {
           collegeId: targetCollegeId,
           ...(newDeptForm.copyFromDepartmentId ? { copyFromDepartmentId: Number(newDeptForm.copyFromDepartmentId) } : {}),
-          name: newDeptForm.name,
-          code: newDeptForm.code,
-          hod: {
-            fullName: newDeptForm.hodFullName,
-            email: newDeptForm.hodEmail
-          }
+          name: newDeptForm.name.trim(),
+          code: newDeptForm.code.trim(),
+          ...(hasHodName && hasHodEmail ? {
+            hod: {
+              fullName: newDeptForm.hodFullName.trim(),
+              email: newDeptForm.hodEmail.trim()
+            }
+          } : {})
         }
       });
-      toast.success("Department and HOD created successfully");
-      if (!result.emailAccepted) toast.warning("The HOD account was created, but the onboarding email could not be accepted by the email provider. Ask the HOD to use Forgot password if needed.");
+      toast.success(hasHodName ? "Department and HOD created successfully" : "Department created successfully");
+      if (hasHodName && !result.emailAccepted) toast.warning("The HOD account was created, but the onboarding email could not be accepted by the email provider. Ask the HOD to use Forgot password if needed.");
       if (adminMountedRef.current && activeCollegeIdRef.current === targetCollegeId) {
         setShowNewDeptPanel(false);
         setNewDeptForm({ name: "", code: "", hodFullName: "", hodEmail: "", copyFromDepartmentId: "" });
@@ -564,7 +574,7 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
         <Card className="border-line-soft bg-mist shadow-sm">
           <CardHeader>
             <CardTitle className="text-lg text-forest">New Department</CardTitle>
-            <CardDescription>Provision a new department and its initial HOD account.</CardDescription>
+            <CardDescription>Provision a new department. HOD account details can be provided now or appointed later.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreateDepartment} className="space-y-4">
@@ -591,19 +601,23 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
                     <p className="text-xs text-helper">Copies settings, catalogs, schedules and logbook sections from any college. Accounts and records are not copied.</p>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="hod-name">HOD Full Name</Label>
-                  <Input id="hod-name" placeholder="e.g. Dr. Sarah Smith" value={newDeptForm.hodFullName} onChange={e => setNewDeptForm({...newDeptForm, hodFullName: e.target.value})} required />
+                  <Label htmlFor="hod-name">HOD Full Name <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                  <Input id="hod-name" placeholder="e.g. Dr. Sarah Smith" value={newDeptForm.hodFullName} onChange={e => setNewDeptForm({...newDeptForm, hodFullName: e.target.value})} />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="hod-email">HOD Email</Label>
-                  <Input id="hod-email" type="email" placeholder="sarah.smith@example.com" value={newDeptForm.hodEmail} onChange={e => setNewDeptForm({...newDeptForm, hodEmail: e.target.value})} required />
+                  <Label htmlFor="hod-email">HOD Email <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                  <Input id="hod-email" type="email" placeholder="sarah.smith@example.com" value={newDeptForm.hodEmail} onChange={e => setNewDeptForm({...newDeptForm, hodEmail: e.target.value})} />
                 </div>
-                <p className="text-sm text-soft-ink md:col-span-2">A secure initial password will be generated and emailed to the HOD. They can change it after signing in.</p>
+                <p className="text-sm text-soft-ink md:col-span-2">
+                  {newDeptForm.hodFullName.trim() || newDeptForm.hodEmail.trim()
+                    ? "A secure initial password will be generated and emailed to the HOD. They can change it after signing in."
+                    : "HOD details are optional. You can leave them blank and add or appoint an HOD at any time after creating the department."}
+                </p>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <Button type="button" variant="outline" onClick={() => setShowNewDeptPanel(false)}>Cancel</Button>
                 <Button type="submit" className="bg-forest hover:bg-deep" disabled={creatingDept}>
-                  {creatingDept ? "Creating..." : "Create department + HOD"}
+                  {creatingDept ? "Creating..." : (newDeptForm.hodFullName.trim() || newDeptForm.hodEmail.trim() ? "Create department + HOD" : "Create department")}
                 </Button>
               </div>
             </form>
@@ -625,7 +639,7 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
               >
                 <div className="flex justify-between items-start mb-1">
                   <div className="text-sm font-semibold text-ink leading-tight">{dept.name}</div>
-                  <Badge variant="outline" className="text-[10px] uppercase font-mono text-helper tracking-wider bg-mist">{dept.code}</Badge>
+                  <Badge variant="outline" className="text-[10px] uppercase font-mono text-cobalt border-cobalt-border tracking-wider bg-cobalt-soft">{dept.code}</Badge>
                 </div>
                 
                 <div className="text-xs mb-1.5">
@@ -715,6 +729,9 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
   const [replaceHodEmail, setReplaceHodEmail] = useState("");
   const [replacingHod, setReplacingHod] = useState(false);
   const [replaceHodError, setReplaceHodError] = useState<string | null>(null);
+  const [appointMode, setAppointMode] = useState<"new" | "promote">("new");
+  const [newHodName, setNewHodName] = useState("");
+  const [newHodEmail, setNewHodEmail] = useState("");
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [addFormType, setAddFormType] = useState<"faculty" | "resident">("faculty");
@@ -982,7 +999,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
     try {
       const result = await replaceAdminHod(snapshot.deptId, incomingFaculty.id);
       if (!isViewSnapshotCurrent(snapshot)) return;
-      toast.success("HOD replaced successfully");
+      toast.success(department.hod?.id ? "HOD replaced successfully" : "HOD appointed successfully");
       if (!result.emailAccepted) toast.warning("The HOD role changed, but the appointment email could not be accepted by the email provider.");
       setShowReplaceHod(false);
       setReplaceHodEmail("");
@@ -990,8 +1007,36 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
       void fetchRoster(snapshot);
     } catch (err: any) {
       if (!isViewSnapshotCurrent(snapshot)) return;
-      setReplaceHodError(err.message || "Failed to replace HOD");
-      toast.error(err.message || "Failed to replace HOD");
+      setReplaceHodError(err.message || (department.hod?.id ? "Failed to replace HOD" : "Failed to appoint HOD"));
+      toast.error(err.message || (department.hod?.id ? "Failed to replace HOD" : "Failed to appoint HOD"));
+    } finally {
+      if (isViewSnapshotCurrent(snapshot)) setReplacingHod(false);
+    }
+  };
+
+  const handleAppointNewHod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const fullName = newHodName.trim();
+    const email = newHodEmail.trim();
+    if (replacingHod || !fullName || !email) return;
+
+    const snapshot = captureViewSnapshot();
+    setReplacingHod(true);
+    setReplaceHodError(null);
+    try {
+      const result = await appointAdminHod(snapshot.deptId, { fullName, email });
+      if (!isViewSnapshotCurrent(snapshot)) return;
+      toast.success("HOD appointed successfully");
+      if (!result.emailAccepted) toast.warning("The HOD account was created, but the onboarding email could not be accepted by the email provider.");
+      setShowReplaceHod(false);
+      setNewHodName("");
+      setNewHodEmail("");
+      onRefresh(); // Refresh parent to get updated HOD info
+      void fetchRoster(snapshot);
+    } catch (err: any) {
+      if (!isViewSnapshotCurrent(snapshot)) return;
+      setReplaceHodError(err.message || "Failed to appoint HOD");
+      toast.error(err.message || "Failed to appoint HOD");
     } finally {
       if (isViewSnapshotCurrent(snapshot)) setReplacingHod(false);
     }
@@ -1172,19 +1217,79 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
 
   const handleImpersonate = async (userId: number) => {
     const snapshot = captureViewSnapshot();
-    const tab = window.open("about:blank", "_blank");
+    const tab = window.open("/?impersonation=pending", "_blank");
     if (!tab) {
       toast.error("Allow pop-ups to open the test account.");
       return;
     }
-    tab.opener = null;
+
+    let token: string | null = null;
+    let readyReceived = false;
+    let settled = false;
+    let timeoutId: number | undefined;
+
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("message", onMessage);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+
+    const trySendToken = () => {
+      if (settled || !readyReceived || token === null) return;
+      cleanup();
+      if (tab.closed) return;
+      try {
+        tab.postMessage({ type: "elogbook-impersonation-token", token }, window.location.origin);
+      } catch {
+        if (!tab.closed) tab.close();
+        if (isViewSnapshotCurrent(snapshot)) {
+          toast.error("Failed to log in as user");
+        }
+      }
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.source !== tab ||
+        event.origin !== window.location.origin ||
+        event.data?.type !== "elogbook-impersonation-ready"
+      ) {
+        return;
+      }
+      readyReceived = true;
+      trySendToken();
+    };
+
+    window.addEventListener("message", onMessage);
+
     try {
       const result = await impersonateAdminUser(userId);
-      if (!isViewSnapshotCurrent(snapshot) || tab.closed) { tab.close(); return; }
+      if (settled) {
+        if (!tab.closed) tab.close();
+        return;
+      }
+      if (!isViewSnapshotCurrent(snapshot) || tab.closed) {
+        cleanup();
+        if (!tab.closed) tab.close();
+        return;
+      }
       if (!result.token) throw new Error("The test account session could not be opened.");
-      tab.location.replace(`/?${new URLSearchParams({ impersonationToken: result.token })}`);
+      token = result.token;
+      trySendToken();
+      if (!settled) {
+        timeoutId = window.setTimeout(() => {
+          if (settled) return;
+          cleanup();
+          if (!tab.closed) tab.close();
+          if (isViewSnapshotCurrent(snapshot)) {
+            toast.error("Timed out opening the test account.");
+          }
+        }, 30_000);
+      }
     } catch (err: any) {
-      tab.close();
+      cleanup();
+      if (!tab.closed) tab.close();
       if (!isViewSnapshotCurrent(snapshot)) return;
       toast.error(err.message || "Failed to log in as user");
     }
@@ -1235,6 +1340,11 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
             </div>
           </div>
           <div className="flex gap-2 shrink-0">
+            <Button variant="outline" onClick={async()=>{
+              if(!window.confirm("Enable completion policy setup for "+department.name+" ("+department.code+") in the selected college?"))return;
+              try { await apiPost("/api/superadmin/departments/"+department.id+"/completion-enrolment",{collegeId:department.collegeId});
+                toast.success("Completion policy setup enabled"); } catch { toast.error("Could not enable completion policy setup"); }
+            }}>Enable completion policy setup</Button>
             <Button variant="outline" onClick={() => setShowReplaceHod(!showReplaceHod)} className="bg-white shadow-sm">
               {department.hod?.id ? "Replace HOD" : "Appoint HOD"}
             </Button>
@@ -1248,33 +1358,108 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
           </div>
         </div>
         
-        {/* Replace HOD inline panel */}
+        {/* Appoint / Replace HOD inline panel */}
         {showReplaceHod && (
           <div className="bg-white p-3 sm:p-4 border-t border-line-soft">
-            <form onSubmit={handleReplaceHod} className="space-y-4">
-              <p className="text-sm font-medium text-ink">
-                {department.hod?.id ? "Promote an existing faculty member to Head of Department." : "Promote an existing faculty member to Head of Department."}
-              </p>
-              
-              {replaceHodError && (
-                <div className="p-3 bg-status border border-status-border rounded-md text-sm text-status-foreground">
-                  {replaceHodError}
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-3 items-end">
-                <div className="space-y-2 flex-1 w-full">
-                  <Label htmlFor="promote-email">Existing faculty email to promote</Label>
-                  <Input id="promote-email" type="email" placeholder="faculty@example.com" value={replaceHodEmail} onChange={e => setReplaceHodEmail(e.target.value)} required />
-                </div>
-                <div className="flex gap-2 w-full sm:w-auto">
-                  <Button type="button" variant="outline" onClick={() => { setShowReplaceHod(false); setReplaceHodError(null); }} className="flex-1 sm:flex-none">Cancel</Button>
-                  <Button type="submit" disabled={replacingHod} className="flex-1 sm:flex-none bg-deep hover:bg-deep text-white">
-                    {replacingHod ? "Confirming..." : "Confirm swap"}
+            {!department.hod?.id ? (
+              <div className="space-y-4">
+                <div className="flex gap-2 border-b border-line-soft pb-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={appointMode === "new" ? "default" : "outline"}
+                    onClick={() => { setAppointMode("new"); setReplaceHodError(null); }}
+                    className={appointMode === "new" ? "bg-forest hover:bg-deep text-white" : ""}
+                  >
+                    Create new HOD
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={appointMode === "promote" ? "default" : "outline"}
+                    onClick={() => { setAppointMode("promote"); setReplaceHodError(null); }}
+                    className={appointMode === "promote" ? "bg-forest hover:bg-deep text-white" : ""}
+                  >
+                    Promote existing faculty
                   </Button>
                 </div>
+
+                {appointMode === "new" ? (
+                  <form onSubmit={handleAppointNewHod} className="space-y-4">
+                    <p className="text-sm font-medium text-ink">
+                      Create a new Head of Department account. A secure temporary password will be generated and emailed to them.
+                    </p>
+                    {replaceHodError && (
+                      <div className="p-3 bg-status border border-status-border rounded-md text-sm text-status-foreground">
+                        {replaceHodError}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <Label htmlFor="new-hod-name">HOD Full Name</Label>
+                        <Input id="new-hod-name" placeholder="e.g. Dr. Sarah Smith" value={newHodName} onChange={e => setNewHodName(e.target.value)} required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="new-hod-email">HOD Email</Label>
+                        <Input id="new-hod-email" type="email" placeholder="sarah.smith@example.com" value={newHodEmail} onChange={e => setNewHodEmail(e.target.value)} required />
+                      </div>
+                    </div>
+                    <div className="flex gap-2 justify-end">
+                      <Button type="button" variant="outline" onClick={() => { setShowReplaceHod(false); setReplaceHodError(null); }}>Cancel</Button>
+                      <Button type="submit" disabled={replacingHod} className="bg-forest hover:bg-deep text-white">
+                        {replacingHod ? "Appointing..." : "Appoint HOD"}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleReplaceHod} className="space-y-4">
+                    <p className="text-sm font-medium text-ink">
+                      Promote an approved faculty member from this department to Head of Department.
+                    </p>
+                    {replaceHodError && (
+                      <div className="p-3 bg-status border border-status-border rounded-md text-sm text-status-foreground">
+                        {replaceHodError}
+                      </div>
+                    )}
+                    <div className="flex flex-col sm:flex-row gap-3 items-end">
+                      <div className="space-y-2 flex-1 w-full">
+                        <Label htmlFor="promote-email">Existing faculty email to promote</Label>
+                        <Input id="promote-email" type="email" placeholder="faculty@example.com" value={replaceHodEmail} onChange={e => setReplaceHodEmail(e.target.value)} required />
+                      </div>
+                      <div className="flex gap-2 w-full sm:w-auto">
+                        <Button type="button" variant="outline" onClick={() => { setShowReplaceHod(false); setReplaceHodError(null); }}>Cancel</Button>
+                        <Button type="submit" disabled={replacingHod} className="flex-1 sm:flex-none bg-deep hover:bg-deep text-white">
+                          {replacingHod ? "Promoting..." : "Promote to HOD"}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                )}
               </div>
-            </form>
+            ) : (
+              <form onSubmit={handleReplaceHod} className="space-y-4">
+                <p className="text-sm font-medium text-ink">
+                  Promote an existing faculty member to Head of Department. The current HOD will be demoted to professor.
+                </p>
+                {replaceHodError && (
+                  <div className="p-3 bg-status border border-status-border rounded-md text-sm text-status-foreground">
+                    {replaceHodError}
+                  </div>
+                )}
+                <div className="flex flex-col sm:flex-row gap-3 items-end">
+                  <div className="space-y-2 flex-1 w-full">
+                    <Label htmlFor="promote-email">Existing faculty email to promote</Label>
+                    <Input id="promote-email" type="email" placeholder="faculty@example.com" value={replaceHodEmail} onChange={e => setReplaceHodEmail(e.target.value)} required />
+                  </div>
+                  <div className="flex gap-2 w-full sm:w-auto">
+                    <Button type="button" variant="outline" onClick={() => { setShowReplaceHod(false); setReplaceHodError(null); }}>Cancel</Button>
+                    <Button type="submit" disabled={replacingHod} className="flex-1 sm:flex-none bg-deep hover:bg-deep text-white">
+                      {replacingHod ? "Confirming..." : "Confirm swap"}
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </Card>
@@ -1525,7 +1710,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                         <TableCell className="text-helper text-sm">{u.email}</TableCell>
                         <TableCell>
                           {u.role === "hod" ? (
-                            <Badge className="bg-sage text-forest hover:bg-sage border-none shadow-none rounded-full">HOD</Badge>
+                            <Badge className="bg-plum-soft text-plum hover:bg-plum-soft border border-plum-border shadow-none rounded-full">HOD</Badge>
                           ) : (
                             <Badge variant={u.status === "approved" ? "default" : "secondary"} className={`rounded-full ${u.status === 'approved' ? 'bg-deep' : ''}`}>
                               {u.status === "rejected" ? "Deactivated" : u.status}
@@ -1557,7 +1742,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                                         Reactivate
                                       </Button>
                                     ) : (
-                                      <Button size="sm" variant="outline" onClick={() => handleDeactivate(u.id, u.role)} className="text-status-foreground border-status-border hover:bg-status h-8 px-3">
+                                      <Button size="sm" variant="outline" onClick={() => handleDeactivate(u.id, u.role)} className="text-terracotta border-terracotta-border hover:bg-terracotta-soft h-8 px-3">
                                         Deactivate
                                       </Button>
                                     )}

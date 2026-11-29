@@ -7,6 +7,7 @@ import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -478,13 +479,13 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                             ? <span title={log.facultyRemarks} className="block truncate cursor-help text-soft-ink">{log.facultyRemarks}</span>
                             : <span className="text-helper">No remark</span>}
                     </TableCell>
-                    <TableCell>{log.status === "verified" ? <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge> : log.status === "rejected" ? <Badge className="border-status-border bg-status text-status-foreground"><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge> : <Badge className="border-status-border bg-status text-status-foreground"><Clock className="mr-1 h-3 w-3" /> Pending</Badge>}</TableCell>
+                    <TableCell>{log.status === "verified" ? <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge> : log.status === "rejected" ? <Badge className={statusBadgeClasses("rejected")}><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge> : <Badge className={statusBadgeClasses("pending")}><Clock className="mr-1 h-3 w-3" /> Pending</Badge>}</TableCell>
                     <TableCell className="text-right">
                       {log.status === "rejected" ? (
                         <Button
                           size="sm"
                           variant="outline"
-                          className="border-status-border text-status-foreground bg-status hover:bg-status hover:text-status-foreground font-semibold text-xs gap-1.5 h-8 px-2.5"
+                          className="border-terracotta-border text-terracotta bg-terracotta-soft hover:bg-terracotta-soft/80 font-semibold text-xs gap-1.5 h-8 px-2.5"
                           onClick={() => startEditAcademic(log)}
                         >
                           <RotateCcw className="h-3.5 w-3.5" /> Resubmit

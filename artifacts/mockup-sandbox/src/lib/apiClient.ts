@@ -154,6 +154,40 @@ export function apiGet<T = any>(path: string, options?: RequestInit): Promise<T>
   return fetchWithAuth(path, { ...options, method: "GET" });
 }
 
+/** Fetch /api/auth/me with an explicit bearer token without touching stored session state. */
+export async function fetchMeWithToken(token: string): Promise<any> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    method: "GET",
+    credentials: "omit",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    if (!contentType.includes("application/json")) {
+      const text = await response.text();
+      throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+    }
+    let errorData;
+    try {
+      errorData = await response.json();
+    } catch {
+      // Not JSON, ignore
+    }
+    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
+    throw new ApiError(response.status, errorMessage, errorData);
+  }
+
+  if (!contentType.includes("application/json")) {
+    const text = await response.text();
+    throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+  }
+
+  return response.json();
+}
+
 export function apiPost<T = any>(path: string, body?: any, options?: RequestInit): Promise<T> {
   return fetchWithAuth(path, {
     ...options,
@@ -374,8 +408,12 @@ export function getAdminDepartments(collegeId: number): Promise<AdminDepartment[
   return apiGet(`/api/superadmin/departments?collegeId=${collegeId}`);
 }
 
-export function createAdminDepartment(data: { setup: { collegeId: number; copyFromDepartmentId?: number; name: string; code: string; description?: string; hod: { fullName: string; email: string } } }) {
+export function createAdminDepartment(data: { setup: { collegeId: number; copyFromDepartmentId?: number; name: string; code: string; description?: string; hod?: { fullName: string; email: string } } }) {
   return apiPost("/api/superadmin/departments", data);
+}
+
+export function appointAdminHod(departmentId: number, data: { fullName: string; email: string }) {
+  return apiPost(adminCollegePath(`/api/superadmin/departments/${departmentId}/appoint-hod`), data);
 }
 
 export function getAdminDepartmentRoster(id: number): Promise<AdminUserRow[]> {

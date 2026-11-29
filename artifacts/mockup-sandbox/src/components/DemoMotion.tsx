@@ -44,7 +44,7 @@ export function DemoCount({
   return <span className={className}>{prefix}{Math.round(displayed).toLocaleString("en-IN")}{suffix}</span>;
 }
 
-export function DemoProgress({ value, className }: { value: number; className?: string }) {
+export function DemoProgress({ value, className, indicatorClassName }: { value: number; className?: string; indicatorClassName?: string }) {
   const animateProgress = useDemoMotionEnabled();
   const [entered, setEntered] = React.useState(!animateProgress);
 
@@ -62,6 +62,7 @@ export function DemoProgress({ value, className }: { value: number; className?: 
     <Progress
       value={animateProgress && !entered ? 0 : value}
       className={cn(className, animateProgress ? "[&>div]:duration-700" : "[&>div]:duration-0")}
+      indicatorClassName={indicatorClassName}
     />
   );
 }

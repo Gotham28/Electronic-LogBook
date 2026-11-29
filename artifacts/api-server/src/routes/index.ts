@@ -1,4 +1,6 @@
 import { Router, type IRouter } from "express";
+import reviewRouter from "./logbook-reviews.js";
+import completionRouter from "./completion.js";
 import healthRouter from "./health";
 import studentRouter from "./student";
 import professorRouter from "./professor";
@@ -23,6 +25,7 @@ import psychiatryRouter from "./psychiatry.js";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use("/completion", reviewRouter, completionRouter);
 router.use("/auth", authRouter);
 router.use("/profile", profileRouter);
 router.use("/notifications/name-changes", nameChangeNotificationsRouter);

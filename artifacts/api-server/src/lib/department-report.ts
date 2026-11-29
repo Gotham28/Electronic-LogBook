@@ -1,3 +1,4 @@
+import {departmentCompletion} from "./department-completion.js";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import {
   usersTable, studentsTable, caseLogsTable, procedureLogsTable, academicLogsTable,
@@ -22,6 +23,8 @@ export type DepartmentReportFacts = {
     caseVerified: number;
     caseRequired: number | null;
     procedureVerified: number;
+    procedureCredited?: number;
+    procedureRemaining?: number;
     procedureRequired: number | null;
     academicVerified: number;
     academicRequired: number | null;
@@ -109,6 +112,7 @@ export async function buildDepartmentReportFacts(
   }
 
   const nameMap: Record<string, string> = {};
+  const pilot = await departmentCompletion(departmentId, studentIds);
   const studentFacts = students.map((student: { id: number; fullName: string }, index: number) => {
     const placeholder = `Resident ${index + 1}`;
     nameMap[placeholder] = student.fullName;
@@ -117,13 +121,15 @@ export async function buildDepartmentReportFacts(
     const procedureVerified = categories.procedures.verified;
     const academicVerified = categories.academics.verified;
     const clinicalWorkVerified = categories.clinicalWork.verified;
-    const overallPct = completionPercent([
-      [caseVerified, targets.cases], [procedureVerified, targets.procedures],
+    const credit = pilot?.get(student.id)?.summary;
+    const procedureMinimum = pilot ? credit?.requiredTotal ?? null : targets.procedures;
+    const overallPct = pilot && !credit ? null : completionPercent([
+      [caseVerified, targets.cases], [credit?.creditedTowardTotal ?? procedureVerified, procedureMinimum],
       [academicVerified, targets.academics], [clinicalWorkVerified, targets.clinicalWork],
     ]);
     const untrackedCategories = [
       ...(casesEnabled && targets.cases === null ? ["cases"] : []),
-      ...(proceduresEnabled && targets.procedures === null ? ["procedures"] : []),
+      ...(proceduresEnabled && procedureMinimum === null ? ["procedures"] : []),
       ...(targets.academics === null ? ["academics"] : []),
       ...(clinicalEnabled && targets.clinicalWork === null ? ["clinicalWork"] : []),
     ];
@@ -135,7 +141,8 @@ export async function buildDepartmentReportFacts(
       caseVerified,
       caseRequired: targets.cases,
       procedureVerified,
-      procedureRequired: targets.procedures,
+      procedureRequired: procedureMinimum,
+      ...(credit ? {procedureCredited:credit.creditedTowardTotal,procedureRemaining:credit.remainingTotal} : {}),
       academicVerified,
       academicRequired: targets.academics,
       clinicalWorkVerified,

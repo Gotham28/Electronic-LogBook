@@ -170,7 +170,7 @@ function factsForTool(name: ToolName, data: any): AssistantFact[] {
         : resident.belowTarget ? "Below configured target" : "At or above configured target";
       const tracked = [
         ["cases", resident.caseVerified, resident.caseRequired],
-        ["procedures", resident.procedureVerified, resident.procedureRequired],
+        [(resident.procedureCredited === undefined ? "procedures" : "procedure credits"), resident.procedureCredited ?? resident.procedureVerified, resident.procedureRequired],
         ["academic activities", resident.academicVerified, resident.academicRequired],
         ["Clinical Work", resident.clinicalWorkVerified, resident.clinicalWorkRequired],
       ].filter((entry) => typeof entry[2] === "number" && entry[2] > 0)
@@ -367,7 +367,7 @@ function departmentSummaryAnswer(
   const residents = data.residentProgress.map((resident) => {
     const tracked = [
       ["cases", resident.caseVerified, resident.caseRequired],
-      ["procedures", resident.procedureVerified, resident.procedureRequired],
+      [(resident.procedureCredited === undefined ? "procedures" : "procedure credits"), resident.procedureCredited ?? resident.procedureVerified, resident.procedureRequired],
       ["academic activities", resident.academicVerified, resident.academicRequired],
       ["Clinical Work", resident.clinicalWorkVerified, resident.clinicalWorkRequired],
     ].filter(([, , required]) => typeof required === "number" && required > 0);

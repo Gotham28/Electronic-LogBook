@@ -1,4 +1,4 @@
--- 0040: one appraisal per student per quarter per year.
+-- 0041: one appraisal per student per quarter per year.
 -- Fails closed: if duplicates exist, abort and leave them for the developer to resolve by hand.
 DO $$
 DECLARE
@@ -9,7 +9,7 @@ BEGIN
     GROUP BY student_id, quarter, year HAVING count(*) > 1
   ) d;
   IF duplicate_groups > 0 THEN
-    RAISE EXCEPTION '0040: % duplicate (student_id, quarter, year) group(s) in appraisals; resolve before migrating', duplicate_groups;
+    RAISE EXCEPTION '0041: % duplicate (student_id, quarter, year) group(s) in appraisals; resolve before migrating', duplicate_groups;
   END IF;
 END
 $$;

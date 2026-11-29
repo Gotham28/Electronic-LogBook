@@ -6,6 +6,7 @@ import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useLogCreateIntent, isLogCreateEligible } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -169,14 +170,14 @@ export function CaseLogsPage() {
   });
 
   const totalRequired = React.useMemo(() => 
-    caseCategories?.reduce((acc: number, c: any) => acc + c.required, 0) || 50,
+    caseCategories?.reduce((acc: number, c: any) => acc + c.required, 0) ?? deptConfig?.requiredCases ?? null,
   [caseCategories]);
 
   const categoryProgress = React.useMemo(() => {
     if (!caseCategories) return {};
     return Object.fromEntries(caseCategories.map((cat: any) => [
       cat.value,
-      caseLogs.filter((log) => log.category?.trim().toLowerCase() === cat.value?.trim().toLowerCase() && log.status !== "rejected").length,
+      caseLogs.filter((log) => log.category?.trim().toLowerCase() === cat.value?.trim().toLowerCase() && log.status === "verified").length,
     ]));
   }, [caseCategories, caseLogs]);
 
@@ -398,6 +399,8 @@ export function CaseLogsPage() {
   }, [lastVoiceExtraction, form.supervisorId, caseFieldLabels]);
   
   const hasTarget = deptConfig?.requiredCases !== null && deptConfig?.requiredCases !== undefined;
+  const verifiedCaseCount = caseLogs.filter((log) => log.status === "verified").length;
+  const caseHistoryCount = caseLogs.length;
 
   return (
     <div className="space-y-6 pb-12">
@@ -583,7 +586,7 @@ export function CaseLogsPage() {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-ink">Progress by category</h3>
             <span className="text-xs text-helper">
-              {hasTarget ? `${caseLogs.filter(l => l.status !== "rejected").length} of ${totalRequired} total cases logged` : `${caseLogs.filter(l => l.status !== "rejected").length} cases logged`}
+              {hasTarget ? `${verifiedCaseCount} of ${totalRequired ?? deptConfig?.requiredCases ?? 0} cases verified toward target · ${caseHistoryCount} submitted` : `${verifiedCaseCount} verified · ${caseHistoryCount} submitted`}
             </span>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -632,7 +635,7 @@ export function CaseLogsPage() {
             </div>
           </div>
           <Badge variant="outline" className="w-fit border-line-soft bg-mist px-3 py-1 text-forest">
-            {hasTarget ? `${caseLogs.length} of ${totalRequired} cases logged` : `${caseLogs.length} cases logged`}
+            {hasTarget ? `${verifiedCaseCount}/${totalRequired ?? deptConfig?.requiredCases ?? 0} verified · ${caseHistoryCount} submitted` : `${verifiedCaseCount} verified · ${caseHistoryCount} submitted`}
           </Badge>
         </CardHeader>
         <CardContent className="p-0">
@@ -824,7 +827,7 @@ function Detail({ label, value }: { label: string; value: string }) {
 }
 
 function statusBadge(status: CaseLog["status"]) {
-  if (status === "verified") return <Badge className="border-status-border bg-status text-status-foreground"><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
-  if (status === "rejected") return <Badge className="border-status-border bg-status text-status-foreground"><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge>;
-  return <Badge className="border-status-border bg-status text-status-foreground"><Clock className="mr-1 h-3 w-3" /> Pending</Badge>;
+  if (status === "verified") return <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
+  if (status === "rejected") return <Badge className={statusBadgeClasses("rejected")}><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge>;
+  return <Badge className={statusBadgeClasses("pending")}><Clock className="mr-1 h-3 w-3" /> Pending</Badge>;
 }
