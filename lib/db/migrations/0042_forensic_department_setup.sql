@@ -11,7 +11,7 @@
 INSERT INTO department_configs (department_id)
 SELECT d.id
 FROM departments d
-WHERE d.name ~* '^\s*forensic(\s+medicine)?\s*$'
+WHERE d.name ~* '^\s*forensics?(\s+medicine)?\s*$'
 ON CONFLICT (department_id) DO NOTHING;
 
 -- Set academic_logbook_profile to 'forensic' where not already set.
@@ -19,5 +19,5 @@ UPDATE department_configs c
 SET academic_logbook_profile = 'forensic'
 FROM departments d
 WHERE d.id = c.department_id
-  AND d.name ~* '^\s*forensic(\s+medicine)?\s*$'
+  AND d.name ~* '^\s*forensics?(\s+medicine)?\s*$'
   AND (c.academic_logbook_profile IS NULL OR c.academic_logbook_profile <> 'forensic');
