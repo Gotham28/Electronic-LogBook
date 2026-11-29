@@ -1264,6 +1264,16 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
 
     window.addEventListener("message", onMessage);
 
+    // Bound the entire handoff, including a stalled impersonation request.
+    timeoutId = window.setTimeout(() => {
+      if (settled) return;
+      cleanup();
+      if (!tab.closed) tab.close();
+      if (isViewSnapshotCurrent(snapshot)) {
+        toast.error("Timed out opening the test account.");
+      }
+    }, 110_000);
+
     try {
       const result = await impersonateAdminUser(userId);
       if (settled) {
@@ -1278,16 +1288,6 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
       if (!result.token) throw new Error("The test account session could not be opened.");
       token = result.token;
       trySendToken();
-      if (!settled) {
-        timeoutId = window.setTimeout(() => {
-          if (settled) return;
-          cleanup();
-          if (!tab.closed) tab.close();
-          if (isViewSnapshotCurrent(snapshot)) {
-            toast.error("Timed out opening the test account.");
-          }
-        }, 30_000);
-      }
     } catch (err: any) {
       cleanup();
       if (!tab.closed) tab.close();
