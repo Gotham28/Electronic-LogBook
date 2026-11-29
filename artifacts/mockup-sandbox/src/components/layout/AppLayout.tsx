@@ -747,8 +747,8 @@ export function AppLayout({
           </Sidebar>
 
           <SidebarInset className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-transparent">
-            <header className="print-hidden sticky top-0 z-20 flex h-[72px] items-center justify-between border-b border-line-soft bg-white/90 px-4 backdrop-blur-xl md:px-6">
-              <div className="flex min-w-0 items-center gap-3">
+            <header className="print-hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-soft bg-white/90 px-3 backdrop-blur-xl md:h-[72px] md:px-6">
+              <div className="flex min-w-0 items-center gap-2 md:gap-3">
                 <SidebarTrigger data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />
                 <div className="hidden h-7 w-px bg-sage sm:block" />
                 <div className="min-w-0">
@@ -786,7 +786,7 @@ export function AppLayout({
                       )}
                     </button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-80 rounded-2xl border-card-edge bg-card p-2 shadow-[0_24px_60px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] backdrop-blur-xl">
+                  <DropdownMenuContent align="end" className="w-[calc(100vw-1.5rem)] rounded-2xl border-card-edge bg-card p-2 shadow-[0_24px_60px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] backdrop-blur-xl sm:w-80">
                     <DropdownMenuLabel className="px-3 pt-2">Notifications</DropdownMenuLabel>
                     <DropdownMenuSeparator />
                     {activeRole === "HOD" ? <>
@@ -829,7 +829,7 @@ export function AppLayout({
               </div>
             </header>
 
-            <main data-demo-page={location} className="mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 sm:pb-4 md:p-6 lg:p-8">
+            <main data-demo-page={location} className="mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8">
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}

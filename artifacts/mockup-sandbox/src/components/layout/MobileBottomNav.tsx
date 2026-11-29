@@ -115,7 +115,7 @@ export function MobileBottomNav({
   };
 
   return (
-    <nav aria-label="Main pages" className="print-hidden fixed inset-x-0 bottom-0 z-40 border-t border-line-soft bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_color-mix(in_srgb,var(--gothos-forest)_7%,transparent)] backdrop-blur-xl sm:hidden">
+    <nav aria-label="Main pages" className="print-hidden fixed inset-x-0 bottom-0 z-40 border-t border-line-soft bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_color-mix(in_srgb,var(--gothos-forest)_7%,transparent)] backdrop-blur-xl md:hidden">
       <ul className="flex min-h-[60px]">
         <AnimatePresence>
           {leftSlots.map(renderSlot)}
