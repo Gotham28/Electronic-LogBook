@@ -154,6 +154,40 @@ export function apiGet<T = any>(path: string, options?: RequestInit): Promise<T>
   return fetchWithAuth(path, { ...options, method: "GET" });
 }
 
+/** Fetch /api/auth/me with an explicit bearer token without touching stored session state. */
+export async function fetchMeWithToken(token: string): Promise<any> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    method: "GET",
+    credentials: "omit",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const contentType = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    if (!contentType.includes("application/json")) {
+      const text = await response.text();
+      throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+    }
+    let errorData;
+    try {
+      errorData = await response.json();
+    } catch {
+      // Not JSON, ignore
+    }
+    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
+    throw new ApiError(response.status, errorMessage, errorData);
+  }
+
+  if (!contentType.includes("application/json")) {
+    const text = await response.text();
+    throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+  }
+
+  return response.json();
+}
+
 export function apiPost<T = any>(path: string, body?: any, options?: RequestInit): Promise<T> {
   return fetchWithAuth(path, {
     ...options,

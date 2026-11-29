@@ -171,3 +171,58 @@ test("impersonation token dies if target sessionVersion changes", async () => {
   assert.equal(meResAfter.status, 401);
   assert.ok(meResAfter.body.message.match(/no longer active/i));
 });
+
+// =========================================================================
+// 8. GET /auth/me with an impersonation token → 200 and impersonated === true
+// =========================================================================
+test("GET /auth/me with an impersonation token returns impersonated: true", async () => {
+  const [testDept] = await db.insert(departmentsTable).values({
+    name: "Mirror Dept 4", code: "MIRROR4", isTest: true, configSourceDepartmentId: departmentIds[0], collegeId: await getTestCollegeId()
+  }).returning();
+
+  const hash = await bcrypt.hash(password, 10);
+  const [testStudent] = await db.insert(usersTable).values({
+    fullName: "Test Student 4", email: "teststudent4@example.test",
+    role: "student", status: "approved", departmentId: testDept.id, passwordHash: hash,
+  }).returning();
+
+  const impRes = await call(`/superadmin/users/${testStudent.id}/impersonate`, "admin", "POST", {});
+  assert.equal(impRes.status, 200);
+  assert.ok(impRes.body.token);
+
+  const meRes = await request(runtime.base, "/auth/me", undefined, "GET", undefined, {
+    "Authorization": `Bearer ${impRes.body.token}`
+  });
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.body.id, testStudent.id);
+  assert.equal(meRes.body.impersonated, true);
+});
+
+// =========================================================================
+// 9. GET /auth/me with a normal session token → 200 and impersonated === false
+// =========================================================================
+test("GET /auth/me with a normal session token returns impersonated: false", async () => {
+  const meRes = await call("/auth/me", "student0", "GET");
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.body.id, a.student0.id);
+  assert.equal(meRes.body.impersonated, false);
+});
+
+// =========================================================================
+// 10. GET /auth/me with no token → 401
+// =========================================================================
+test("GET /auth/me with no token gets 401", async () => {
+  const meRes = await call("/auth/me", undefined, "GET");
+  assert.equal(meRes.status, 401);
+});
+
+// =========================================================================
+// 11. GET /auth/me with a token for a deleted/nonexistent user → 401
+// =========================================================================
+test("GET /auth/me with a token for a deleted/nonexistent user gets 401", async () => {
+  const token = jwt.sign({ id: 99999999, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const meRes = await request(runtime.base, "/auth/me", undefined, "GET", undefined, {
+    Authorization: `Bearer ${token}`,
+  });
+  assert.equal(meRes.status, 401);
+});
