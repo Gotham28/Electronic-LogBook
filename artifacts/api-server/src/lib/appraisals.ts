@@ -27,3 +27,11 @@ export function callerCanAccessStudent(caller: NonNullable<Express.Request["user
   if (student.departmentId !== caller.departmentId) return false;
   return true;
 }
+
+export function callerCanWriteForStudent(caller: NonNullable<Express.Request["user"]>, student: NonNullable<Awaited<ReturnType<typeof findStudent>>>) {
+  if (caller.role === "student") return false;
+  if (caller.departmentId === null || student.departmentId !== caller.departmentId) return false;
+  if (caller.role === "hod") return true;
+  if (caller.role === "professor") return student.mentorId === caller.id;
+  return false;
+}
