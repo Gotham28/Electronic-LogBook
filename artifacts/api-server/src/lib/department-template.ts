@@ -1,9 +1,26 @@
 import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
-import { db, departmentsTable, departmentConfigsTable, departmentCatalogTable, departmentPostingScheduleTable } from "@workspace/db";
+import {
+  db, collegesTable, departmentsTable, departmentConfigsTable, departmentCatalogTable,
+  departmentPostingScheduleTable, departmentLabelOverridesTable, procedureTypesTable,
+} from "@workspace/db";
+import {
+  departmentLabelValueSchema, isDepartmentLabelKey, logCustomFieldDefinitionsSchema, studentNavOrderSchema,
+} from "@workspace/api-zod";
 import { recomputeCatalogRequirements } from "./department-requirements.js";
 
 const templateKinds = ["posting", "academic", "case_category", "clinical_work_category", "clinical_work_subtype", "competency_level", "organ_system_option"] as const;
+const catalogLabel = z.string().trim().min(1).max(160);
+
+const scopedLayoutSchema = z.object({
+  target: z.object({ college: catalogLabel, name: catalogLabel, code: catalogLabel }).strict(),
+  studentNavOrder: studentNavOrderSchema,
+  wording: z.record(z.string().refine(isDepartmentLabelKey, "Unknown department label"), departmentLabelValueSchema),
+  caseFields: logCustomFieldDefinitionsSchema,
+  procedures: z.array(z.object({ group: catalogLabel, name: catalogLabel }).strict())
+    .refine((items) => new Set(items.map(({ group, name }) => JSON.stringify([group, name]))).size === items.length,
+      "Laboratory activity group and name pairs must be unique"),
+}).strict();
 
 export const departmentTemplateSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
@@ -13,7 +30,11 @@ export const departmentTemplateSchema = z.object({
     parentValue: z.string().trim().min(1).max(160).optional() }).strict()).default([]),
   postingSchedule: z.array(z.object({ trainingYear: z.number().int().positive(), posting: z.string().trim().min(1).max(160),
     months: z.number().int().positive() }).strict()).default([]),
+  layout: scopedLayoutSchema.optional(),
 }).strict().superRefine((template, ctx) => {
+  if (template.layout && (template.catalog.some((item) => item.required > 0) || template.postingSchedule.length)) {
+    ctx.addIssue({ code: "custom", path: ["layout"], message: "Scoped layouts preserve existing training targets and posting schedules" });
+  }
   const postings = new Set(template.catalog.filter((item) => item.kind === "posting").map((item) => item.name));
   template.postingSchedule.forEach((row, index) => {
     if (!postings.has(row.posting)) {
@@ -39,12 +60,14 @@ export type ApplyTemplateOptions = {
 
 export type ApplyTemplateResult = {
   departmentName: string;
+  collegeName?: string;
   applied: boolean;
-  featuresBefore: Record<string, boolean>;
-  featuresAfter: Record<string, boolean>;
+  featuresBefore: Record<string, boolean | string[]>;
+  featuresAfter: Record<string, boolean | string[]>;
   catalogAdded: number;
   catalogAlreadyPresent: number;
   scheduleRowsWritten: number;
+  layoutAdded?: { caseFields: number; wording: number; procedures: number };
 };
 
 class DryRun extends Error {}
@@ -52,11 +75,15 @@ class DryRun extends Error {}
 // Adds what is missing and merges feature flags; never deletes or replaces existing rows or flags.
 export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Promise<ApplyTemplateResult> {
   const { departmentId, expectName, template, set = {}, apply } = options;
+  const layout = template?.layout;
   let result: ApplyTemplateResult | undefined;
   try {
     await db.transaction(async (tx) => {
-      const [department] = await tx.select({ name: departmentsTable.name, configSourceDepartmentId: departmentsTable.configSourceDepartmentId })
-        .from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1);
+      const departmentQuery = tx.select({
+        name: departmentsTable.name, code: departmentsTable.code, collegeId: departmentsTable.collegeId,
+        isTest: departmentsTable.isTest, configSourceDepartmentId: departmentsTable.configSourceDepartmentId,
+      }).from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1);
+      const [department] = await (layout ? departmentQuery.for("update") : departmentQuery);
       if (!department) throw new Error(`Department ${departmentId} does not exist`);
       if (department.name !== expectName) {
         throw new Error(`Department ${departmentId} is named "${department.name}", not "${expectName}". Nothing was changed.`);
@@ -65,19 +92,64 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
         throw new Error(`Department ${departmentId} is a test department that mirrors another department's settings. Apply the template to the real department instead.`);
       }
 
-      const flags = { ...(template?.features ?? {}), ...set };
-      const [existing] = await tx.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
-        .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentId)).limit(1);
-      const featuresBefore = (existing?.enabledFeatures ?? {}) as Record<string, boolean>;
-      if (existing) {
-        await tx.update(departmentConfigsTable)
-          .set({ enabledFeatures: sql`COALESCE(${departmentConfigsTable.enabledFeatures}, '{}'::jsonb) || ${JSON.stringify(flags)}::jsonb` })
-          .where(eq(departmentConfigsTable.departmentId, departmentId));
-      } else {
-        await tx.insert(departmentConfigsTable).values({ departmentId, enabledFeatures: { procedureExperience: true, ...flags } });
+      let collegeName: string | undefined;
+      if (layout) {
+        const { target } = layout;
+        const colleges = await tx.select({ id: collegesTable.id, name: collegesTable.name }).from(collegesTable)
+          .where(eq(collegesTable.name, target.college)).limit(2).for("update");
+        if (department.isTest || colleges.length !== 1 || colleges[0].id !== department.collegeId
+          || department.name !== target.name || department.code !== target.code) {
+          throw new Error(`This layout is reserved for the real ${target.college} → ${target.name} (${target.code}) department`);
+        }
+        collegeName = colleges[0].name;
       }
-      const [after] = await tx.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
-        .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentId)).limit(1);
+
+      const configQuery = tx.select({
+        enabledFeatures: departmentConfigsTable.enabledFeatures, caseLogFields: departmentConfigsTable.caseLogFields,
+      }).from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentId)).limit(1);
+      const [existing] = await (layout ? configQuery.for("update") : configQuery);
+      const featuresBefore: Record<string, boolean | string[]> = existing?.enabledFeatures ?? {};
+      const flags: Record<string, boolean | string[]> = { ...(template?.features ?? {}), ...set };
+      const existingCaseFields = existing?.caseLogFields ?? [];
+      const caseFields = layout?.caseFields.filter((field) => !existingCaseFields.some((current) => current.key === field.key
+        || current.label.trim().toLowerCase() === field.label.toLowerCase())) ?? [];
+      const caseFieldUpdate = caseFields.length
+        ? { caseLogFields: logCustomFieldDefinitionsSchema.parse([...existingCaseFields, ...caseFields]) }
+        : {};
+      if (layout && !Object.hasOwn(featuresBefore, "studentNavOrder")) flags.studentNavOrder = layout.studentNavOrder;
+
+      const configUpdate = existing
+        ? tx.update(departmentConfigsTable)
+          .set({
+            enabledFeatures: sql`COALESCE(${departmentConfigsTable.enabledFeatures}, '{}'::jsonb) || ${JSON.stringify(flags)}::jsonb`,
+            ...caseFieldUpdate,
+          }).where(eq(departmentConfigsTable.departmentId, departmentId))
+          .returning({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+        : tx.insert(departmentConfigsTable)
+          .values({
+            departmentId,
+            enabledFeatures: sql`${JSON.stringify({ procedureExperience: true, ...flags })}::jsonb`,
+            ...caseFieldUpdate,
+          }).returning({ enabledFeatures: departmentConfigsTable.enabledFeatures });
+      const [after] = await configUpdate;
+
+      let layoutAdded: ApplyTemplateResult["layoutAdded"];
+      if (layout) {
+        const wording = Object.entries(layout.wording).map(([key, value]) => ({ departmentId, key, value }));
+        const insertedLabels = wording.length
+          ? await tx.insert(departmentLabelOverridesTable).values(wording)
+            .onConflictDoNothing({ target: [departmentLabelOverridesTable.departmentId, departmentLabelOverridesTable.key] })
+            .returning({ key: departmentLabelOverridesTable.key })
+          : [];
+        const existingProcedures = await tx.select({ group: procedureTypesTable.group, name: procedureTypesTable.name })
+          .from(procedureTypesTable).where(eq(procedureTypesTable.departmentId, departmentId));
+        const procedures = layout.procedures.filter((item) => !existingProcedures.some((current) =>
+          current.group === item.group && current.name === item.name));
+        if (procedures.length) {
+          await tx.insert(procedureTypesTable).values(procedures.map((item) => ({ departmentId, ...item })));
+        }
+        layoutAdded = { caseFields: caseFields.length, wording: insertedLabels.length, procedures: procedures.length };
+      }
 
       let catalogAdded = 0;
       for (const item of template?.catalog ?? []) {
@@ -106,9 +178,9 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
       }
 
       result = {
-        departmentName: department.name, applied: apply, featuresBefore,
-        featuresAfter: (after?.enabledFeatures ?? {}) as Record<string, boolean>,
-        catalogAdded, catalogAlreadyPresent: (template?.catalog.length ?? 0) - catalogAdded, scheduleRowsWritten,
+        departmentName: department.name, collegeName, applied: apply, featuresBefore,
+        featuresAfter: after.enabledFeatures,
+        catalogAdded, catalogAlreadyPresent: (template?.catalog.length ?? 0) - catalogAdded, scheduleRowsWritten, layoutAdded,
       };
       if (!apply) throw new DryRun();
     });
@@ -117,6 +189,6 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
   }
   // The department totals are sums of catalog targets. Without this, a department set up from a
   // template keeps an empty total, which the HOD page showed as "Not tracked".
-  if (apply) await recomputeCatalogRequirements(departmentId);
+  if (apply && !layout) await recomputeCatalogRequirements(departmentId);
   return result!;
 }

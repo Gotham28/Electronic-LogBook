@@ -90,6 +90,8 @@ export function ProcedureLogsPage() {
   const user = React.useMemo(() => getCurrentUser(), []);
   const hideUhid = !recordDetailsEnabled;
   const isFreeTextProcedures = Boolean(config?.enabledFeatures?.freeTextProcedures);
+  const catalogLayoutEnabled = config?.enabledFeatures?.suggestLogbookCatalogOptions === true;
+  const showCatalogSuggestions = isFreeTextProcedures && catalogLayoutEnabled;
   const hasProcedureTarget = config?.requiredProcedures !== null && config?.requiredProcedures !== undefined;
   const initialGroup = hideUhid ? PROCEDURE_REQUIREMENTS[0]?.group ?? "" : "";
   const [open, setOpen] = React.useState(false);
@@ -105,10 +107,10 @@ export function ProcedureLogsPage() {
     sex: "",
     age: "",
     setting: "",
-    experience: recordDetailsEnabled ? "" : competencyLevels[0]?.value ?? "",
+    experience: recordDetailsEnabled || catalogLayoutEnabled ? "" : competencyLevels[0]?.value ?? "",
     supervisorId: "",
     customFields: {} as Record<string, string>,
-  }), [initialGroup, recordDetailsEnabled, competencyLevels]);
+  }), [initialGroup, recordDetailsEnabled, catalogLayoutEnabled, competencyLevels]);
   const [form, setForm] = React.useState(createInitialForm);
   const selectedProcedure = PROCEDURE_REQUIREMENTS.find((item) => item.name === form.procedureName && item.group === form.group);
   const requiredLogFields = selectedProcedure
@@ -330,7 +332,7 @@ export function ProcedureLogsPage() {
       diagnosis: (log as any).diagnosis || "",
       sex: (log as any).sex || "",
       setting: log.setting || "",
-      experience: dynamicProcedureFields ? cleanVal(log.competencyLevel) : (log.competencyLevel || ""),
+      experience: dynamicProcedureFields || catalogLayoutEnabled ? cleanVal(log.competencyLevel) : (log.competencyLevel || ""),
       supervisorId: String(log.supervisorId || ""),
       customFields: log.customFields && typeof log.customFields === "object" && !Array.isArray(log.customFields)
         ? { ...log.customFields }
@@ -340,10 +342,10 @@ export function ProcedureLogsPage() {
   };
 
   React.useEffect(() => {
-    if (!recordDetailsEnabled && competencyLevels.length > 0 && !form.experience) {
+    if (!recordDetailsEnabled && !catalogLayoutEnabled && competencyLevels.length > 0 && !form.experience) {
       setForm((prev) => ({ ...prev, experience: competencyLevels[0].value }));
     }
-  }, [competencyLevels, form.experience, recordDetailsEnabled]);
+  }, [competencyLevels, form.experience, recordDetailsEnabled, catalogLayoutEnabled]);
   const loggedCounts = React.useMemo(
     () => Object.fromEntries(PROCEDURE_REQUIREMENTS.map((requirement) => [
       requirement.name,
@@ -576,6 +578,24 @@ export function ProcedureLogsPage() {
                 </Field>
                 )}
               </div>
+              {showCatalogSuggestions && PROCEDURE_REQUIREMENTS.length > 0 && (
+                <Field label="Laboratory activity">
+                  <Select value="" onValueChange={(id) => {
+                    const procedure = PROCEDURE_REQUIREMENTS.find((item) => String(item.id) === id);
+                    if (procedure) {
+                      setForm((previous) => ({ ...previous, procedureName: procedure.name }));
+                      recordManualEdit("procedureName");
+                    }
+                  }}>
+                    <SelectTrigger aria-label="Laboratory activity"><SelectValue placeholder="Choose an activity or enter one below" /></SelectTrigger>
+                    <SelectContent>
+                      {PROCEDURE_REQUIREMENTS.map((item) => (
+                        <SelectItem key={item.id} value={String(item.id)}>{item.group} · {item.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
               <Field label="Procedure" isAiFilled={aiFilledFields.has("procedureName")}>
                 {isFreeTextProcedures ? (
                   <Input value={form.procedureName} onChange={(e) => { setForm({ ...form, procedureName: e.target.value }); recordManualEdit("procedureName"); }} placeholder="Enter procedure name" required />
@@ -741,23 +761,23 @@ export function ProcedureLogsPage() {
                       </div>
                     </details>
                   )}
-                  {showProcedureExperience && (
-                    <Field label={recordDetailsEnabled ? `Role level${requires("competencyLevel") ? " *" : " (optional)"}` : "Competency level"} isAiFilled={aiFilledFields.has("experience")}>
-                      <Select value={form.experience} onValueChange={(value) => { setForm({ ...form, experience: value }); recordManualEdit("experience"); }}>
-                        <SelectTrigger aria-label={recordDetailsEnabled ? "Role level" : "Competency level"}><SelectValue placeholder="Select a level" /></SelectTrigger>
-                        <SelectContent>
-                          {recordDetailsEnabled && !requires("competencyLevel") && <SelectItem value="N/A">Not recorded</SelectItem>}
-                          {competencyLevels.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                      {competencyLevels.length === 0 && (
-                        <p className="text-sm text-soft-ink">No competency levels are set up for your department. Ask your HOD to add them in Department Settings.</p>
-                      )}
-                    </Field>
-                  )}
                 </>
               )}
-              
+              {!dynamicProcedureFields && showProcedureExperience && (!procedureDetailsField || catalogLayoutEnabled) && (
+                <Field label={recordDetailsEnabled ? `Role level${requires("competencyLevel") ? " *" : " (optional)"}` : "Competency level"} isAiFilled={aiFilledFields.has("experience")}>
+                  <Select value={form.experience} onValueChange={(value) => { setForm({ ...form, experience: value }); recordManualEdit("experience"); }}>
+                    <SelectTrigger aria-label={recordDetailsEnabled ? "Role level" : "Competency level"}><SelectValue placeholder="Select a level" /></SelectTrigger>
+                    <SelectContent>
+                      {recordDetailsEnabled && !requires("competencyLevel") && <SelectItem value="N/A">Not recorded</SelectItem>}
+                      {competencyLevels.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  {competencyLevels.length === 0 && (
+                    <p className="text-sm text-soft-ink">No competency levels are set up for your department. Ask your HOD to add them in Department Settings.</p>
+                  )}
+                </Field>
+              )}
+
               <Field label="Reviewing faculty member">
                 <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
                   <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>

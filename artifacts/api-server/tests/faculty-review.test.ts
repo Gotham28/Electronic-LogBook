@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts, departmentIds } from "./support.js";
-import { db, postingsTable, certificationsTable, researchTable, assessmentsTable } from "./database.js";
+import { db, postingsTable, certificationsTable, researchTable, assessmentsTable, studentsTable } from "./database.js";
+import { eq } from "drizzle-orm";
 
 test("faculty review endpoints and assessments access", async () => {
   const { server, base } = await setup();
@@ -11,6 +12,8 @@ test("faculty review endpoints and assessments access", async () => {
     const hod = accounts["hod0"];
     const otherDeptProfessor = accounts["faculty1"]; // Assuming faculty1 is in dept 1
     const deptId = departmentIds[0];
+
+    await db.update(studentsTable).set({ mentorId: professor.id }).where(eq(studentsTable.id, student.studentId!));
 
     // Create a posting
     const postRes = await request(base, `/student/${student.studentId}/postings`, student, "POST", {
@@ -37,7 +40,7 @@ test("faculty review endpoints and assessments access", async () => {
     assert.equal(studentReviewPost.status, 403);
     const studentReviewCert = await request(base, `/student/${student.studentId}/certifications/${certId}/review`, student, "PATCH", { status: "verified" });
     assert.equal(studentReviewCert.status, 403);
-    const studentReviewThesis = await request(base, `/student/${student.studentId}/thesis/review`, student, "PATCH", { protocolStatus: "approved" });
+    const studentReviewThesis = await request(base, `/student/${student.studentId}/thesis/review`, student, "PATCH", { protocolStatus: "submitted" });
     assert.equal(studentReviewThesis.status, 403);
 
     // 2. Professor successful review
@@ -57,6 +60,8 @@ test("faculty review endpoints and assessments access", async () => {
       assert.equal(profReviewCert2.status, 400, "Double-review on certification should fail with 400");
     }
 
+    const profReviewThesisSubmit = await request(base, `/student/${student.studentId}/thesis/review`, professor, "PATCH", { protocolStatus: "submitted" });
+    assert.equal(profReviewThesisSubmit.status, 200, "Professor should be able to submit thesis protocol");
     const profReviewThesis = await request(base, `/student/${student.studentId}/thesis/review`, professor, "PATCH", { protocolStatus: "approved" });
     assert.equal(profReviewThesis.status, 200, "Professor should be able to review thesis");
 

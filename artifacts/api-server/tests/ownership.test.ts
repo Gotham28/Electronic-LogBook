@@ -13,7 +13,8 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts as a } from "./support.js";
-import { engine } from "./database.js";
+import { engine, db, studentsTable } from "./database.js";
+import { eq } from "drizzle-orm";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
 before(async () => { runtime = await setup(); });
@@ -145,8 +146,15 @@ test("SEC-05: GET /:studentId/postings — owner / supervising professor only", 
 
 test("SEC-05: GET /:studentId/assessments — owner / supervising professor only", async () => {
   const studentBase = "/students/" + a.student0.studentId;
-  const assessment = await call(studentBase + "/assessments", "faculty0", "POST",
-    { examName: "Batch B evidence exam", type: "quarterly", date: "2026-09-01", marks: 70 });
+  await db.update(studentsTable).set({ mentorId: a.faculty0.id }).where(eq(studentsTable.id, a.student0.studentId!));
+  let assessment: Awaited<ReturnType<typeof call>>;
+  try {
+    assessment = await call(studentBase + "/assessments", "faculty0", "POST",
+      { examName: "Batch B evidence exam", type: "quarterly", date: "2026-09-01", marks: 70 });
+  } finally {
+    // Restore null mentorId so the later certifications test still sees faculty0 as a non-mentor.
+    await db.update(studentsTable).set({ mentorId: null }).where(eq(studentsTable.id, a.student0.studentId!));
+  }
   assert.equal(assessment.status, 201, "fixture: assessment recorded by faculty0");
 
   const unauthenticated = await request(runtime.base, studentBase + "/assessments");

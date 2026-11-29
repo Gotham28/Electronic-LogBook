@@ -1217,19 +1217,79 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
 
   const handleImpersonate = async (userId: number) => {
     const snapshot = captureViewSnapshot();
-    const tab = window.open("about:blank", "_blank");
+    const tab = window.open("/?impersonation=pending", "_blank");
     if (!tab) {
       toast.error("Allow pop-ups to open the test account.");
       return;
     }
-    tab.opener = null;
+
+    let token: string | null = null;
+    let readyReceived = false;
+    let settled = false;
+    let timeoutId: number | undefined;
+
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("message", onMessage);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+
+    const trySendToken = () => {
+      if (settled || !readyReceived || token === null) return;
+      cleanup();
+      if (tab.closed) return;
+      try {
+        tab.postMessage({ type: "elogbook-impersonation-token", token }, window.location.origin);
+      } catch {
+        if (!tab.closed) tab.close();
+        if (isViewSnapshotCurrent(snapshot)) {
+          toast.error("Failed to log in as user");
+        }
+      }
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.source !== tab ||
+        event.origin !== window.location.origin ||
+        event.data?.type !== "elogbook-impersonation-ready"
+      ) {
+        return;
+      }
+      readyReceived = true;
+      trySendToken();
+    };
+
+    window.addEventListener("message", onMessage);
+
     try {
       const result = await impersonateAdminUser(userId);
-      if (!isViewSnapshotCurrent(snapshot) || tab.closed) { tab.close(); return; }
+      if (settled) {
+        if (!tab.closed) tab.close();
+        return;
+      }
+      if (!isViewSnapshotCurrent(snapshot) || tab.closed) {
+        cleanup();
+        if (!tab.closed) tab.close();
+        return;
+      }
       if (!result.token) throw new Error("The test account session could not be opened.");
-      tab.location.replace(`/?${new URLSearchParams({ impersonationToken: result.token })}`);
+      token = result.token;
+      trySendToken();
+      if (!settled) {
+        timeoutId = window.setTimeout(() => {
+          if (settled) return;
+          cleanup();
+          if (!tab.closed) tab.close();
+          if (isViewSnapshotCurrent(snapshot)) {
+            toast.error("Timed out opening the test account.");
+          }
+        }, 30_000);
+      }
     } catch (err: any) {
-      tab.close();
+      cleanup();
+      if (!tab.closed) tab.close();
       if (!isViewSnapshotCurrent(snapshot)) return;
       toast.error(err.message || "Failed to log in as user");
     }
