@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { 
   db, studentsTable, caseLogsTable, procedureLogsTable, 
   academicLogsTable, usersTable, collegesTable, departmentsTable, departmentConfigsTable,
-  postingsTable, leaveRecordsTable, appraisalsTable, researchTable, assessmentsTable, procedureTypesTable, departmentCatalogTable, certificationsTable, conferencesTable, awardsTable, clinicalWorkLogsTable, attendanceLogsTable
+  postingsTable, leaveRecordsTable, appraisalsTable, researchTable, assessmentsTable, procedureTypesTable, departmentCatalogTable, certificationsTable, conferencesTable, awardsTable, clinicalWorkLogsTable, attendanceLogsTable, auditTable
 } from "@workspace/db";
 import { eq, and, or, desc, count, sql, isNull, aliasedTable, inArray } from "drizzle-orm";
 import { splitLeaveDaysByYear } from "../lib/leave.js";
@@ -894,7 +894,7 @@ router.post("/:studentId/assessments", requireAuth, requireRole(["professor", "h
 
     // Validate the student belongs to the professor's department
     const [student] = await db
-      .select({ id: studentsTable.id, userId: studentsTable.userId })
+      .select({ id: studentsTable.id, userId: studentsTable.userId, mentorId: studentsTable.mentorId })
       .from(studentsTable)
       .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
       .where(eq(studentsTable.id, studentId));
@@ -913,6 +913,11 @@ router.post("/:studentId/assessments", requireAuth, requireRole(["professor", "h
     // old && form let a professor with no department create an assessment for anyone.
     if (professorDeptId === null || studentUser?.departmentId !== professorDeptId) {
       res.status(403).json({ message: "Student does not belong to your department" });
+      return;
+    }
+
+    if (req.user!.role === "professor" && student.mentorId !== req.user!.id) {
+      res.status(403).json({ message: "Only the resident's mentor or the HOD can add an assessment" });
       return;
     }
 
@@ -1095,6 +1100,7 @@ router.post("/:studentId/certifications", validate(z.object({ title: nameSchema,
 const CERT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const CERT_PDF_MAX_BYTES = 2 * 1024 * 1024;
 const CERT_STORAGE_LIMIT_BYTES = 8 * 1024 * 1024 * 1024; // 80% of the 10 GB R2 free allowance
+const CERT_STUDENT_STORAGE_LIMIT_BYTES = 50 * 1024 * 1024; // per-student cap, 50 MB, developer decision 2026-11-29
 
 // The type is decided from the first bytes, never from the request Content-Type.
 function detectCertificateFileType(b: Buffer): { type: string; ext: string } | null {
@@ -1132,6 +1138,17 @@ router.put("/:studentId/certifications/:certId/file", requireAuth, express.raw({
 
     const [{ total }] = await db.select({ total: sql<string>`coalesce(sum(${certificationsTable.certificateFileSize}), 0)::bigint` }).from(certificationsTable);
     if (Number(total) > CERT_STORAGE_LIMIT_BYTES) { res.status(507).json({ message: "File storage is full" }); return; }
+
+    const [{ studentTotal: rawStudentTotal }] = await db
+      .select({ studentTotal: sql<string>`coalesce(sum(${certificationsTable.certificateFileSize}), 0)::bigint` })
+      .from(certificationsTable)
+      .where(eq(certificationsTable.studentId, studentId));
+    const studentTotal = Number(rawStudentTotal) - (guard.log!.certificateFileSize ?? 0);
+    // Two simultaneous uploads by one student can overshoot the cap by at most one file (<= 5 MB); no lock is added by design.
+    if (studentTotal + bytes.length > CERT_STUDENT_STORAGE_LIMIT_BYTES) {
+      res.status(413).json({ message: "You have reached your certificate storage limit" });
+      return;
+    }
 
     const storage = getFileStorage();
     const key = newCertificateFileKey();
@@ -1250,6 +1267,21 @@ router.patch("/:studentId/postings/:postingId/review", requireAuth, requireRole(
   }
 });
 
+type ThesisMilestoneKey = "protocolStatus" | "midTermStatus" | "finalSubmissionStatus";
+type ThesisStatus = "pending" | "submitted" | "approved";
+
+const THESIS_MILESTONES: readonly ThesisMilestoneKey[] = [
+  "protocolStatus",
+  "midTermStatus",
+  "finalSubmissionStatus",
+];
+
+const ALLOWED_THESIS_TRANSITIONS: Record<ThesisStatus, readonly ThesisStatus[]> = {
+  pending: ["submitted"],
+  submitted: ["approved", "pending"],
+  approved: ["pending"], // HOD only
+};
+
 // PATCH /:studentId/thesis/review
 router.patch("/:studentId/thesis/review", requireAuth, requireRole(["professor", "hod"]),
   validate(z.object({
@@ -1263,9 +1295,16 @@ router.patch("/:studentId/thesis/review", requireAuth, requireRole(["professor",
     if (isNaN(studentId)) { res.status(400).json({ message: "Invalid studentId" }); return; }
     const reviewer = req.user!;
 
-    // Resolve the thesis
-    const [thesis] = await db.select({ guideId: researchTable.guideId, coGuideId: researchTable.coGuideId })
-      .from(researchTable).where(eq(researchTable.studentId, studentId)).limit(1);
+    // Resolve the thesis and current milestone statuses for transition & concurrency checks
+    const [thesis] = await db.select({
+      id: researchTable.id,
+      guideId: researchTable.guideId,
+      coGuideId: researchTable.coGuideId,
+      protocolStatus: researchTable.protocolStatus,
+      midTermStatus: researchTable.midTermStatus,
+      finalSubmissionStatus: researchTable.finalSubmissionStatus,
+      facultyRemarks: researchTable.facultyRemarks,
+    }).from(researchTable).where(eq(researchTable.studentId, studentId)).limit(1);
     if (!thesis) { res.status(404).json({ message: "Thesis not found" }); return; }
 
     // Professors must be guide or co-guide (§3)
@@ -1282,15 +1321,83 @@ router.patch("/:studentId/thesis/review", requireAuth, requireRole(["professor",
       res.status(403).json({ message: "You are not the guide for this thesis" }); return;
     }
 
-    const { protocolStatus, midTermStatus, finalSubmissionStatus, remarks } = req.body;
-    const updateSet: Record<string, unknown> = { updatedAt: new Date() };
-    if (protocolStatus !== undefined) updateSet.protocolStatus = protocolStatus;
-    if (midTermStatus !== undefined) updateSet.midTermStatus = midTermStatus;
-    if (finalSubmissionStatus !== undefined) updateSet.finalSubmissionStatus = finalSubmissionStatus;
-    if (remarks !== undefined) updateSet.facultyRemarks = remarks ?? null;
+    const { protocolStatus, midTermStatus, finalSubmissionStatus, remarks } = req.body as {
+      protocolStatus?: ThesisStatus;
+      midTermStatus?: ThesisStatus;
+      finalSubmissionStatus?: ThesisStatus;
+      remarks?: string;
+    };
+    const requestedStatuses: Record<ThesisMilestoneKey, ThesisStatus | undefined> = {
+      protocolStatus,
+      midTermStatus,
+      finalSubmissionStatus,
+    };
 
-    const [updated] = await db.update(researchTable).set(updateSet)
-      .where(eq(researchTable.studentId, studentId)).returning();
+    // Evaluate every milestone before writing; permission errors (403) take precedence over 400.
+    const changedMilestones: Array<{ milestone: ThesisMilestoneKey; from: ThesisStatus; to: ThesisStatus }> = [];
+    let forbiddenMessage: string | null = null;
+    let illegalMessage: string | null = null;
+
+    for (const milestone of THESIS_MILESTONES) {
+      const nextStatus = requestedStatuses[milestone];
+      if (nextStatus === undefined) continue;
+      const currentStatus = thesis[milestone];
+      if (nextStatus === currentStatus) continue;
+
+      if (!ALLOWED_THESIS_TRANSITIONS[currentStatus].includes(nextStatus)) {
+        illegalMessage ??= `Cannot transition ${milestone} from ${currentStatus} to ${nextStatus}`;
+        continue;
+      }
+
+      if (currentStatus === "approved" && nextStatus === "pending" && reviewer.role !== "hod") {
+        forbiddenMessage ??= `Only the HOD can return ${milestone} from approved to pending`;
+        continue;
+      }
+
+      changedMilestones.push({ milestone, from: currentStatus, to: nextStatus });
+    }
+
+    if (forbiddenMessage) { res.status(403).json({ message: forbiddenMessage }); return; }
+    if (illegalMessage) { res.status(400).json({ message: illegalMessage }); return; }
+
+    const updateSet: Record<string, unknown> = { updatedAt: new Date() };
+    for (const { milestone, to } of changedMilestones) {
+      updateSet[milestone] = to;
+    }
+    if (remarks !== undefined) updateSet.facultyRemarks = remarks ?? null;
+    const remarksChanged = remarks !== undefined && (remarks ?? null) !== thesis.facultyRemarks;
+
+    const updated = await db.transaction(async (tx) => {
+      // Conditional on the statuses we read so a concurrent review returns 409.
+      const [row] = await tx.update(researchTable).set(updateSet)
+        .where(and(
+          eq(researchTable.id, thesis.id),
+          eq(researchTable.studentId, studentId),
+          eq(researchTable.protocolStatus, thesis.protocolStatus),
+          eq(researchTable.midTermStatus, thesis.midTermStatus),
+          eq(researchTable.finalSubmissionStatus, thesis.finalSubmissionStatus),
+        )).returning();
+      if (!row) return null;
+
+      if (changedMilestones.length > 0) {
+        await tx.insert(auditTable).values(
+          changedMilestones.map(({ milestone, from, to }) => ({
+            tableName: "research",
+            recordId: thesis.id,
+            action: "UPDATE" as const,
+            performedById: reviewer.id,
+            beforeState: { milestone, status: from },
+            afterState: { milestone, status: to, remarksChanged },
+          }))
+        );
+      }
+      return row;
+    });
+
+    if (!updated) {
+      res.status(409).json({ message: "Thesis status changed while reviewing. Please try again." });
+      return;
+    }
     res.json({ data: updated });
   } catch (error) {
     req.log.error({ studentId: req.params.studentId, status: 500 }, "Error reviewing thesis");
@@ -1847,7 +1954,7 @@ async function checkRadiologyFields(
   if (organSystem) {
     const options = await db.select({ value: departmentCatalogTable.value }).from(departmentCatalogTable)
       .where(and(eq(departmentCatalogTable.departmentId, configSourceId), eq(departmentCatalogTable.kind, "organ_system_option")));
-    if (false) {
+    if (options.length > 0 && !options.some((r: any) => r.value === organSystem)) {
       return "Select a valid organ system from the list";
     }
   }

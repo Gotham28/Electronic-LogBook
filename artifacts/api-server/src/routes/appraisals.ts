@@ -5,7 +5,19 @@ import { z } from "zod";
 import { db, appraisalsTable, departmentsTable, studentsTable, usersTable } from "@workspace/db";
 import { requireAuth, requireDepartment, requireRole } from "../middlewares/auth.js";
 import { dateSchema, idSchema, validate } from "../lib/validation.js";
-import { findStudent, callerCanAccessStudent } from "../lib/appraisals.js";
+import { findStudent, callerCanAccessStudent, callerCanWriteForStudent } from "../lib/appraisals.js";
+
+function postgresErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const direct = "code" in error ? (error as { code?: unknown }).code : undefined;
+  if (typeof direct === "string") return direct;
+  const cause = "cause" in error ? (error as { cause?: unknown }).cause : undefined;
+  if (typeof cause === "object" && cause !== null && "code" in cause) {
+    const nested = (cause as { code?: unknown }).code;
+    if (typeof nested === "string") return nested;
+  }
+  return undefined;
+}
 
 const router: IRouter = Router();
 const staff = requireRole(["professor", "hod"]);
@@ -144,7 +156,7 @@ router.post("/students/:studentId", staff, validate(appraisalBodySchema), async 
   try {
     const student = await findStudent(parsed.data);
     if (!student) { res.status(404).json({ message: "Student not found" }); return; }
-    if (!callerCanAccessStudent(caller, student)) { res.status(403).json({ message: "Student is outside your appraisal access scope" }); return; }
+    if (!callerCanWriteForStudent(caller, student)) { res.status(403).json({ message: "Only the resident's mentor or the HOD can save this appraisal" }); return; }
     const body = req.body as z.infer<typeof appraisalBodySchema>;
     const existing = await db.select({ id: appraisalsTable.id })
       .from(appraisalsTable)
@@ -182,7 +194,11 @@ router.post("/students/:studentId", staff, validate(appraisalBodySchema), async 
       facultyRemarks: body.facultyRemarks.trim() || null,
     }).returning({ id: appraisalsTable.id });
     res.status(201).json({ id: created.id, message: "Quarterly appraisal saved" });
-  } catch {
+  } catch (error) {
+    if (postgresErrorCode(error) === "23505") {
+      res.status(409).json({ message: "An appraisal already exists for this student, quarter and year." });
+      return;
+    }
     req.log.error({ studentId: parsed.data, status: 500 }, "Failed to save quarterly appraisal");
     res.status(500).json({ message: "Could not save appraisal" });
   }

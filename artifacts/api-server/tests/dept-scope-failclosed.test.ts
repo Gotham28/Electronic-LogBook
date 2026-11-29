@@ -20,7 +20,8 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts as a } from "./support.js";
-import { engine } from "./database.js";
+import { engine, db, studentsTable } from "./database.js";
+import { eq } from "drizzle-orm";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
 before(async () => { runtime = await setup(); });
@@ -59,6 +60,7 @@ test("SEC-06: GET /:studentId/assessments fails closed on department scope", asy
 });
 
 test("SEC-06: POST /:studentId/assessments fails closed on department scope", async () => {
+  await db.update(studentsTable).set({ mentorId: a.faculty0.id }).where(eq(studentsTable.id, a.student0.studentId!));
   const path = "/students/" + a.student0.studentId + "/assessments";
   const body = { examName: "SEC-06 evidence exam", type: "quarterly", date: "2026-09-01", marks: 50 };
   const unauthenticated = await request(runtime.base, path, undefined, "POST", body);

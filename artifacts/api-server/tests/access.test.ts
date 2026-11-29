@@ -212,6 +212,7 @@ test("existing case, procedure, academic, posting and leave workflows work in ev
     assert.equal((await call("/logs/procedure/" + createdProcedure.body.id + "/review", "faculty" + index, "PATCH", { status: "verified" })).status, 404);
     const assessment = { examName: "Test assessment", type: "quarterly", date: "2026-09-01", marks: 0 };
     assert.equal((await call(base + "/assessments", "student" + index, "POST", assessment)).status, 403);
+    await db.update(studentsTable).set({ mentorId: supervisorId }).where(eq(studentsTable.id, student.studentId!));
     assert.equal((await call(base + "/assessments", "faculty" + index, "POST", assessment)).status, 201);
   }
 });

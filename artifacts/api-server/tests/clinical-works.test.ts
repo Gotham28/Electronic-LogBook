@@ -269,3 +269,44 @@ test("HOD hard-delete of a student removes their clinical work logs", async () =
   const left = await db.select().from(clinicalWorkLogsTable).where(eq(clinicalWorkLogsTable.studentId, studentUser.studentId!));
   assert.equal(left.length, 0);
 });
+
+// F6: organ-system catalog check (review finding F6, restored from if(false)).
+test("organ-system catalog check: value not in catalog → 400; in catalog → 201; no catalog rows → free text accepted", async () => {
+  const path = `/students/${a[`student${on}`].studentId}/clinical-works`;
+  // Seed two organ_system_option rows for this department.
+  await db.insert(departmentCatalogTable).values([
+    { departmentId: departmentIds[on], kind: "organ_system_option", name: "Chest", value: "chest" },
+    { departmentId: departmentIds[on], kind: "organ_system_option", name: "Abdomen", value: "abdomen" },
+  ]);
+
+  // Case 1: catalog has options and the submitted value is not in the list → 400.
+  const badOrgan = await call(path, `student${on}`, "POST",
+    entry({ category: "mammogram", subType: undefined, organSystem: "not_a_valid_organ", competency: "observed" }));
+  assert.equal(badOrgan.status, 400, `expected 400 for unlisted organ system, got ${badOrgan.status}: ${JSON.stringify(badOrgan.body)}`);
+  assert.equal(badOrgan.body.message, "Select a valid organ system from the list");
+
+  // Case 2: submitted value is in the catalog → 201.
+  const goodOrgan = await call(path, `student${on}`, "POST",
+    entry({ category: "mammogram", subType: undefined, organSystem: "chest", competency: "observed" }));
+  assert.equal(goodOrgan.status, 201, `expected 201 for valid organ system, got ${goodOrgan.status}: ${JSON.stringify(goodOrgan.body)}`);
+  assert.equal(goodOrgan.body.organSystem, "chest");
+
+  // Case 3: no organ_system_option rows for department[off] → free-text organSystem is still accepted.
+  // department[off] has clinicalWorks disabled in the global before(), so use a third department (index 1)
+  // that has clinicalWorks enabled but no organ_system_option rows. We need to enable clinicalWorks first.
+  const mid = 1;
+  await db.update(departmentConfigsTable).set({ enabledFeatures: { clinicalWorks: true } })
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[mid]));
+  await db.insert(departmentCatalogTable).values([
+    { departmentId: departmentIds[mid], kind: "clinical_work_category", name: "Exam", value: "exam_mid" },
+  ]);
+  const freeText = await call(`/students/${a[`student${mid}`].studentId}/clinical-works`, `student${mid}`,
+    "POST", {
+      supervisorId: a[`faculty${mid}`].id, date: "2026-09-01",
+      category: "exam_mid", patientAge: "30", patientSex: "male", caseNumber: "TEST-CW-OS-FREE",
+      organSystem: "any_free_text_value",
+      competency: "observed",
+    });
+  assert.equal(freeText.status, 201, `expected 201 when no organ_system_option rows exist, got ${freeText.status}: ${JSON.stringify(freeText.body)}`);
+  assert.equal(freeText.body.organSystem, "any_free_text_value");
+});
