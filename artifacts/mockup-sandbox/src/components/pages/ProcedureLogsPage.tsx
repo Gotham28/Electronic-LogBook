@@ -10,7 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  ResponsiveModal,
+  ResponsiveModalContent,
+  ResponsiveModalDescription,
+  ResponsiveModalFooter,
+  ResponsiveModalHeader,
+  ResponsiveModalTitle,
+  ResponsiveModalTrigger,
+} from "@/components/ui/responsive-modal";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -56,6 +65,7 @@ type ProcedureLog = {
 
 
 export function ProcedureLogsPage() {
+  const isMobile = useIsMobile();
   const { procedures: PROCEDURE_REQUIREMENTS, competencyLevels, config, procedureFields, academicLogbook } = useDepartment();
   const dynamicProcedureFields = Boolean(config?.enabledFeatures?.dynamicProcedureFields);
   const activeProcedureFields: ProcedureFieldDefinition[] = React.useMemo(
@@ -515,7 +525,7 @@ export function ProcedureLogsPage() {
           <h2 className="page-title mt-1">Procedure log</h2>
           <p className="mt-2 text-sm text-helper">Procedure exposure, with competency verified only by the reviewing faculty member.</p>
         </div>
-        <Dialog open={open} onOpenChange={(val) => { 
+        <ResponsiveModal open={open} onOpenChange={(val) => { 
           setOpen(val); 
           if (!val) {
             publishArogyaContext(null);
@@ -527,12 +537,12 @@ export function ProcedureLogsPage() {
             resetVoiceState();
           }
         }}>
-          <DialogTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log procedure</Button></DialogTrigger>
-          <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{editLogStatus === "rejected" ? "Resubmit procedure entry" : editLogId ? "Edit procedure entry" : "New procedure entry"}</DialogTitle>
-              <DialogDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update the entry details, and resubmit for faculty verification." : hideUhid && isFreeTextProcedures ? "Enter the procedure name and record the level of exposure." : "Select the required procedure and record the level of exposure."}</DialogDescription>
-            </DialogHeader>
+          <ResponsiveModalTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log procedure</Button></ResponsiveModalTrigger>
+          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
+            <ResponsiveModalHeader>
+              <ResponsiveModalTitle>{editLogStatus === "rejected" ? "Resubmit procedure entry" : editLogId ? "Edit procedure entry" : "New procedure entry"}</ResponsiveModalTitle>
+              <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update the entry details, and resubmit for faculty verification." : hideUhid && isFreeTextProcedures ? "Enter the procedure name and record the level of exposure." : "Select the required procedure and record the level of exposure."}</ResponsiveModalDescription>
+            </ResponsiveModalHeader>
             <form onSubmit={submit} className="space-y-4">
               <VoiceLogRecorder
                 studentId={user?.studentProfileId}
@@ -678,6 +688,7 @@ export function ProcedureLogsPage() {
                                 aria-label={field.label}
                                 value={val}
                                 onChange={(e) => setDynamicFieldValue(field.id, e.target.value)}
+                                inputMode={field.id === "patientUhid" ? "numeric" : undefined}
                                 maxLength={isBuiltInProcedureField(field.id) ? 160 : 500}
                                 placeholder={field.id === "patientAge" ? "Age with unit" : undefined}
                                 required={isReq}
@@ -700,26 +711,36 @@ export function ProcedureLogsPage() {
                     )}
                     {!hideProcedureAge && <Field label={`Age${recordDetailsEnabled ? requires("patientAge") ? " *" : " (optional)" : ""}`} isAiFilled={aiFilledFields.has("age")}><Input aria-label="Age" value={form.age} onChange={(e) => { setForm({ ...form, age: e.target.value }); recordManualEdit("age"); }} placeholder="Age with unit" maxLength={160} required={!recordDetailsEnabled || requires("patientAge")} /></Field>}
                   </div>
-                  {recordDetailsEnabled && <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                    <Field label={`Sex${requires("sex") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("sex")}>
-                      <Select value={form.sex} onValueChange={(sex) => { setForm({ ...form, sex: sex === "__none__" ? "" : sex }); recordManualEdit("sex"); }}>
-                        <SelectTrigger aria-label="Sex"><SelectValue placeholder="Select sex" /></SelectTrigger>
-                        <SelectContent>{!requires("sex") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SEX_OPTIONS.map((sex) => <SelectItem key={sex} value={sex}>{sex}</SelectItem>)}</SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label={`De-identified patient ID (IP/OP number)${requires("patientUhid") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("patientUhid")}>
-                      <Input aria-label="De-identified patient ID (IP/OP number)" value={form.patientUhid} onChange={(e) => { setForm({ ...form, patientUhid: e.target.value }); recordManualEdit("patientUhid"); }} maxLength={160} required={requires("patientUhid")} />
-                    </Field>
-                    <div className="sm:col-span-2"><Field label={`Diagnosis or indication${requires("diagnosis") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("diagnosis")}>
-                      <Textarea aria-label="Diagnosis or indication" value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} maxLength={8000} required={requires("diagnosis")} />
-                    </Field></div>
-                    <Field label={`Setting${requires("setting") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("setting")}>
-                      <Select value={form.setting} onValueChange={(setting) => { setForm({ ...form, setting: setting === "__none__" ? "" : setting }); recordManualEdit("setting"); }}>
-                        <SelectTrigger aria-label="Setting"><SelectValue placeholder="Select setting" /></SelectTrigger>
-                        <SelectContent>{!requires("setting") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SETTINGS.map((setting) => <SelectItem key={setting} value={setting}>{setting}</SelectItem>)}</SelectContent>
-                      </Select>
-                    </Field>
-                  </div>}
+                  {recordDetailsEnabled && (
+                    <details
+                      open={!isMobile || requires("sex") || requires("patientUhid") || requires("diagnosis") || requires("setting")}
+                      className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0"
+                    >
+                      <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                        Additional clinical details
+                      </summary>
+                      <div className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2 md:mt-0">
+                        <Field label={`Sex${requires("sex") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("sex")}>
+                          <Select value={form.sex} onValueChange={(sex) => { setForm({ ...form, sex: sex === "__none__" ? "" : sex }); recordManualEdit("sex"); }}>
+                            <SelectTrigger aria-label="Sex"><SelectValue placeholder="Select sex" /></SelectTrigger>
+                            <SelectContent>{!requires("sex") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SEX_OPTIONS.map((sex) => <SelectItem key={sex} value={sex}>{sex}</SelectItem>)}</SelectContent>
+                          </Select>
+                        </Field>
+                        <Field label={`De-identified patient ID (IP/OP number)${requires("patientUhid") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("patientUhid")}>
+                          <Input aria-label="De-identified patient ID (IP/OP number)" inputMode="numeric" value={form.patientUhid} onChange={(e) => { setForm({ ...form, patientUhid: e.target.value }); recordManualEdit("patientUhid"); }} maxLength={160} required={requires("patientUhid")} />
+                        </Field>
+                        <div className="sm:col-span-2"><Field label={`Diagnosis or indication${requires("diagnosis") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("diagnosis")}>
+                          <Textarea aria-label="Diagnosis or indication" value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} maxLength={8000} required={requires("diagnosis")} />
+                        </Field></div>
+                        <Field label={`Setting${requires("setting") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("setting")}>
+                          <Select value={form.setting} onValueChange={(setting) => { setForm({ ...form, setting: setting === "__none__" ? "" : setting }); recordManualEdit("setting"); }}>
+                            <SelectTrigger aria-label="Setting"><SelectValue placeholder="Select setting" /></SelectTrigger>
+                            <SelectContent>{!requires("setting") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SETTINGS.map((setting) => <SelectItem key={setting} value={setting}>{setting}</SelectItem>)}</SelectContent>
+                          </Select>
+                        </Field>
+                      </div>
+                    </details>
+                  )}
                   {showProcedureExperience && (
                     <Field label={recordDetailsEnabled ? `Role level${requires("competencyLevel") ? " *" : " (optional)"}` : "Competency level"} isAiFilled={aiFilledFields.has("experience")}>
                       <Select value={form.experience} onValueChange={(value) => { setForm({ ...form, experience: value }); recordManualEdit("experience"); }}>
@@ -745,7 +766,7 @@ export function ProcedureLogsPage() {
                   </SelectContent>
                 </Select>
               </Field>
-              <DialogFooter>
+              <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
                 <Button 
                   type="submit" 
@@ -765,10 +786,10 @@ export function ProcedureLogsPage() {
                     "Send to faculty"
                   )}
                 </Button>
-              </DialogFooter>
+              </ResponsiveModalFooter>
             </form>
-          </DialogContent>
-        </Dialog>
+          </ResponsiveModalContent>
+        </ResponsiveModal>
       </div>
 
       {!hideProcedureProgress && (
@@ -804,7 +825,35 @@ export function ProcedureLogsPage() {
               <p className="text-xs text-helper">The total is calculated from the procedure targets configured by your HOD.</p>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
+              <div className="space-y-2 p-3 md:hidden">
+                {PROCEDURE_REQUIREMENTS.map((requirement) => {
+                  const logged = loggedCounts[requirement.name] ?? 0;
+                  const remaining = Math.max(requirement.required - logged, 0);
+                  return (
+                    <div key={requirement.name} className="rounded-xl border border-line-soft bg-white p-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-ink">{requirement.name}</p>
+                        {!isFreeTextProcedures && (
+                          <Badge variant="outline" className="shrink-0 border-line-soft bg-mist text-forest text-[11px]">
+                            {groupNames[requirement.group]}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-helper">
+                        <span>Logged: <strong className="text-ink">{logged}</strong></span>
+                        <span>Required: <strong className="text-forest">{requirement.required}</strong></span>
+                        <span>Remaining: <strong className="text-ink">{remaining}</strong></span>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="rounded-xl border border-line-soft bg-mist p-3 flex items-center justify-between text-xs font-bold">
+                  <span className="text-ink">Combined target</span>
+                  <span className="text-forest">{REQUIRED_PROCEDURE_COUNT} required · {Math.max(REQUIRED_PROCEDURE_COUNT - logs.length, 0)} remaining</span>
+                </div>
+              </div>
+              <div className="hidden md:block">
+                <Table>
                 <TableHeader>
                   <TableRow><TableHead>Procedure</TableHead>{!isFreeTextProcedures && <TableHead>Group</TableHead>}<TableHead>Logged</TableHead><TableHead>Required</TableHead><TableHead>Remaining</TableHead></TableRow>
                 </TableHeader>
@@ -827,7 +876,8 @@ export function ProcedureLogsPage() {
                     <TableCell className="font-bold">{Math.max(REQUIRED_PROCEDURE_COUNT - logs.length, 0)}</TableCell>
                   </TableRow>
                 </TableBody>
-              </Table>
+                </Table>
+              </div>
             </CardContent>
           </Card>}
           </>} />}
@@ -854,7 +904,67 @@ export function ProcedureLogsPage() {
               </EmptyContent>
             </Empty>
           ) : (
-            <Table>
+            <>
+              <div className="space-y-3 p-3 md:hidden">
+                {logs.map((log) => (
+                  <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
+                          <span className="font-bold text-ink">#{log.number}</span>
+                          <span>{formatLogbookDate(log.date)}</span>
+                          {!hideProcedureAge && (log.patientAge || log.age) && log.patientAge !== "N/A" && (
+                            <span>· {log.patientAge || log.age}</span>
+                          )}
+                        </div>
+                        <p className="mt-1 font-semibold text-ink">{log.procedureName}</p>
+                        {!isFreeTextProcedures && (
+                          <Badge variant="outline" className="mt-1.5 border-line-soft bg-mist text-forest">
+                            {groupNames[log.procedureGroup as ProcedureGroup] || log.procedureGroup}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="shrink-0">{statusBadge(log.status)}</div>
+                    </div>
+                    {recordDetailsEnabled && (!dynamicProcedureFields || activeProcedureFields.length > 0) && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer font-medium text-forest">Entry details</summary>
+                        <ProcedureClinicalDetails entry={log} fields={dynamicProcedureFields ? activeProcedureFields : undefined} />
+                      </details>
+                    )}
+                    {log.status !== "pending" && log.facultyRemarks && (
+                      <p className={`truncate rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                        {log.facultyRemarks}
+                      </p>
+                    )}
+                    {(log.status === "rejected" || log.status === "pending") && (
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-line-soft/60">
+                        {log.status === "rejected" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] border-status-border text-status-foreground bg-status hover:bg-status hover:text-status-foreground font-semibold text-xs gap-1.5 px-3"
+                            onClick={() => openLogEditor(log, true)}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Resubmit
+                          </Button>
+                        ) : (
+                          <>
+                            <Button variant="outline" size="sm" className="min-h-[44px] text-forest border-line-soft hover:bg-mist" onClick={() => openLogEditor(log, false)}>
+                              <Edit3 className="mr-1.5 h-4 w-4" /> Edit
+                            </Button>
+                            <Button variant="ghost" size="sm" aria-label={`Delete procedure ${log.number}`} className="min-h-[44px] text-status-foreground hover:text-status-foreground hover:bg-status" onClick={() => handleDeleteProcedureLog(log.id)}>
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block">
+                <Table>
               <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Date</TableHead>{!isFreeTextProcedures && <TableHead>Group</TableHead>}<TableHead>Procedure</TableHead>{procedureDetailsField && <TableHead>Details</TableHead>}{!hideProcedureAge && <TableHead>{ageField?.label || "Age"}</TableHead>}{showProcedureExperience && <TableHead>{roleField?.label || "Competency level"}</TableHead>}{showProcedureExperience && <TableHead>Verified competency</TableHead>}<TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {logs.map((log) => (
@@ -910,7 +1020,9 @@ export function ProcedureLogsPage() {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

@@ -16,8 +16,17 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  ResponsiveModal,
+  ResponsiveModalContent,
+  ResponsiveModalDescription,
+  ResponsiveModalFooter,
+  ResponsiveModalHeader,
+  ResponsiveModalTitle,
+  ResponsiveModalTrigger,
+} from "@/components/ui/responsive-modal";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -75,6 +84,7 @@ const emptyForm = {
 };
 
 export function CaseLogsPage() {
+  const isMobile = useIsMobile();
   const [showAllCategories, setShowAllCategories] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [isModalOpen, setIsModalOpen] = React.useState(false);
@@ -421,7 +431,7 @@ export function CaseLogsPage() {
             Structured histories, examinations, investigations, management and learning reflections for every presented case.
           </p>
         </div>
-        <Dialog open={isModalOpen} onOpenChange={(val) => { 
+        <ResponsiveModal open={isModalOpen} onOpenChange={(val) => { 
           setIsModalOpen(val); 
           if (!val) {
             publishArogyaContext(null);
@@ -433,14 +443,14 @@ export function CaseLogsPage() {
             resetVoiceState();
           } 
         }}>
-          <DialogTrigger asChild>
+          <ResponsiveModalTrigger asChild>
             <Button data-tour="caselog-add" onClick={openNewCaseModal}><PlusCircle className="h-4 w-4" /> Log clinical case</Button>
-          </DialogTrigger>
-          <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-3xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-xl"><FileText className="h-5 w-5 text-forest" /> {editLogStatus === "rejected" ? "Resubmit clinical case" : editLogId ? "Edit clinical case" : "New clinical case"}</DialogTitle>
-              <DialogDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, edit your case details, and resubmit for faculty review." : "Complete the clinical record before sending it to a faculty member."}</DialogDescription>
-            </DialogHeader>
+          </ResponsiveModalTrigger>
+          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-3xl">
+            <ResponsiveModalHeader>
+              <ResponsiveModalTitle className="flex items-center gap-2 text-xl"><FileText className="h-5 w-5 text-forest" /> {editLogStatus === "rejected" ? "Resubmit clinical case" : editLogId ? "Edit clinical case" : "New clinical case"}</ResponsiveModalTitle>
+              <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, edit your case details, and resubmit for faculty review." : "Complete the clinical record before sending it to a faculty member."}</ResponsiveModalDescription>
+            </ResponsiveModalHeader>
             <form data-tour="caselog-form" onSubmit={handleAddCase} className="space-y-5">
               <VoiceLogRecorder
                 studentId={user?.studentProfileId}
@@ -520,22 +530,29 @@ export function CaseLogsPage() {
                     {medicalSummaryCaseFields ? (
                       <Field label="Medical Summary" isAiFilled={aiFilledFields.has("medicalSummary")}><Textarea rows={8} maxLength={8000} value={form.medicalSummary} onChange={(e) => setField("medicalSummary", e.target.value)} /></Field>
                     ) : (
-                      <>
-                        <Field label="Chief complaints" isAiFilled={aiFilledFields.has("chiefComplaints")}><Textarea rows={2} value={form.chiefComplaints} onChange={(e) => setField("chiefComplaints", e.target.value)} /></Field>
-                        <Field label="Relevant history" isAiFilled={aiFilledFields.has("history")}><Textarea rows={3} value={form.history} onChange={(e) => setField("history", e.target.value)} /></Field>
-                        <Field label="Clinical examination" isAiFilled={aiFilledFields.has("examination")}><Textarea rows={3} value={form.examination} onChange={(e) => setField("examination", e.target.value)} /></Field>
-                      </>
+                      <Field label="Chief complaints" isAiFilled={aiFilledFields.has("chiefComplaints")}><Textarea rows={2} value={form.chiefComplaints} onChange={(e) => setField("chiefComplaints", e.target.value)} /></Field>
                     )}
-                    <Field label="Investigations" isAiFilled={aiFilledFields.has("investigations")}><Textarea rows={2} value={form.investigations} onChange={(e) => setField("investigations", e.target.value)} /></Field>
                   </div>
                   <div data-tour="caselog-diagnosis-details" className="space-y-5">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Final diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => setField("diagnosis", e.target.value)} required /></Field>
-                      <Field label="Differential diagnosis" isAiFilled={aiFilledFields.has("differentialDiagnosis")}><Input value={form.differentialDiagnosis} onChange={(e) => setField("differentialDiagnosis", e.target.value)} /></Field>
-                    </div>
-                    <Field label="Management and interventions" isAiFilled={aiFilledFields.has("management")}><Textarea rows={3} value={form.management} onChange={(e) => setField("management", e.target.value)} /></Field>
-                    <Field label="Outcome / follow-up" isAiFilled={aiFilledFields.has("outcome")}><Textarea rows={2} value={form.outcome} onChange={(e) => setField("outcome", e.target.value)} /></Field>
-                    <Field label="Learning points" isAiFilled={aiFilledFields.has("learningPoints")}><Textarea rows={2} value={form.learningPoints} onChange={(e) => setField("learningPoints", e.target.value)} /></Field>
+                    <Field label="Final diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => setField("diagnosis", e.target.value)} required /></Field>
+                    <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                      <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                        Additional clinical details (optional)
+                      </summary>
+                      <div className="mt-3 space-y-5 md:mt-0">
+                        {!medicalSummaryCaseFields && (
+                          <>
+                            <Field label="Relevant history" isAiFilled={aiFilledFields.has("history")}><Textarea rows={3} value={form.history} onChange={(e) => setField("history", e.target.value)} /></Field>
+                            <Field label="Clinical examination" isAiFilled={aiFilledFields.has("examination")}><Textarea rows={3} value={form.examination} onChange={(e) => setField("examination", e.target.value)} /></Field>
+                          </>
+                        )}
+                        <Field label="Investigations" isAiFilled={aiFilledFields.has("investigations")}><Textarea rows={2} value={form.investigations} onChange={(e) => setField("investigations", e.target.value)} /></Field>
+                        <Field label="Differential diagnosis" isAiFilled={aiFilledFields.has("differentialDiagnosis")}><Input value={form.differentialDiagnosis} onChange={(e) => setField("differentialDiagnosis", e.target.value)} /></Field>
+                        <Field label="Management and interventions" isAiFilled={aiFilledFields.has("management")}><Textarea rows={3} value={form.management} onChange={(e) => setField("management", e.target.value)} /></Field>
+                        <Field label="Outcome / follow-up" isAiFilled={aiFilledFields.has("outcome")}><Textarea rows={2} value={form.outcome} onChange={(e) => setField("outcome", e.target.value)} /></Field>
+                        <Field label="Learning points" isAiFilled={aiFilledFields.has("learningPoints")}><Textarea rows={2} value={form.learningPoints} onChange={(e) => setField("learningPoints", e.target.value)} /></Field>
+                      </div>
+                    </details>
                   </div>
                 </>
               )}
@@ -557,7 +574,7 @@ export function CaseLogsPage() {
                 </Select>
               </Field>
               </div>
-              <DialogFooter data-tour="caselog-submit-actions">
+              <ResponsiveModalFooter data-tour="caselog-submit-actions" className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)} disabled={isSubmitting}>Save draft</Button>
                 <Button 
                   type="submit" 
@@ -575,10 +592,10 @@ export function CaseLogsPage() {
                     "Send to faculty"
                   )}
                 </Button>
-              </DialogFooter>
+              </ResponsiveModalFooter>
             </form>
-          </DialogContent>
-        </Dialog>
+          </ResponsiveModalContent>
+        </ResponsiveModal>
       </div>
 
       {!microbiologyCaseFields && caseCategories && caseCategories.length > 0 && (
@@ -655,7 +672,65 @@ export function CaseLogsPage() {
               </div>
             </div>
           ) : (
-            <Table>
+            <>
+              <div className="space-y-3 p-3 md:hidden">
+                {filteredLogs.map((log: any) => {
+                  const catName = caseCategories?.find((c: any) => c.value === log.category)?.name || log.category;
+                  return (
+                    <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
+                            <span className="font-bold text-ink">#{log.number}</span>
+                            <span>{formatLogbookDate(log.date)}</span>
+                            {(log.patientAge || log.age) && <span>· {log.patientAge || log.age}</span>}
+                          </div>
+                          <p className="mt-1 font-semibold text-ink line-clamp-2">
+                            {log.diagnosisProvisional || log.diagnosisFinal || log.diagnosis}
+                          </p>
+                          {catName && (
+                            <Badge variant="outline" className="mt-1.5 border-line-soft bg-mist text-forest">
+                              {catName}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="shrink-0">{statusBadge(log.status)}</div>
+                      </div>
+                      {log.status !== "pending" && log.facultyRemarks && (
+                        <p className={`truncate rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                          {log.facultyRemarks}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-line-soft/60">
+                        {log.status === "rejected" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] border-status-border text-status-foreground bg-status hover:bg-status hover:text-status-foreground font-semibold text-xs gap-1.5 px-3"
+                            onClick={() => startEditCase(log)}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Resubmit
+                          </Button>
+                        ) : log.status === "pending" ? (
+                          <>
+                            <Button variant="outline" size="sm" className="min-h-[44px] text-forest border-line-soft hover:bg-mist" onClick={() => startEditCase(log)}>
+                              <Edit3 className="mr-1.5 h-4 w-4" /> Edit
+                            </Button>
+                            <Button variant="ghost" size="sm" aria-label={`Delete case ${log.number}`} className="min-h-[44px] text-status-foreground hover:text-status-foreground hover:bg-status" onClick={() => handleDeleteCaseLog(log.id)}>
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </>
+                        ) : null}
+                        <Button variant="ghost" size="sm" className="min-h-[44px]" onClick={() => setSelectedLog(log)}>
+                          <Eye className="mr-1.5 h-4 w-4" /> Details
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden md:block">
+                <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Number</TableHead>
@@ -721,7 +796,9 @@ export function CaseLogsPage() {
                   </TableRow>
                 )})}
               </TableBody>
-            </Table>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

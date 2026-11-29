@@ -10,7 +10,16 @@ import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  ResponsiveModal,
+  ResponsiveModalContent,
+  ResponsiveModalDescription,
+  ResponsiveModalFooter,
+  ResponsiveModalHeader,
+  ResponsiveModalTitle,
+  ResponsiveModalTrigger,
+} from "@/components/ui/responsive-modal";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -40,6 +49,7 @@ type AcademicLog = {
 
 
 export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
+  const isMobile = useIsMobile();
   const { academics: configuredAcademicOptions, config, academicLogbook } = useDepartment();
   const [selectedYear, setSelectedYear] = React.useState("all");
   const category = logbookCategory(academicLogbook, categoryId);
@@ -252,7 +262,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
             ? "Record lectures, practicals, daily activities, teaching, postings, research, assessment marks, attendance and appraisal."
             : "Presentations, journal clubs, seminars, symposia, mortality meetings and conferences."}</p>
         </div>
-        <Dialog open={open} onOpenChange={(val) => { 
+        <ResponsiveModal open={open} onOpenChange={(val) => { 
           if (isSubmitting) return;
           setOpen(val);
           if (!val) {
@@ -265,12 +275,12 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
             setFormError("");
           }
         }}>
-          <DialogTrigger asChild><Button onClick={() => openNewLog("", false)}><PlusCircle className="h-4 w-4" /> {academicLogbook ? "Add log entry" : "Log academic activity"}</Button></DialogTrigger>
-          <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>{editLogStatus === "rejected" ? "Resubmit academic activity" : editLogId ? "Edit log entry" : "New log entry"}</DialogTitle>
-              <DialogDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update your details, and resubmit for verification." : academicLogbook ? "Choose the logbook year and section, then enter the details for faculty verification. Record completed appraisal ratings from your appraisal form." : "Add attendance or presentation details for faculty verification."}</DialogDescription>
-            </DialogHeader>
+          <ResponsiveModalTrigger asChild><Button onClick={() => openNewLog("", false)}><PlusCircle className="h-4 w-4" /> {academicLogbook ? "Add log entry" : "Log academic activity"}</Button></ResponsiveModalTrigger>
+          <ResponsiveModalContent className="max-h-[85dvh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
+            <ResponsiveModalHeader>
+              <ResponsiveModalTitle>{editLogStatus === "rejected" ? "Resubmit academic activity" : editLogId ? "Edit log entry" : "New log entry"}</ResponsiveModalTitle>
+              <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update your details, and resubmit for verification." : academicLogbook ? "Choose the logbook year and section, then enter the details for faculty verification. Record completed appraisal ratings from your appraisal form." : "Add attendance or presentation details for faculty verification."}</ResponsiveModalDescription>
+            </ResponsiveModalHeader>
             <form onSubmit={submit} className="space-y-4">
               {editLogStatus === "rejected" && (
                 <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
@@ -339,9 +349,14 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
               </Field>
               {section && <AcademicRecordFields section={section} values={recordValues} onChange={setRecordValues} disabled={isSubmitting} />}
               {(section || config?.enabledFeatures?.academicActivityExtras) && (
-                <>
-                  <Field label={section ? "Notes (optional)" : "Description (optional)"}><Textarea aria-label={section ? "Notes" : "Description"} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} disabled={isSubmitting} /></Field>
-                </>
+                <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                  <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                    {section ? "Notes (optional)" : "Description (optional)"}
+                  </summary>
+                  <div className="mt-3 md:mt-0">
+                    <Field label={section ? "Notes (optional)" : "Description (optional)"}><Textarea aria-label={section ? "Notes" : "Description"} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} disabled={isSubmitting} /></Field>
+                  </div>
+                </details>
               )}
               <Field label="Reviewing faculty member">
                 <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })} disabled={isSubmitting}>
@@ -351,7 +366,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                   </SelectContent>
                 </Select>
               </Field>
-              <DialogFooter>
+              <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <Button type="button" variant="outline" onClick={() => { setOpen(false); publishArogyaContext(null); }} disabled={isSubmitting}>Cancel</Button>
                 <Button 
                   type="submit" 
@@ -369,10 +384,10 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                     "Send to faculty"
                   )}
                 </Button>
-              </DialogFooter>
+              </ResponsiveModalFooter>
             </form>
-          </DialogContent>
-        </Dialog>
+          </ResponsiveModalContent>
+        </ResponsiveModal>
       </div>
 
       {!!category?.relatedPages?.length && <nav aria-label="Related records" className="flex flex-wrap gap-2">
@@ -446,7 +461,74 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
               </EmptyContent>
             </Empty>
           ) : (
-            <Table>
+            <>
+              <div className="space-y-3 p-3 md:hidden">
+                {visibleLogs.map((log) => (
+                  <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
+                          <span className="font-bold text-ink">#{log.number}</span>
+                          <span>{formatLogbookDate(log.date)}</span>
+                          {log.presentationType && <span>· {log.presentationType}</span>}
+                        </div>
+                        <p className="mt-1 font-semibold text-ink">{log.topic}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <Badge variant="outline" className="border-line-soft bg-mist text-forest">{log.type}</Badge>
+                          {log.faculty && <span className="text-xs text-helper">{log.faculty}</span>}
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        {log.status === "verified" ? (
+                          <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>
+                        ) : log.status === "rejected" ? (
+                          <Badge className={statusBadgeClasses("rejected")}><AlertCircle className="mr-1 h-3 w-3" /> Rejected</Badge>
+                        ) : (
+                          <Badge className={statusBadgeClasses("pending")}><Clock className="mr-1 h-3 w-3" /> Pending</Badge>
+                        )}
+                      </div>
+                    </div>
+                    {log.description && (
+                      <details className="text-xs">
+                        <summary className="cursor-pointer font-medium text-forest">View details</summary>
+                        <AcademicRecordDetails activityType={log.activityType} description={log.description} />
+                      </details>
+                    )}
+                    {log.status !== "pending" && (log.facultyRemarks || log.facultyGrade) && (
+                      <div className={`rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" && log.facultyRemarks ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                        {log.facultyGrade && <span className="mr-2 font-bold text-forest">Grade: {log.facultyGrade}</span>}
+                        {log.facultyRemarks && <span className="truncate block">{log.facultyRemarks}</span>}
+                      </div>
+                    )}
+                    {(log.status === "rejected" || log.status === "pending") && (
+                      <div className="flex justify-end pt-1 border-t border-line-soft/60">
+                        {log.status === "rejected" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-[44px] border-terracotta-border text-terracotta bg-terracotta-soft hover:bg-terracotta-soft/80 font-semibold text-xs gap-1.5 px-3"
+                            onClick={() => startEditAcademic(log)}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Resubmit
+                          </Button>
+                        ) : (
+                          <Button
+                            aria-label={`Edit ${log.topic}`}
+                            variant="outline"
+                            size="sm"
+                            className="min-h-[44px] text-forest border-line-soft hover:bg-mist"
+                            onClick={() => startEditAcademic(log)}
+                          >
+                            <Edit3 className="mr-1.5 h-4 w-4" /> Edit
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block">
+                <Table>
               <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Date</TableHead><TableHead>Activity</TableHead><TableHead>Presentation</TableHead><TableHead>Topic / conference</TableHead><TableHead>Reviewing faculty member</TableHead><TableHead>Grade</TableHead><TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {visibleLogs.map((log) => (
@@ -505,7 +587,9 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                   </TableRow>
                 ))}
               </TableBody>
-            </Table>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
