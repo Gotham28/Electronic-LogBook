@@ -1,11 +1,11 @@
 import { db, departmentsTable, departmentConfigsTable, departmentLogbookSectionsTable, departmentCatalogTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { physiologyLogbook, defaultLogbookCategories, logbookSectionSettingsSchema,
+import { physiologyLogbook, forensicLogbook, defaultLogbookCategories, logbookSectionSettingsSchema,
   type AcademicLogbookProfile, type ManagedLogbookSection } from "@workspace/api-zod";
 
 // Specialty-specific content is declarative configuration. Resolve the real
 // department, so test departments inherit exactly the same forms and validation.
-const profiles: AcademicLogbookProfile[] = [physiologyLogbook];
+const profiles: AcademicLogbookProfile[] = [physiologyLogbook, forensicLogbook];
 
 // The profile comes from the department's stored configuration (department_configs.academic_logbook_profile),
 // never from its name or code. An unknown or missing value means no profile.
