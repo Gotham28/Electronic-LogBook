@@ -109,6 +109,39 @@ describe("Auto-provision Mirror Department", () => {
     assert.equal((await db.select().from(usersTable).where(eq(usersTable.departmentId, mirrorDept.id))).length, 3);
   });
 
+  it("provisionDepartment creates a real department without HOD when hod is omitted", async () => {
+    const input = {
+      collegeId: await getTestCollegeId(),
+      name: "No HOD Real Dept",
+      code: "NOHODREAL123",
+      description: "Real dept without HOD description",
+      procedures: [{ name: "Proc B", group: "Group B", required: 5 }]
+    };
+
+    const emailStart = sentEmails.length;
+    const result = await provisionDepartment(input);
+    const realDeptId = result.departmentId;
+    assert.equal(result.hodId, null);
+    assert.equal(result.emailAccepted, false);
+    // No email sent
+    assert.equal(sentEmails.length, emailStart);
+
+    // Verify real department created
+    const [realDept] = await db.select().from(departmentsTable).where(eq(departmentsTable.id, realDeptId));
+    assert.ok(realDept);
+    assert.equal(realDept.isTest, false);
+
+    // Verify NO HOD user in this real department
+    const realHodUsers = await db.select().from(usersTable)
+      .where(and(eq(usersTable.departmentId, realDeptId), eq(usersTable.role, "hod")));
+    assert.equal(realHodUsers.length, 0);
+
+    // Verify mirror was still created
+    const [mirrorDept] = await db.select().from(departmentsTable).where(eq(departmentsTable.configSourceDepartmentId, realDeptId));
+    assert.ok(mirrorDept);
+    assert.equal(mirrorDept.isTest, true);
+  });
+
   it("Calling provisionDepartment again with same real code does not duplicate mirror", async () => {
     // We already have NEWREAL123 from previous test.
     const [realDept] = await db.select().from(departmentsTable).where(eq(departmentsTable.code, "NEWREAL123"));

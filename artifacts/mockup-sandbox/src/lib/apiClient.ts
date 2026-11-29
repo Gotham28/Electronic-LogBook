@@ -374,8 +374,12 @@ export function getAdminDepartments(collegeId: number): Promise<AdminDepartment[
   return apiGet(`/api/superadmin/departments?collegeId=${collegeId}`);
 }
 
-export function createAdminDepartment(data: { setup: { collegeId: number; copyFromDepartmentId?: number; name: string; code: string; description?: string; hod: { fullName: string; email: string } } }) {
+export function createAdminDepartment(data: { setup: { collegeId: number; copyFromDepartmentId?: number; name: string; code: string; description?: string; hod?: { fullName: string; email: string } } }) {
   return apiPost("/api/superadmin/departments", data);
+}
+
+export function appointAdminHod(departmentId: number, data: { fullName: string; email: string }) {
+  return apiPost(adminCollegePath(`/api/superadmin/departments/${departmentId}/appoint-hod`), data);
 }
 
 export function getAdminDepartmentRoster(id: number): Promise<AdminUserRow[]> {

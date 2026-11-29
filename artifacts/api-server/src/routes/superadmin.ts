@@ -274,7 +274,7 @@ const createDepartmentBody = z.object({
     name: nameSchema,
     code: z.string().trim().min(1).max(32).regex(/^[a-zA-Z0-9_-]+$/),
     description: z.string().max(1000).optional(),
-    hod: z.object({ fullName: nameSchema, email: emailSchema }).strict(),
+    hod: z.object({ fullName: nameSchema, email: emailSchema }).strict().optional(),
   }).strict(),
 }).strict();
 
@@ -285,7 +285,7 @@ router.post("/departments", validate(createDepartmentBody), async (req, res) => 
     const [college] = await db.select({ id: collegesTable.id }).from(collegesTable)
       .where(eq(collegesTable.id, setup.collegeId)).limit(1);
     if (!college) return res.status(404).json({ message: "College not found" });
-    const initialPassword = randomBytes(24).toString("base64url");
+    const initialPassword = setup.hod ? randomBytes(24).toString("base64url") : undefined;
     const result = await provisionDepartment(setup, initialPassword);
     req.log.info({ departmentId: result.departmentId, hodId: result.hodId, status: 201 }, "Department provisioned");
     return res.status(201).json(result);
@@ -501,19 +501,18 @@ router.post("/departments/:id/replace-hod", validate(replaceHodBody), async (req
   try {
     const result = await db.transaction(async (tx): Promise<
       | { error: string; status: number }
-      | { demotedId: number; promotedId: number }
+      | { demotedId: number | null; promotedId: number }
     > => {
       // 1. Verify the department exists
       const [dept] = await tx.select({ id: departmentsTable.id }).from(departmentsTable)
         .where(eq(departmentsTable.id, departmentId)).limit(1);
       if (!dept) return { error: "Department not found", status: 404 };
 
-      // 2. Find the current approved HOD for this department
+      // 2. Find the current approved HOD for this department (if any)
       const [currentHod] = await tx.select({ id: usersTable.id, role: usersTable.role })
         .from(usersTable)
         .where(and(eq(usersTable.departmentId, departmentId), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")))
         .limit(1);
-      if (!currentHod) return { error: "No active HOD found in this department to replace", status: 404 };
 
       // 3. Verify the incoming user exists, is in this department, and is a professor
       const [incoming] = await tx.select({ id: usersTable.id, role: usersTable.role, departmentId: usersTable.departmentId, status: usersTable.status })
@@ -525,23 +524,25 @@ router.post("/departments/:id/replace-hod", validate(replaceHodBody), async (req
       if (incoming.role !== "professor") return { error: "Incoming user must be a professor in the department", status: 400 };
       if (incoming.status !== "approved") return { error: "Incoming user's account is not active", status: 400 };
 
-      // 4. Demote current HOD to professor + bump sessionVersion
-      await tx.update(usersTable)
-        .set({ role: "professor", sessionVersion: sql`${usersTable.sessionVersion} + 1` })
-        .where(and(eq(usersTable.id, currentHod.id), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")));
+      // 4. Demote current HOD to professor + bump sessionVersion (if an HOD currently exists)
+      if (currentHod) {
+        await tx.update(usersTable)
+          .set({ role: "professor", sessionVersion: sql`${usersTable.sessionVersion} + 1` })
+          .where(and(eq(usersTable.id, currentHod.id), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")));
 
-      // 5. Confirm no approved HOD remains (matches provisionDepartment's check pattern)
-      const [remaining] = await tx.select({ id: usersTable.id }).from(usersTable)
-        .where(and(eq(usersTable.departmentId, departmentId), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")))
-        .limit(1);
-      if (remaining) return { error: "Failed to demote existing HOD; aborting", status: 409 };
+        // 5. Confirm no approved HOD remains (matches provisionDepartment's check pattern)
+        const [remaining] = await tx.select({ id: usersTable.id }).from(usersTable)
+          .where(and(eq(usersTable.departmentId, departmentId), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")))
+          .limit(1);
+        if (remaining) return { error: "Failed to demote existing HOD; aborting", status: 409 };
+      }
 
       // 6. Promote incoming user to HOD + bump sessionVersion
       await tx.update(usersTable)
         .set({ role: "hod", sessionVersion: sql`${usersTable.sessionVersion} + 1` })
         .where(and(eq(usersTable.id, incoming.id), eq(usersTable.role, "professor"), eq(usersTable.status, "approved")));
 
-      return { demotedId: currentHod.id, promotedId: incoming.id };
+      return { demotedId: currentHod ? currentHod.id : null, promotedId: incoming.id };
     });
 
     if ("error" in result) {
@@ -562,10 +563,88 @@ router.post("/departments/:id/replace-hod", validate(replaceHodBody), async (req
       req.log.error({ userId: result.promotedId, departmentId, status: 200 }, "HOD appointment email failed");
     }
 
-    req.log.info({ departmentId, demotedId: result.demotedId, promotedId: result.promotedId, status: 200 }, "HOD replaced");
-    return res.json({ message: "HOD replaced successfully", demotedId: result.demotedId, promotedId: result.promotedId, emailAccepted });
+    req.log.info({ departmentId, demotedId: result.demotedId, promotedId: result.promotedId, status: 200 }, result.demotedId ? "HOD replaced" : "HOD appointed");
+    return res.json({ message: result.demotedId ? "HOD replaced successfully" : "HOD appointed successfully", demotedId: result.demotedId, promotedId: result.promotedId, emailAccepted });
   } catch (error) {
     req.log.error({ departmentId, userId: req.user!.id, status: 500 }, "Error replacing HOD");
+    return res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/superadmin/departments/:id/appoint-hod — create and appoint an HOD
+// for a department that currently has no approved HOD.
+// ---------------------------------------------------------------------------
+const appointHodBody = z.object({
+  fullName: nameSchema,
+  email: emailSchema,
+}).strict();
+
+router.post("/departments/:id/appoint-hod", validate(appointHodBody), async (req, res) => {
+  const departmentId = Number(req.params.id);
+  const { fullName, email } = req.body;
+  try {
+    const result = await db.transaction(async (tx): Promise<
+      | { error: string; status: number }
+      | { departmentName: string; hodId: number; initialPassword: string }
+    > => {
+      // 1. Verify the department exists
+      const [dept] = await tx.select({ id: departmentsTable.id, name: departmentsTable.name })
+        .from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1);
+      if (!dept) return { error: "Department not found", status: 404 };
+
+      // 2. Confirm no active HOD already exists in this department
+      const [existingHod] = await tx.select({ id: usersTable.id })
+        .from(usersTable)
+        .where(and(eq(usersTable.departmentId, departmentId), eq(usersTable.role, "hod"), eq(usersTable.status, "approved")))
+        .limit(1);
+      if (existingHod) return { error: "An active HOD already exists in this department", status: 409 };
+
+      // 3. Confirm email is not already registered
+      const [existingUser] = await tx.select({ id: usersTable.id })
+        .from(usersTable).where(eq(usersTable.email, email)).limit(1);
+      if (existingUser) return { error: "Email already registered", status: 400 };
+
+      // 4. Create approved HOD user
+      const initialPassword = randomBytes(24).toString("base64url");
+      const passwordHash = await bcrypt.hash(initialPassword, 12);
+      const [created] = await tx.insert(usersTable).values({
+        fullName,
+        email,
+        passwordHash,
+        role: "hod",
+        status: "approved",
+        departmentId: dept.id,
+      }).returning({ id: usersTable.id });
+
+      return { departmentName: dept.name, hodId: created.id, initialPassword };
+    });
+
+    if ("error" in result) {
+      req.log.error({ departmentId, userId: req.user!.id, status: result.status }, "Appoint HOD rejected");
+      res.status(result.status).json({ message: result.error });
+      return;
+    }
+
+    let emailAccepted = false;
+    let emailFailure: ReturnType<typeof getEmailFailure> | undefined;
+    try {
+      await sendAccountCreatedEmail(email, fullName, result.initialPassword, "hod", result.departmentName);
+      emailAccepted = true;
+    } catch (error) {
+      emailFailure = getEmailFailure(error);
+      req.log.error({ userId: result.hodId, departmentId, status: 201, ...emailFailure }, "HOD welcome email failed");
+    }
+
+    req.log.info({ createdId: result.hodId, departmentId, status: 201 }, "HOD appointed by admin");
+    return res.status(201).json({
+      message: "HOD appointed successfully",
+      hod: { id: result.hodId, fullName, email, departmentId },
+      emailAccepted,
+      ...(emailFailure ? { emailFailure } : {}),
+    });
+  } catch (error) {
+    req.log.error({ departmentId, userId: req.user!.id, status: 500 }, "Error appointing HOD");
     return res.status(500).json({ message: "Internal server error" });
   }
 });

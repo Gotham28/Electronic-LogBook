@@ -311,6 +311,103 @@ test("admin can create a department with HOD via the API", async () => {
   }
 });
 
+test("admin can create a department without HOD and appoint an HOD later", async () => {
+  // 1. Create department without HOD
+  const emailStart = sentEmails.length;
+  const createRes = await call("/superadmin/departments", "admin", "POST", {
+    setup: { name: "No HOD Dept API", code: "NOHODAPI" },
+  });
+  assert.equal(createRes.status, 201);
+  assert.ok(createRes.body.departmentId);
+  assert.equal(createRes.body.hodId, null);
+  assert.equal(createRes.body.emailAccepted, false);
+  assert.equal(sentEmails.length, emailStart);
+
+  const deptId = createRes.body.departmentId;
+
+  // 2. Verify no HOD in this department
+  const initialHod = await db.select().from(usersTable)
+    .where(and(eq(usersTable.departmentId, deptId), eq(usersTable.role, "hod")));
+  assert.equal(initialHod.length, 0);
+
+  // 3. Authorization & error checks on appoint-hod
+  // 401 unauthenticated
+  assert.equal((await call(`/superadmin/departments/${deptId}/appoint-hod`, undefined, "POST", {
+    fullName: "Late HOD", email: "late-hod@example.test",
+  })).status, 401);
+
+  // 403 non-admin
+  assert.equal((await call(`/superadmin/departments/${deptId}/appoint-hod`, "hod0", "POST", {
+    fullName: "Late HOD", email: "late-hod@example.test",
+  })).status, 403);
+
+  // 404 nonexistent department
+  assert.equal((await call("/superadmin/departments/999999/appoint-hod", "admin", "POST", {
+    fullName: "Late HOD", email: "late-hod@example.test",
+  })).status, 404);
+
+  // 400 email already registered
+  assert.equal((await call(`/superadmin/departments/${deptId}/appoint-hod`, "admin", "POST", {
+    fullName: "Duplicate User", email: "admin@example.test",
+  })).status, 400);
+
+  // 201 successfully appoint HOD
+  const appointStart = sentEmails.length;
+  const appointRes = await call(`/superadmin/departments/${deptId}/appoint-hod`, "admin", "POST", {
+    fullName: "Dr. Appointed HOD", email: "dr-appointed-hod@example.test",
+  });
+  assert.equal(appointRes.status, 201);
+  assert.ok(appointRes.body.hod?.id);
+  assert.equal(appointRes.body.emailAccepted, true);
+
+  // Verify welcome email with generated password
+  const welcome = sentEmails.slice(appointStart).find(e => e.to === "dr-appointed-hod@example.test");
+  const generatedPassword = welcome?.text.match(/^Password:\s*(\S+)$/m)?.[1];
+  assert.ok(generatedPassword);
+  assert.ok(!JSON.stringify(appointRes.body).includes(generatedPassword!));
+
+  // Verify HOD authenticates
+  const login = await call("/auth/login", undefined, "POST", {
+    username: "dr-appointed-hod@example.test", password: generatedPassword,
+  });
+  assert.equal(login.status, 200);
+
+  // 409 when attempting to appoint another HOD
+  const conflictRes = await call(`/superadmin/departments/${deptId}/appoint-hod`, "admin", "POST", {
+    fullName: "Second HOD", email: "second-hod-conflict@example.test",
+  });
+  assert.equal(conflictRes.status, 409);
+});
+
+test("admin can appoint HOD to department without HOD by promoting existing faculty via replace-hod", async () => {
+  // Create department without HOD
+  const createRes = await call("/superadmin/departments", "admin", "POST", {
+    setup: { name: "Promote HOD Dept", code: "PROMOHOD" },
+  });
+  assert.equal(createRes.status, 201);
+  const deptId = createRes.body.departmentId;
+
+  // Add a faculty member to this department
+  const facultyRes = await call(`/superadmin/departments/${deptId}/faculty`, "admin", "POST", {
+    fullName: "Dr. Faculty Promotable", email: "faculty-promotable@example.test",
+  });
+  assert.equal(facultyRes.status, 201);
+  const facultyId = facultyRes.body.faculty.id;
+
+  // Promote faculty member to HOD via replace-hod (when no active HOD currently exists)
+  const promoteRes = await call(`/superadmin/departments/${deptId}/replace-hod`, "admin", "POST", {
+    incomingUserId: facultyId,
+  });
+  assert.equal(promoteRes.status, 200);
+  assert.equal(promoteRes.body.demotedId, null);
+  assert.equal(promoteRes.body.promotedId, facultyId);
+
+  // Verify faculty is now approved HOD
+  const [promotedUser] = await db.select().from(usersTable).where(eq(usersTable.id, facultyId));
+  assert.equal(promotedUser.role, "hod");
+  assert.equal(promotedUser.status, "approved");
+});
+
 // =========================================================================
 // 5. Admin can view any department's roster
 // =========================================================================
