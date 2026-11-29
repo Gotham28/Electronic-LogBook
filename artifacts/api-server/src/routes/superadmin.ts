@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { completionPolicyVersionsTable, psychiatryEntriesTable } from "@workspace/db";
+import { completionPolicyVersionsTable, completionPolicyTargetsTable, monthlyLogbookDecisionsTable, finalCompletionDecisionsTable, psychiatryEntriesTable } from "@workspace/db";
 import { db, usersTable, collegesTable, departmentsTable, studentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, caseLogsTable, procedureLogsTable, academicLogsTable, leaveRecordsTable, postingsTable, researchTable, assessmentsTable, attendanceLogsTable, leaveApplicationsTable, thesisMilestonesTable, appraisalsTable, auditTable, clinicalWorkLogsTable, departmentPostingScheduleTable, conferencesTable, awardsTable, certificationsTable, supportTicketsTable } from "@workspace/db";
 import { eq, and, sql, inArray, or, gt, isNull, desc } from "drizzle-orm";
 import { z } from "zod";
@@ -195,6 +195,16 @@ router.get("/departments", async (req, res) => {
     }).from(departmentsTable).where(and(eq(departmentsTable.isTest, false), eq(departmentsTable.collegeId, collegeId))).orderBy(departmentsTable.name);
 
     const departmentIdsList = departments.map((department) => department.id);
+    const completionPolicies = departmentIdsList.length
+      ? await db.select({ departmentId: completionPolicyVersionsTable.departmentId, version: completionPolicyVersionsTable.version,
+          state: completionPolicyVersionsTable.state })
+        .from(completionPolicyVersionsTable).where(inArray(completionPolicyVersionsTable.departmentId, departmentIdsList))
+        .orderBy(desc(completionPolicyVersionsTable.version))
+      : [];
+    const latestCompletionPolicy = new Map<number, { version: number; state: string }>();
+    for (const policy of completionPolicies) if (!latestCompletionPolicy.has(policy.departmentId)) {
+      latestCompletionPolicy.set(policy.departmentId, { version: policy.version, state: policy.state });
+    }
     const mirrors = departmentIdsList.length
       ? await db.select({
           id: departmentsTable.id,
@@ -246,6 +256,7 @@ router.get("/departments", async (req, res) => {
       const mirror = linkedMirrors.length === 1 ? linkedMirrors[0] : null;
       return {
         ...d,
+        completionPolicy: latestCompletionPolicy.get(d.id) ?? null,
         hod: hodByDept.get(d.id) || null,
         mirrorDepartmentId: mirror?.id ?? null,
         mirrorDepartmentName: mirror?.name ?? null,
@@ -1276,6 +1287,41 @@ router.post("/departments/:id/completion-enrolment", async (req,res) => {
   if (!dept || dept.isTest || dept.configSourceDepartmentId !== null) { res.status(403).json({message:"Select the real department in this college"}); return; }
   await db.insert(completionPolicyVersionsTable).values({departmentId,version:1,createdBy:req.user!.id}).onConflictDoNothing();
   res.json({enrolled:true});
+});
+
+router.delete("/departments/:id/completion-enrolment", async (req,res) => {
+  const departmentId = Number(req.params.id);
+  const result = await db.transaction(async (tx) => {
+    const [dept] = await tx.select({ id: departmentsTable.id, isTest: departmentsTable.isTest,
+      configSourceDepartmentId: departmentsTable.configSourceDepartmentId })
+      .from(departmentsTable)
+      .where(and(eq(departmentsTable.id, departmentId), eq(departmentsTable.collegeId, req.adminCollegeId!)))
+      .for("update");
+    if (!dept || dept.isTest || dept.configSourceDepartmentId !== null) return { status: 403, message: "Select the real department in this college" };
+
+    const [latest] = await tx.select().from(completionPolicyVersionsTable)
+      .where(eq(completionPolicyVersionsTable.departmentId, departmentId))
+      .orderBy(desc(completionPolicyVersionsTable.version)).limit(1).for("update");
+    if (!latest) return { status: 404, message: "Completion policy setup is not enabled" };
+    if (latest.version !== 1 || latest.state !== "draft" || latest.cohortKey !== null || latest.effectiveFrom !== null || latest.publishedAt !== null || Object.keys(latest.reviewSettings ?? {}).length > 0) {
+      return { status: 409, message: "Setup cannot be cancelled after a policy has been published or paused" };
+    }
+
+    const [target] = await tx.select({ id: completionPolicyTargetsTable.id }).from(completionPolicyTargetsTable)
+      .where(eq(completionPolicyTargetsTable.policyVersionId, latest.id)).limit(1);
+    const [monthDecision] = await tx.select({ id: monthlyLogbookDecisionsTable.id }).from(monthlyLogbookDecisionsTable)
+      .where(eq(monthlyLogbookDecisionsTable.policyVersionId, latest.id)).limit(1);
+    const [finalDecision] = await tx.select({ id: finalCompletionDecisionsTable.id }).from(finalCompletionDecisionsTable)
+      .where(eq(finalCompletionDecisionsTable.policyVersionId, latest.id)).limit(1);
+    if (target || monthDecision || finalDecision) return { status: 409, message: "Setup cannot be cancelled because policy records already exist" };
+
+    const [deleted] = await tx.delete(completionPolicyVersionsTable)
+      .where(and(eq(completionPolicyVersionsTable.id, latest.id), eq(completionPolicyVersionsTable.departmentId, departmentId)))
+      .returning({ id: completionPolicyVersionsTable.id });
+    return deleted ? { status: 200, message: "Unused completion policy setup cancelled" } : { status: 409, message: "Reload and try again" };
+  });
+  if (result.status === 200) req.log.info({ departmentId, status: 200 }, "Unused completion policy setup cancelled");
+  res.status(result.status).json({ message: result.message });
 });
 
 export default router;

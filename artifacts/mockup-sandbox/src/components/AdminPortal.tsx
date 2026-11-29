@@ -1,4 +1,4 @@
-import {apiPost} from "@/lib/apiClient";
+import {apiDelete, apiPost} from "@/lib/apiClient";
 import { MaintenanceAnnouncements } from './MaintenanceAnnouncements';
 import { SupportTicketsAdmin } from './SupportTicketsAdmin';
 import { SUPPORT_FEATURE_ENABLED } from './SupportWidget';
@@ -719,6 +719,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
   const [loadedRosterDeptId, setLoadedRosterDeptId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [completionBusy, setCompletionBusy] = useState(false);
 
   const [mirrorRoster, setMirrorRoster] = useState<AdminUserRow[]>([]);
   const [loadedMirror, setLoadedMirror] = useState<{ key: string; mirrorDepartmentId: number } | null>(null);
@@ -1279,12 +1280,35 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
               )}
             </div>
           </div>
-          <div className="flex gap-2 shrink-0">
-            <Button variant="outline" onClick={async()=>{
-              if(!window.confirm("Enable completion policy setup for "+department.name+" ("+department.code+") in the selected college?"))return;
-              try { await apiPost("/api/superadmin/departments/"+department.id+"/completion-enrolment",{collegeId:department.collegeId});
-                toast.success("Completion policy setup enabled"); } catch { toast.error("Could not enable completion policy setup"); }
-            }}>Enable completion policy setup</Button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            {!department.completionPolicy ? (
+              <Button variant="outline" disabled={completionBusy} onClick={async()=>{
+                if(!window.confirm("Enable procedure target setup for "+department.name+" ("+department.code+") in the selected college? This opens a draft for the HOD. Student targets will not change until the HOD publishes an approved policy."))return;
+                setCompletionBusy(true);
+                try { await apiPost("/api/superadmin/departments/"+department.id+"/completion-enrolment",{collegeId:department.collegeId});
+                  toast.success("Draft setup enabled. The HOD can configure it under Requirements."); onRefresh(); }
+                catch (e) { toast.error(e instanceof Error ? e.message : "Could not enable setup"); }
+                finally { setCompletionBusy(false); }
+              }}>Enable completion policy setup</Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">Policy setup: {department.completionPolicy.state} · v{department.completionPolicy.version}</Badge>
+                {department.completionPolicy.state === "draft" && department.completionPolicy.version === 1 && (
+                  <Button variant="outline" disabled={completionBusy} className="text-status-foreground border-status-border hover:bg-status" onClick={async()=>{
+                    if(!window.confirm("Cancel the unused draft setup for "+department.name+" ("+department.code+")? This removes only the empty draft. It cannot cancel a published or paused policy."))return;
+                    setCompletionBusy(true);
+                    try {
+                      await apiDelete("/api/superadmin/departments/"+department.id+"/completion-enrolment?collegeId="+department.collegeId);
+                      toast.success("Unused draft setup cancelled"); onRefresh();
+                    } catch (e) { toast.error(e instanceof Error ? e.message : "Could not cancel setup"); }
+                    finally { setCompletionBusy(false); }
+                  }}>Cancel unused setup</Button>
+                )}
+                {(department.completionPolicy.state !== "draft" || department.completionPolicy.version !== 1) && (
+                  <span className="text-xs text-helper">Published or paused policies keep their history and cannot be cancelled here.</span>
+                )}
+              </div>
+            )}
             <Button variant="outline" onClick={() => setShowReplaceHod(!showReplaceHod)} className="bg-white shadow-sm">
               {department.hod?.id ? "Replace HOD" : "Appoint HOD"}
             </Button>
