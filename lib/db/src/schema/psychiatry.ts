@@ -4,7 +4,7 @@ import { studentsTable } from "./students.js";
 import { departmentsTable, usersTable } from "./users.js";
 
 export type StoredPsychiatryDiagnosis = { code: string; title: string; uri: string };
-export type StoredPsychiatryDiagnosisRow = { diagnosis: StoredPsychiatryDiagnosis; medical: string; count: number; visit?: string; tags?: string[]; department?: string; icu?: string };
+export type StoredPsychiatryDiagnosisRow = { diagnosis: StoredPsychiatryDiagnosis; additionalDiagnoses?: StoredPsychiatryDiagnosis[]; medical: string; count: number; visit?: string; tags?: string[]; activities?: string[]; outcome?: string; department?: string; icu?: string; location?: string };
 
 export const psychiatryEntriesTable = pgTable("psychiatry_entries", {
   id: serial("id").primaryKey(),

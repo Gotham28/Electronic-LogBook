@@ -3,9 +3,72 @@ import { icd11Chapter06Rows } from "./icd11-chapter06-data.js";
 import { SHORT_CASE_RECORD_VERSION } from "./psychiatry-case-id.js";
 
 export const SHORT_CASE_SETTINGS = ["OPD", "C-L", "Emergency", "Community", "Neurology"] as const;
+export const PSYCHIATRY_UNITS = ["Unit 1", "Unit 2"] as const;
 export const SHORT_CASE_TAGS = ["Adult psychiatry", "Geriatric psychiatry", "Child & adolescent psychiatry", "Addiction psychiatry", "Neurology"] as const;
-export const SHORT_CASE_ACTIVITIES = ["History", "MSE", "Risk", "Capacity", "Physical exam", "Rating scale", "Family interview", "Psychoeducation"] as const;
+export const SHORT_CASE_ACTIVITIES = [
+  "History",
+  "MSE",
+  "Risk",
+  "Capacity",
+  "Physical exam",
+  "CNS examination",
+  "Cognitive assessment",
+  "Rating scale",
+  "Family interview",
+  "Psychoeducation",
+  "Verbal de-escalation",
+  "Chemical restraint",
+  "Physical restraint",
+] as const;
 export const SHORT_CASE_REFERRALS = ["Medicine", "Surgery", "OBG", "Pediatrics", "Cardiology", "Orthopaedics", "Neurology", "Neurosurgery", "Nephrology", "Oncology", "ICU", "Other"] as const;
+
+export const psychiatryOtherPrefix = "other:";
+export const psychiatryOtherTextLimit = 80;
+export const psychiatryOtherMaxCount = 5;
+
+export function normalizePsychiatryOther(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(psychiatryOtherPrefix)) return undefined;
+  const text = trimmed.slice(psychiatryOtherPrefix.length).trim();
+  if (!text || text.length > psychiatryOtherTextLimit || text.includes(",")) return undefined;
+  return `${psychiatryOtherPrefix}${text}`;
+}
+
+export function psychiatryActivityLabel(key: string): string {
+  if (key === "Risk") return "Risk assessment";
+  if (key.startsWith(psychiatryOtherPrefix)) return key.slice(psychiatryOtherPrefix.length).trim();
+  return key;
+}
+
+export function normalizePsychiatryChip(value: string, choices: readonly string[]): string | undefined {
+  const trimmed = value.trim();
+  if (choices.includes(trimmed)) return trimmed;
+  return normalizePsychiatryOther(trimmed);
+}
+
+export function validatePsychiatryChipList(values: readonly string[], choices: readonly string[]): string[] | undefined {
+  const normalized: string[] = [];
+  let otherCount = 0;
+  for (const raw of values) {
+    const item = normalizePsychiatryChip(raw, choices);
+    if (!item) return undefined;
+    if (item.startsWith(psychiatryOtherPrefix)) otherCount += 1;
+    normalized.push(item);
+  }
+  if (otherCount > psychiatryOtherMaxCount || new Set(normalized).size !== normalized.length) return undefined;
+  return normalized;
+}
+
+export function psychiatryChipArraySchema(choices: readonly string[]) {
+  return z.array(z.string().trim().max(psychiatryOtherPrefix.length + psychiatryOtherTextLimit))
+    .max(choices.length + psychiatryOtherMaxCount)
+    .superRefine((values, ctx) => {
+      if (!validatePsychiatryChipList(values, choices)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid selection" });
+      }
+    })
+    .transform((values) => validatePsychiatryChipList(values, choices)!);
+}
 
 export type Icd11Diagnosis = { code: string; title: string; uri: string; parents: readonly string[] };
 
@@ -40,7 +103,7 @@ export function resolvePsychiatryDiagnosis(selection: string) {
 
 export const psychiatryDiagnosisSelectionSchema = z.string().trim().max(psychiatryDiagnosisTextLimit + 5)
   .refine((value) => Boolean(resolvePsychiatryDiagnosis(value)), "Choose or enter a diagnosis");
-const additionalDiagnosisSchema = z.array(psychiatryDiagnosisSelectionSchema).max(psychiatryAdditionalDiagnosisLimit);
+export const additionalDiagnosisSchema = z.array(psychiatryDiagnosisSelectionSchema).max(psychiatryAdditionalDiagnosisLimit);
 
 export function readPsychiatryAdditionalDiagnoses(encoded?: string): string[] {
   if (!encoded) return [];
@@ -70,9 +133,10 @@ export const psychiatryShortCaseSchema = z.object({
   diagnosisCode: psychiatryDiagnosisSelectionSchema,
   additionalDiagnosisCodes: additionalDiagnosisSchema.optional(),
   medicalDiagnosis: z.string().trim().max(psychiatryDiagnosisTextLimit).optional(),
-  tags: z.array(z.enum(SHORT_CASE_TAGS)).max(SHORT_CASE_TAGS.length),
-  activities: z.array(z.enum(SHORT_CASE_ACTIVITIES)).max(SHORT_CASE_ACTIVITIES.length),
+  tags: psychiatryChipArraySchema(SHORT_CASE_TAGS),
+  activities: psychiatryChipArraySchema(SHORT_CASE_ACTIVITIES),
   referredFrom: z.union([z.enum(SHORT_CASE_REFERRALS), z.literal("")]),
+  unit: z.enum(PSYCHIATRY_UNITS).optional(),
 }).strict();
 
 export type PsychiatryShortCase = z.input<typeof psychiatryShortCaseSchema>;
@@ -90,6 +154,7 @@ export function psychiatryShortCaseValues(details: z.output<typeof psychiatrySho
       psychiatryDiagnosisUri: diagnosis.uri,
       ...(additional.length > 0 ? { psychiatryAdditionalDiagnosisCodes: JSON.stringify(additional.map(({ code }) => code)) } : {}),
       ...(details.medicalDiagnosis ? { psychiatryMedicalDiagnosis: details.medicalDiagnosis } : {}),
+      ...(details.unit ? { psychiatryUnit: details.unit } : {}),
       psychiatryTags: [...new Set(details.tags)].join(", "),
       psychiatryActivities: [...new Set(details.activities)].join(", "),
       psychiatryReferredFrom: details.referredFrom,
