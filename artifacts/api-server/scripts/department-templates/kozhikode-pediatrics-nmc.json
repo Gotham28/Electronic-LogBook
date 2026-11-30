@@ -1,0 +1,194 @@
+{
+  "features": {
+    "procedureExperience": true,
+    "procedureClinicalDetails": true,
+    "dynamicProcedureFields": true,
+    "hideProcedureAge": false,
+    "academicActivityExtras": true,
+    "attendedConferences": true,
+    "conferenceLevels": true,
+    "conferenceDateRange": true,
+    "splitThesisAndCertifications": false,
+    "hideHodQuarterlyAppraisal": false
+  },
+  "catalog": [
+    { "kind": "posting", "name": "General Pediatrics Ward" },
+    { "kind": "posting", "name": "Neonatology / NICU" },
+    { "kind": "posting", "name": "Pediatric Emergency" },
+    { "kind": "posting", "name": "Pediatric Intensive Care Unit (PICU)" },
+    { "kind": "posting", "name": "Pediatric Neurology" },
+    { "kind": "posting", "name": "Pediatric Cardiology" },
+    { "kind": "posting", "name": "Pediatric Nephrology" },
+    { "kind": "posting", "name": "Pediatric Pulmonology" },
+    { "kind": "posting", "name": "Pediatric Gastroenterology" },
+    { "kind": "posting", "name": "Pediatric Endocrinology" },
+    { "kind": "posting", "name": "Pediatric Hematology and Oncology" },
+    { "kind": "posting", "name": "Pediatric Infectious Disease" },
+    { "kind": "posting", "name": "Adolescent Medicine" },
+    { "kind": "posting", "name": "Developmental Pediatrics" },
+    { "kind": "posting", "name": "Pediatric OPD" },
+    { "kind": "posting", "name": "District Residency Programme (DRP)" },
+
+    { "kind": "case_category", "name": "Neonatal" },
+    { "kind": "case_category", "name": "Respiratory" },
+    { "kind": "case_category", "name": "Cardiovascular" },
+    { "kind": "case_category", "name": "Gastrointestinal" },
+    { "kind": "case_category", "name": "Renal and Urological" },
+    { "kind": "case_category", "name": "Neurological" },
+    { "kind": "case_category", "name": "Hematological and Oncological" },
+    { "kind": "case_category", "name": "Endocrine and Metabolic" },
+    { "kind": "case_category", "name": "Infectious Disease" },
+    { "kind": "case_category", "name": "Nutritional and Growth" },
+    { "kind": "case_category", "name": "Dermatological" },
+    { "kind": "case_category", "name": "Musculoskeletal and Rheumatological" },
+    { "kind": "case_category", "name": "Genetic and Congenital" },
+    { "kind": "case_category", "name": "Developmental and Behavioural" },
+    { "kind": "case_category", "name": "Emergency / Acute" },
+    { "kind": "case_category", "name": "Adolescent Medicine" },
+
+    { "kind": "academic", "name": "Journal Club" },
+    { "kind": "academic", "name": "Seminar" },
+    { "kind": "academic", "name": "Case Presentation" },
+    { "kind": "academic", "name": "Grand Round" },
+    { "kind": "academic", "name": "Clinico-Pathological Conference (CPC)" },
+    { "kind": "academic", "name": "Mortality and Morbidity Meeting" },
+    { "kind": "academic", "name": "Group Discussion" },
+    { "kind": "academic", "name": "Undergraduate Teaching" },
+    { "kind": "academic", "name": "Intern Teaching / Demonstration" },
+    { "kind": "academic", "name": "Workshop / CME" },
+    { "kind": "academic", "name": "Research Meeting / Thesis Review" },
+
+    { "kind": "competency_level", "name": "Observed (O)", "value": "O" },
+    { "kind": "competency_level", "name": "Assisted (A)", "value": "A" },
+    { "kind": "competency_level", "name": "Performed under supervision (PS)", "value": "PS" },
+    { "kind": "competency_level", "name": "Performed independently (PI)", "value": "PI" }
+  ],
+  "postingSchedule": [
+    { "trainingYear": 1, "posting": "General Pediatrics Ward", "months": 3 },
+    { "trainingYear": 1, "posting": "Neonatology / NICU", "months": 3 },
+    { "trainingYear": 1, "posting": "Pediatric Emergency", "months": 2 },
+    { "trainingYear": 1, "posting": "Pediatric Intensive Care Unit (PICU)", "months": 2 },
+    { "trainingYear": 1, "posting": "Pediatric OPD", "months": 2 },
+    { "trainingYear": 2, "posting": "General Pediatrics Ward", "months": 2 },
+    { "trainingYear": 2, "posting": "Neonatology / NICU", "months": 2 },
+    { "trainingYear": 2, "posting": "Pediatric Neurology", "months": 1 },
+    { "trainingYear": 2, "posting": "Pediatric Cardiology", "months": 1 },
+    { "trainingYear": 2, "posting": "Pediatric Nephrology", "months": 1 },
+    { "trainingYear": 2, "posting": "Pediatric Hematology and Oncology", "months": 1 },
+    { "trainingYear": 2, "posting": "Pediatric Infectious Disease", "months": 1 },
+    { "trainingYear": 2, "posting": "Pediatric Emergency", "months": 1 },
+    { "trainingYear": 2, "posting": "District Residency Programme (DRP)", "months": 2 },
+    { "trainingYear": 3, "posting": "Pediatric Gastroenterology", "months": 1 },
+    { "trainingYear": 3, "posting": "Pediatric Pulmonology", "months": 1 },
+    { "trainingYear": 3, "posting": "Pediatric Endocrinology", "months": 1 },
+    { "trainingYear": 3, "posting": "Pediatric Nephrology", "months": 1 },
+    { "trainingYear": 3, "posting": "Adolescent Medicine", "months": 1 },
+    { "trainingYear": 3, "posting": "Developmental Pediatrics", "months": 1 },
+    { "trainingYear": 3, "posting": "General Pediatrics Ward", "months": 2 },
+    { "trainingYear": 3, "posting": "Neonatology / NICU", "months": 2 },
+    { "trainingYear": 3, "posting": "Pediatric OPD", "months": 2 }
+  ],
+  "layout": {
+    "target": {
+      "college": "Kozhikode Medical College",
+      "name": "Pediatrics",
+      "code": "PED"
+    },
+    "studentNavOrder": [
+      "/postings",
+      "/cases",
+      "/procedures",
+      "/academics",
+      "/conferences",
+      "/milestones",
+      "/thesis",
+      "/certifications",
+      "/assessments",
+      "/attendance"
+    ],
+    "wording": {
+      "nav.postings": "Postings & District Residency",
+      "postings.unitTitle": "Posting / Rotation",
+      "postings.unitPhrase": "posting or rotation",
+      "postings.printColumn": "Posting / Rotation",
+      "postings.settingsSection": "Postings & District Residency",
+      "postings.settingsNoun": "Postings",
+      "nav.milestones": "Research, Thesis & Certifications",
+      "milestones.pageTitle": "Research, thesis and certifications"
+    },
+    "caseFields": [
+      {
+        "key": "nmcClinicalSetting",
+        "label": "Clinical setting",
+        "type": "select",
+        "options": [
+          "OPD",
+          "Inpatient ward",
+          "NICU",
+          "PICU",
+          "Emergency",
+          "Specialty clinic",
+          "Community / outreach"
+        ]
+      },
+      {
+        "key": "nmcResidentRole",
+        "label": "Resident role",
+        "type": "select",
+        "options": [
+          "Observed",
+          "Clerked and assessed",
+          "Managed under supervision",
+          "Independently managed"
+        ]
+      },
+      {
+        "key": "nmcClinicalHistory",
+        "label": "Clinical history (de-identified)",
+        "type": "textarea",
+        "maxLength": 2000
+      },
+      {
+        "key": "nmcManagementPlan",
+        "label": "Management and treatment plan",
+        "type": "textarea",
+        "maxLength": 2000
+      },
+      {
+        "key": "nmcLearningPoints",
+        "label": "Learning points and reflection",
+        "type": "textarea",
+        "maxLength": 1000
+      }
+    ],
+    "procedures": [
+      { "group": "Neonatal Procedures", "name": "Neonatal resuscitation" },
+      { "group": "Neonatal Procedures", "name": "Umbilical catheterisation" },
+      { "group": "Neonatal Procedures", "name": "Exchange transfusion" },
+      { "group": "Neonatal Procedures", "name": "CPAP / bubble CPAP application" },
+      { "group": "Neonatal Procedures", "name": "Surfactant administration" },
+      { "group": "Vascular Access", "name": "IV cannulation (peripheral)" },
+      { "group": "Vascular Access", "name": "Intraosseous access" },
+      { "group": "Vascular Access", "name": "Central venous catheter insertion" },
+      { "group": "Diagnostic Procedures", "name": "Lumbar puncture" },
+      { "group": "Diagnostic Procedures", "name": "Bone marrow aspiration / biopsy" },
+      { "group": "Diagnostic Procedures", "name": "Pleural aspiration" },
+      { "group": "Diagnostic Procedures", "name": "Ascitic tap / paracentesis" },
+      { "group": "Diagnostic Procedures", "name": "Renal biopsy (assisted)" },
+      { "group": "Diagnostic Procedures", "name": "Liver biopsy (assisted)" },
+      { "group": "Respiratory", "name": "Bag and mask ventilation" },
+      { "group": "Respiratory", "name": "Endotracheal intubation" },
+      { "group": "Respiratory", "name": "Chest tube insertion" },
+      { "group": "Respiratory", "name": "Nebulisation and inhaler technique" },
+      { "group": "Diagnostic Interpretation", "name": "ECG interpretation" },
+      { "group": "Diagnostic Interpretation", "name": "Chest X-ray interpretation" },
+      { "group": "Diagnostic Interpretation", "name": "Abdominal X-ray interpretation" },
+      { "group": "Diagnostic Interpretation", "name": "CSF analysis interpretation" },
+      { "group": "Diagnostic Interpretation", "name": "Blood gas interpretation" },
+      { "group": "Bedside Procedures", "name": "Blood glucose monitoring" },
+      { "group": "Bedside Procedures", "name": "Urethral catheterisation" },
+      { "group": "Bedside Procedures", "name": "Nasogastric tube insertion" },
+      { "group": "Bedside Procedures", "name": "Wound dressing" }
+    ]
+  }
+}
