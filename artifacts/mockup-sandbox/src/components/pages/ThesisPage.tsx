@@ -24,6 +24,11 @@ const emptyThesis: Thesis = { thesisTitle: "", guideId: null, coGuideId: null, p
   iecClearanceDate: null, dataCollectionStartDate: null, dataCollectionEndDate: null, submissionDate: null };
 
 export function ThesisPage() {
+  return <ThesisPageView />;
+}
+
+export function ThesisPageView({ hiddenMilestones }: { hiddenMilestones?: readonly string[] }) {
+  const visibleDateFields = hiddenMilestones?.length ? dateFields.filter(([key]) => !hiddenMilestones.includes(key)) : dateFields;
   const user = getCurrentUser()!;
   const { config, academicLogbook } = useDepartment();
   const isPubOnly = config?.enabledFeatures?.publicationsOnly;
@@ -96,8 +101,8 @@ export function ThesisPage() {
           <Button variant="outline" size="sm" onClick={openThesisEditor}><Edit3 className="h-4 w-4" /> {thesis ? "Edit" : "Add"}</Button>
         </CardHeader>
         {!isPubOnly && (
-          <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {dateFields.map(([key, label]) => <div key={key} className="rounded-xl border border-line-soft p-4">
+          <CardContent className={`grid gap-4 sm:grid-cols-2 ${visibleDateFields.length <= 3 ? "lg:grid-cols-3" : "lg:grid-cols-5"}`}>
+            {visibleDateFields.map(([key, label]) => <div key={key} className="rounded-xl border border-line-soft p-4">
               <p className="text-xs font-semibold text-helper">{label}</p><p className="mt-2 text-sm">{thesis?.[key] ? formatLogbookDate(thesis[key]!) : "Not recorded"}</p>
             </div>)}
           </CardContent>
@@ -116,7 +121,7 @@ export function ThesisPage() {
                   <option value="">Select faculty</option>{faculty.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
                 </select>
               </Field>)}</div>
-              <div className="grid gap-4 sm:grid-cols-2">{dateFields.map(([key, label]) => <Field key={key} label={label}>
+              <div className="grid gap-4 sm:grid-cols-2">{visibleDateFields.map(([key, label]) => <Field key={key} label={label}>
                 <Input type="date" value={draft[key] || ""} onChange={(e) => setDraft({ ...draft, [key]: e.target.value || null })} />
               </Field>)}</div>
             </>

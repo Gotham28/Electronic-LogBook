@@ -2,8 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { Link, useLocation } from "wouter";
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardList, FileText, Home, LogOut, Menu, Printer, Stethoscope, X } from "lucide-react";
 import {
-  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages, psychiatryDiagnosisLabel, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields,
-  SHORT_CASE_REFERRALS, SHORT_CASE_TAGS, isPsychiatryShortCase, type PsychiatryDiagnosisRow, type PsychiatryField, type PsychiatryPage, type PsychiatryValues,
+  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
+  psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
+  psychiatryAdditionalDiagnosisLimit, psychiatryOtherMaxCount, psychiatryOtherPrefix, psychiatryOtherTextLimit,
+  normalizePsychiatryOpdLocation, SHORT_CASE_ACTIVITIES, SHORT_CASE_REFERRALS, SHORT_CASE_TAGS, isPsychiatryShortCase,
+  type PsychiatryDiagnosisRow, type PsychiatryField, type PsychiatryPage, type PsychiatryValues,
 } from "@workspace/api-zod";
 import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { useDepartment } from "@/lib/department-context";
@@ -14,16 +17,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ThesisPage } from "@/components/pages/ThesisPage";
+import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
 
 type Diagnosis = { code: string; title: string; uri: string };
-type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis };
+type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
 type Entry = {
   id: number; section: string; values: Record<string, string | string[] | Diagnosis>; diagnosisRows: StoredRow[]; month?: string;
   status: "draft" | "pending" | "verified" | "rejected" | "recorded"; reviewNote?: string; own?: boolean;
-  reviewerId?: number; reviewerName?: string; attendeeNames?: string[]; attendeeIds?: number[]; revision: number; residentName?: string;
+  reviewerId?: number; reviewerName?: string; reviewerRole?: string; attendeeNames?: string[]; attendeeIds?: number[];
+  facultyAttendeeNames?: string[]; pgAttendeeNames?: string[]; facultyAttendeeIds?: number[]; pgAttendeeIds?: number[];
+  revision: number; residentName?: string;
 };
 type Roster = Array<{ id: number; name: string; role: string }>;
 type ResidentData = { caseLogs: Array<{ id: number; category: string; status: string; customFields?: Record<string, string>;
@@ -37,7 +42,8 @@ const box = "rounded-2xl border border-[#d3e7e2] bg-white p-5 shadow-sm";
 const selectStyle = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm";
 const entryLink = (section: string) => `${PSYCHIATRY_BASE}/${section}`;
 const parentSection = (section: string) => section.startsWith("psy-") ? "psy" : section;
-const defaultDiagnosisRow: PsychiatryDiagnosisRow = { diagnosisCode: "", medical: "", count: 1, visit: "Fresh", tags: [], department: "Medicine", icu: "" };
+const defaultDiagnosisRow: PsychiatryDiagnosisRow = { diagnosisCode: "", additionalDiagnosisCodes: [], medical: "", count: 1, visit: "Fresh", location: "", tags: [], department: "Medicine", icu: "" };
+const blankMonthlyRow = (page: PsychiatryPage): PsychiatryDiagnosisRow => page.monthly === "tally" ? { ...defaultDiagnosisRow, visit: undefined } : defaultDiagnosisRow;
 const visitCountOptions = Array.from({ length: 51 }, (_, index) => String(index));
 type MonthlyFormRow = { key: number; value: PsychiatryDiagnosisRow; fresh: number; review: number };
 const reviewLabels = { draft: "Draft", pending: "Pending", verified: "Verified", rejected: "Returned", recorded: "Recorded" };
@@ -58,10 +64,21 @@ function Flag({ status, monthly, shared }: { status: Entry["status"]; monthly?: 
 }
 
 function display(value: unknown): ReactNode {
-  if (Array.isArray(value)) return value.join(", ");
+  if (Array.isArray(value)) return value.map((item) => typeof item === "string" ? psychiatryActivityLabel(item) : String(item)).join(", ");
   if (value && typeof value === "object" && "code" in value && "title" in value && "uri" in value) return psychiatryDiagnosisLabel(value as Diagnosis);
-  if (typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "string") return value.startsWith(psychiatryOtherPrefix) ? psychiatryActivityLabel(value) : value;
+  if (typeof value === "number") return value;
   return "—";
+}
+
+function formatMonthlyTableRows(rows: StoredRow[]) {
+  return rows.map((row) => ({
+    ...row,
+    diagnosis: row.additionalDiagnoses?.length
+      ? [row.diagnosis, ...row.additionalDiagnoses].map(psychiatryDiagnosisLabel).join("; ")
+      : row.diagnosis,
+    department: [row.department, row.icu].filter(Boolean).join(" · "),
+  }));
 }
 
 function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"]; rows: Array<{ id?: number; [key: string]: unknown }>; actions?: (id: number) => ReactNode }) {
@@ -78,10 +95,14 @@ function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"];
 }
 
 function entryRow(entry: Entry, page: PsychiatryPage) {
-  return { ...entry.values, id: entry.id, status: entry.status, shared: page.shared, reviewerName: entry.reviewerName,
+  const title = psychiatrySessionTitle(entry.values);
+  const reviewerName = page.reviewer === "hod" && entry.reviewerName
+    ? `${entry.status === "verified" ? "Verified by" : "To be verified by"} ${entry.reviewerName}`
+    : entry.reviewerName;
+  return { ...entry.values, ...(title !== undefined ? { topic: title } : {}), id: entry.id, status: entry.status, shared: page.shared, reviewerName,
     attendeeCount: entry.attendeeNames?.length, attendeeNames: entry.attendeeNames,
     role: page.shared ? entry.own ? entry.values.role ?? (entry.section === "a_intern" ? "Conducted" : "Presented") : entry.own === false ? "Attended" : undefined : entry.values.role,
-    period: entry.values.month ?? (entry.values.admittedAt ? `${entry.values.admittedAt} – ${entry.values.dischargedAt}` : undefined),
+    period: entry.values.month || ([entry.values.admittedAt, entry.values.dischargedAt].filter(Boolean).join(" – ") || entry.values.date || undefined),
   };
 }
 
@@ -105,10 +126,10 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
     return <article className={`${box} space-y-4`} key={entry.id}>
       <header className="flex flex-wrap items-center justify-between gap-2"><div>
         <h2 className="font-bold text-slate-900">{entry.month && monthLabel(entry.month)}</h2>
-        <p className="text-sm text-slate-600">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
+        <p className="text-sm text-slate-600">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : page.monthly === "tally" ? `${sum()} cases` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
       </div><div className="flex items-center gap-3"><Flag status={entry.status} monthly /><Link className="inline-flex min-h-11 items-center text-sm text-teal-800 underline" href={monthlyEntryLink(entry)}>{entry.own && entry.status !== "verified" ? "Edit" : "View"}</Link></div></header>
       {entry.reviewNote && <p className="rounded-lg bg-amber-50 p-3 text-sm">{entry.reviewNote}</p>}
-      <Table columns={page.columns} rows={rows.map((row) => ({ ...row, department: [row.department, row.icu].filter(Boolean).join(" · ") }))} />
+      <Table columns={page.columns} rows={formatMonthlyTableRows(rows)} />
     </article>;
   }) : null;
   const tableRows = departmentWide ? (departmentRecords ?? []).map((entry) => records.find((row) => row.id === entry.id) ?? entry) : records;
@@ -118,7 +139,6 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   const attended = section === "a_cme" ? activeRecords.length - presented : activeRecords.length - owned.length;
   return <div className="space-y-4">
     <Heading title={page.title} help={page.monthly ? page.title : undefined} action={<Button className="bg-teal-700 text-white hover:bg-teal-800" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
-    {page.monthly && <p className="-mt-4 text-sm text-slate-600">{page.monthly === "counts" ? "Per month: each diagnosis with number, fresh or review, and tags. One consultant signature per month." : "Per month: diagnoses and referring departments. One consultant signature per month."}</p>}
     {page.monthly && records.length > 0 && <label className="block max-w-xs space-y-1"><span className="text-sm font-medium">Find a month</span>
       <select className={selectStyle} value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)}>
         <option value="">All months</option>
@@ -137,14 +157,51 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   </div>;
 }
 
-function Chips({ label, options, selected, set }: { label: string; options: Array<{ key: string; text: string }>; selected: string[]; set: (values: string[]) => void }) {
+function Chips({ label, options, selected, set, allowOther = false }: { label: string; options: Array<{ key: string; text: string }>; selected: string[]; set: (values: string[]) => void; allowOther?: boolean }) {
+  const [otherText, setOtherText] = useState("");
+  const [otherError, setOtherError] = useState("");
+  const optionKeys = new Set(options.map(({ key }) => key));
+  const customOptions = allowOther
+    ? selected.filter((item) => !optionKeys.has(item) && item.startsWith(psychiatryOtherPrefix)).map((item) => ({ key: item, text: psychiatryActivityLabel(item) }))
+    : [];
+  function addOther() {
+    const trimmed = otherText.trim();
+    if (!trimmed) return;
+    if (trimmed.includes(",")) { setOtherError("Commas are not allowed."); return; }
+    if (trimmed.length > psychiatryOtherTextLimit) { setOtherError(`At most ${psychiatryOtherTextLimit} characters.`); return; }
+    const next = `${psychiatryOtherPrefix}${trimmed}`;
+    if (selected.includes(next)) { setOtherText(""); setOtherError(""); return; }
+    if (selected.filter((item) => item.startsWith(psychiatryOtherPrefix)).length >= psychiatryOtherMaxCount) {
+      setOtherError(`At most ${psychiatryOtherMaxCount} custom entries.`);
+      return;
+    }
+    set([...selected, next]);
+    setOtherText("");
+    setOtherError("");
+  }
   return <fieldset className="space-y-2"><legend className="text-sm font-medium">{label}</legend><div className="flex flex-wrap gap-2">
-    {options.map(({ key, text }) => <button type="button" aria-pressed={selected.includes(key)} key={key} onClick={() => set(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key])}
+    {[...options, ...customOptions].map(({ key, text }) => <button type="button" aria-pressed={selected.includes(key)} key={key} onClick={() => set(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key])}
       className="rounded-full border border-teal-200 px-3 py-1.5 text-sm text-teal-950 aria-pressed:border-teal-600 aria-pressed:bg-teal-600 aria-pressed:text-white">{text}</button>)}
-  </div></fieldset>;
+  </div>
+  {allowOther && <div className="space-y-1 pt-1">
+    <div className="flex gap-2">
+      <Input
+        className="h-9 max-w-xs rounded-[10px] border-[#d9e6e2]"
+        placeholder="Add other"
+        aria-label={`Add other ${label.toLowerCase()}`}
+        maxLength={psychiatryOtherTextLimit}
+        value={otherText}
+        onChange={(event) => { setOtherText(event.target.value); if (otherError) setOtherError(""); }}
+        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addOther(); } }}
+      />
+      <Button type="button" variant="outline" size="sm" onClick={addOther}>Add</Button>
+    </div>
+    {otherError && <p role="alert" className="text-xs text-rose-700">{otherError}</p>}
+  </div>}
+  </fieldset>;
 }
 
-function FormField({ field, value, set, roster, section }: { field: PsychiatryField; value: string | string[] | undefined; set: (value: string | string[]) => void; roster: Roster; section: string }) {
+function FormField({ field, value, set, roster, section, currentUserId }: { field: PsychiatryField; value: string | string[] | undefined; set: (value: string | string[]) => void; roster: Roster; section: string; currentUserId?: number }) {
   const radioName = useId();
   if (field.kind === "diagnosis") return <Chapter06DiagnosisPicker code={typeof value === "string" ? value : ""} onSelect={set} />;
   if (field.kind === "radio") return <fieldset className="space-y-2"><legend className="text-sm font-medium">{field.label}</legend>
@@ -152,9 +209,13 @@ function FormField({ field, value, set, roster, section }: { field: PsychiatryFi
       <input className="sr-only" type="radio" name={radioName} value={choice} checked={value === choice} onChange={() => set(choice)} />{choice}
     </label>)}</div></fieldset>;
   if (field.kind === "chips" || field.kind === "attendees") {
-    const options = field.kind === "attendees" ? roster.filter((person) => !["comm", "a_cme"].includes(section) || person.role === "student").map((person) => ({ key: String(person.id), text: person.name })) :
-      (field.choices ?? []).map((choice) => ({ key: choice, text: choice }));
-    return <Chips label={field.label} options={options} selected={Array.isArray(value) ? value : []} set={set} />;
+    const options = field.kind === "attendees"
+      ? (field.key === "facultyAttendees"
+        ? roster.filter((person) => person.role === "professor" || person.role === "hod")
+        : roster.filter((person) => person.role === "student" && person.id !== currentUserId)
+      ).map((person) => ({ key: String(person.id), text: person.name }))
+      : (field.choices ?? []).map((choice) => ({ key: choice, text: psychiatryActivityLabel(choice) }));
+    return <Chips label={field.label} options={options} selected={Array.isArray(value) ? value : []} set={set} allowOther={field.kind === "chips"} />;
   }
   const text = typeof value === "string" ? value : "";
   const options = field.kind === "faculty" ? roster.filter((person) => person.role !== "student").map((person) => ({ key: String(person.id), text: person.name })) :
@@ -162,43 +223,118 @@ function FormField({ field, value, set, roster, section }: { field: PsychiatryFi
   return <label className="block space-y-1.5 text-sm font-medium"><span>{field.label}</span>
     {field.kind === "select" || field.kind === "faculty" ? <select className={selectStyle} value={text} onChange={(event) => set(event.target.value)}>
       <option value="">Select</option>{options.map(({ key, text: label }) => <option key={key} value={key}>{label}</option>)}
-    </select> : field.kind === "textarea" ? <Textarea maxLength={4000} value={text} onChange={(event) => set(event.target.value)} /> :
+    </select> : field.kind === "textarea" ? <Textarea maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} /> :
       <Input className="rounded-[10px] border-[#d9e6e2]" type={field.kind} maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} />}
   </label>;
 }
 
-function MonthlyDiagnosis({ item, mode, onChange }: { item: MonthlyFormRow; mode: NonNullable<PsychiatryPage["monthly"]>; onChange: (item: MonthlyFormRow) => void }) {
+function MonthlyDiagnosis({ item, mode, rowDetails = false, onChange }: { item: MonthlyFormRow; mode: NonNullable<PsychiatryPage["monthly"]>; rowDetails?: boolean; onChange: (item: MonthlyFormRow) => void }) {
   const row = item.value;
   const change = (value: PsychiatryDiagnosisRow) => onChange({ ...item, value });
+  const additional = row.additionalDiagnosisCodes ?? [];
+  const isOtherLocation = Boolean(row.location?.startsWith(psychiatryOtherPrefix));
+  const locationSelectValue = isOtherLocation ? "__other__" : (row.location ?? "");
+  const otherLocationText = isOtherLocation ? (row.location ?? "").slice(psychiatryOtherPrefix.length) : "";
+  const locationCommaError = isOtherLocation && otherLocationText.includes(",");
   return <div className="space-y-3 rounded-xl border border-teal-100 bg-teal-50/30 p-4">
     <Chapter06DiagnosisPicker code={row.diagnosisCode} onSelect={(diagnosisCode) => change({ ...row, diagnosisCode })} />
+    {additional.map((code, index) => <fieldset key={index} className="space-y-2 rounded-lg border border-teal-200 bg-white p-3">
+      <legend className="text-sm font-medium">Additional psychiatric diagnosis {index + 1}</legend>
+      <Chapter06DiagnosisPicker code={code} onSelect={(next) => change({
+        ...row,
+        additionalDiagnosisCodes: additional.map((existing, position) => position === index ? next : existing),
+      })} />
+      <Button type="button" variant="ghost" onClick={() => change({
+        ...row,
+        additionalDiagnosisCodes: additional.filter((_, position) => position !== index),
+      })}>Remove diagnosis</Button>
+    </fieldset>)}
+    <Button type="button" variant="outline" disabled={additional.length >= psychiatryAdditionalDiagnosisLimit}
+      onClick={() => change({ ...row, additionalDiagnosisCodes: [...additional, ""] })}>Add another psychiatric diagnosis</Button>
     <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
       <FormField field={{ key: "medical", label: "Medical diagnosis", kind: "text", maxLength: 500 }} value={row.medical} roster={[]} section="" set={(medical) => change({ ...row, medical: String(medical) })} />
-      {mode === "referrals" && <FormField field={{ key: "count", label: "Number", kind: "select", choices: visitCountOptions.slice(1) }} value={String(row.count)} roster={[]} section="" set={(count) => change({ ...row, count: Number(count) })} />}
+      {mode !== "counts" && <FormField field={{ key: "count", label: "Number", kind: "select", choices: visitCountOptions.slice(1) }} value={String(row.count)} roster={[]} section="" set={(count) => change({ ...row, count: Number(count) })} />}
     </div>
+    {mode === "tally" && row.visit && (
+      <p className="text-xs font-semibold uppercase tracking-wide text-teal-900">Fresh / Review: {row.visit}</p>
+    )}
     {mode === "counts" ? <>
       <div className="grid grid-cols-2 gap-3">
         <FormField field={{ key: "fresh", label: "Fresh visits", kind: "select", choices: visitCountOptions }} value={String(item.fresh)} roster={[]} section="" set={(count) => onChange({ ...item, fresh: Number(count) })} />
         <FormField field={{ key: "review", label: "Review visits", kind: "select", choices: visitCountOptions }} value={String(item.review)} roster={[]} section="" set={(count) => onChange({ ...item, review: Number(count) })} />
       </div>
-      <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} />
+      <div className="space-y-2">
+        <label className="block space-y-1.5 text-sm font-medium"><span>Location</span>
+          <select className={selectStyle} value={locationSelectValue} onChange={(event) => {
+            const next = event.target.value;
+            change({ ...row, location: next === "__other__" ? psychiatryOtherPrefix : next });
+          }}>
+            <option value="">Select</option>
+            {PSYCHIATRY_OPD_LOCATIONS.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+            <option value="__other__">Other</option>
+          </select>
+        </label>
+        {isOtherLocation && <div className="space-y-1">
+          <Input
+            className="rounded-[10px] border-[#d9e6e2]"
+            placeholder="Specify location"
+            aria-label="Other location"
+            maxLength={psychiatryOtherTextLimit}
+            value={otherLocationText}
+            onChange={(event) => change({ ...row, location: `${psychiatryOtherPrefix}${event.target.value}` })}
+          />
+          {locationCommaError && <p role="alert" className="text-xs text-rose-700">Commas are not allowed.</p>}
+        </div>}
+      </div>
+      <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
+    </> : mode === "tally" ? <>
+      <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
     </> : <>
       <FormField field={{ key: "department", label: "Department", kind: "select", choices: SHORT_CASE_REFERRALS }} value={row.department} roster={[]} section="" set={(department) => change({ ...row, department: department as PsychiatryDiagnosisRow["department"], icu: "" })} />
       {row.department === "ICU" && <FormField field={{ key: "icu", label: "Which ICU", kind: "select", choices: PSYCHIATRY_ICUS }} value={row.icu} roster={[]} section="" set={(icu) => change({ ...row, icu: icu as PsychiatryDiagnosisRow["icu"] })} />}
     </>}
+    {rowDetails && <>
+      <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
+      <Chips label="What you did" options={SHORT_CASE_ACTIVITIES.map((activity) => ({ key: activity, text: psychiatryActivityLabel(activity) }))} selected={row.activities ?? []} set={(activities) => change({ ...row, activities: activities as PsychiatryDiagnosisRow["activities"] })} allowOther />
+      <FormField field={{ key: "outcome", label: "Management / learning outcome", kind: "textarea", maxLength: 1000 }} value={row.outcome ?? ""} roster={[]} section="" set={(outcome) => change({ ...row, outcome: String(outcome) })} />
+    </>}
   </div>;
+}
+
+function sameChipSet(a: readonly string[] = [], b: readonly string[] = []) {
+  return a.length === b.length && b.every((item) => a.includes(item));
+}
+
+function sameMonthlyRowKey(a: PsychiatryDiagnosisRow, b: PsychiatryDiagnosisRow, includeLocation: boolean) {
+  const aExtra = a.additionalDiagnosisCodes ?? [];
+  const bExtra = b.additionalDiagnosisCodes ?? [];
+  return a.diagnosisCode === b.diagnosisCode &&
+    a.medical === b.medical &&
+    aExtra.length === bExtra.length && aExtra.every((code, idx) => bExtra[idx] === code) &&
+    sameChipSet(a.tags, b.tags) &&
+    sameChipSet(a.activities, b.activities) &&
+    (a.outcome ?? "") === (b.outcome ?? "") &&
+    (!includeLocation || (a.location ?? "") === (b.location ?? ""));
 }
 
 function monthlyRowsForForm(page: PsychiatryPage, entry?: Entry): MonthlyFormRow[] {
   if (!page.monthly) return [];
-  if (!entry?.diagnosisRows.length) return [{ key: 0, value: defaultDiagnosisRow, fresh: 1, review: 0 }];
+  if (!entry?.diagnosisRows.length) return [{ key: 0, value: blankMonthlyRow(page), fresh: 1, review: 0 }];
   const rows: MonthlyFormRow[] = [];
-  entry.diagnosisRows.forEach(({ diagnosis, ...saved }, key) => {
-    const value = { ...defaultDiagnosisRow, ...saved, diagnosisCode: diagnosis.code };
+  entry.diagnosisRows.forEach(({ diagnosis, additionalDiagnoses, ...saved }, key) => {
+    const value: PsychiatryDiagnosisRow = {
+      ...blankMonthlyRow(page),
+      ...saved,
+      tags: saved.tags ?? [],
+      diagnosisCode: diagnosis.code,
+      additionalDiagnosisCodes: additionalDiagnoses?.map((item) => item.code) ?? [],
+    };
+    if (page.monthly === "tally") {
+      rows.push({ key, value, fresh: 0, review: 0 });
+      return;
+    }
     const countKey = value.visit === "Review" ? "review" : "fresh";
-    const match = page.monthly === "counts" && rows.find((row) => row[countKey] === 0 &&
-      row.value.diagnosisCode === value.diagnosisCode && row.value.medical === value.medical &&
-      row.value.tags.length === value.tags.length && value.tags.every((tag) => row.value.tags.includes(tag)));
+    const match = page.monthly === "counts" && rows.find((row) => row[countKey] === 0 && sameMonthlyRowKey(row.value, value, true));
     if (match) match[countKey] = value.count;
     else rows.push({ key, value, fresh: countKey === "fresh" ? value.count : 0, review: countKey === "review" ? value.count : 0 });
   });
@@ -209,18 +345,26 @@ function initialValues(page: PsychiatryPage, entry?: Entry): PsychiatryValues {
   const date = localDateValue();
   return Object.fromEntries(page.fields.map((field) => {
     const current = entry?.values[field.key];
-    const fallback = field.kind === "date" ? date : field.kind === "month" ? date.slice(0, 7) : field.kind === "select" || field.kind === "radio" ? field.choices?.[0] ?? "" : field.kind === "chips" ? [] : "";
-    const value = field.kind === "attendees" ? (entry?.attendeeIds ?? []).map(String) : field.kind === "faculty" ? String(entry?.reviewerId ?? "") :
-      current && typeof current === "object" && !Array.isArray(current) ? current.code : current ?? fallback;
+    const fallback = field.kind === "chips" ? [] : entry ? "" :
+      field.kind === "date" ? date : field.kind === "month" ? date.slice(0, 7) :
+      (field.kind === "select" || field.kind === "radio") ? ((field.key === "unit" || field.legacyOptional) ? "" : field.choices?.[0] ?? "") : "";
+    const value = field.kind === "attendees"
+      ? (field.key === "facultyAttendees"
+        ? (entry?.facultyAttendeeIds ?? [])
+        : (entry?.pgAttendeeIds ?? entry?.attendeeIds ?? [])).map(String)
+      : field.kind === "faculty" ? String(entry?.reviewerId ?? "") :
+        current && typeof current === "object" && !Array.isArray(current) ? current.code : current ?? fallback;
     return [field.key, value];
   }));
 }
 
 function EntryForm({ section, page, entry, existing = [], onSaved }: { section: string; page: PsychiatryPage; entry?: Entry; existing?: Entry[]; onSaved: () => void }) {
+  const user = useCurrentUser();
   const [values, setValues] = useState(() => initialValues(page, entry));
   const [shownDiagnosisFields, setShownDiagnosisFields] = useState(() => longCaseAdditionalDiagnosisFields
     .filter(({ key }) => values[key]).map(({ key }) => key));
-  const nextDiagnosisField = section === "long" ? longCaseAdditionalDiagnosisFields.find(({ key }) => !shownDiagnosisFields.includes(key)) : undefined;
+  const canAddDiagnosis = page.fields.some((item) => item.key === "additionalDiagnosis1");
+  const nextDiagnosisField = canAddDiagnosis ? longCaseAdditionalDiagnosisFields.find(({ key }) => !shownDiagnosisFields.includes(key)) : undefined;
   const [rows, setRows] = useState(() => monthlyRowsForForm(page, entry));
   const nextRow = useRef(entry?.diagnosisRows.length || rows.length);
   const [roster, setRoster] = useState<Roster | null>(null);
@@ -241,26 +385,54 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
     if (busy || existingMonth || (needsRoster && !roster)) return;
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const draft = button?.getAttribute("value") === "draft";
-    if (rows.some(({ value }) => !resolvePsychiatryDiagnosis(value.diagnosisCode))) {
+    if (rows.some(({ value }) => !resolvePsychiatryDiagnosis(value.diagnosisCode) || (value.additionalDiagnosisCodes ?? []).some((code) => !resolvePsychiatryDiagnosis(code)))) {
       setError("Choose or enter a psychiatric diagnosis for each row.");
       return;
+    }
+    if (!draft) {
+      const isRequired = (field: PsychiatryField) => !field.optional && (!field.legacyOptional || !entry || Boolean(entry.values[field.key]));
+      const missing = page.fields.find((field) => isRequired(field) && psychiatryFieldVisible(field, values) && (values[field.key] === undefined || values[field.key] === ""));
+      if (missing) {
+        setError(`${missing.label} is required.`);
+        return;
+      }
     }
     if (page.monthly === "counts" && rows.some(({ fresh, review }) => fresh + review < 1)) {
       setError("Enter at least one Fresh or Review visit for each diagnosis.");
       return;
     }
-    const storedRows = rows.flatMap(({ value, fresh, review }): PsychiatryDiagnosisRow[] => page.monthly !== "counts" ? [value] : [
-      ...(fresh > 0 ? [{ ...value, count: fresh, visit: "Fresh" as const }] : []),
-      ...(review > 0 ? [{ ...value, count: review, visit: "Review" as const }] : []),
-    ]);
+    if (page.monthly === "counts" && rows.some(({ value }) => value.location?.trim() && !normalizePsychiatryOpdLocation(value.location))) {
+      setError("Select or enter a valid location for each OPD row.");
+      return;
+    }
+    const storedRows = rows.flatMap(({ value, fresh, review }): PsychiatryDiagnosisRow[] => {
+      const { location, activities, outcome, ...base } = value;
+      const detailFields: Pick<PsychiatryDiagnosisRow, "activities" | "outcome"> = page.rowDetails ? {
+        ...(activities?.length ? { activities } : {}),
+        ...(outcome?.trim() ? { outcome: outcome.trim() } : {}),
+      } : {};
+      if (page.monthly === "counts") {
+        const rowValue = { ...base, ...detailFields, ...(location?.trim() ? { location: location.trim() } : {}) };
+        return [
+          ...(fresh > 0 ? [{ ...rowValue, count: fresh, visit: "Fresh" as const }] : []),
+          ...(review > 0 ? [{ ...rowValue, count: review, visit: "Review" as const }] : []),
+        ];
+      }
+      if (page.monthly === "tally") {
+        const { visit, ...rest } = base;
+        return [{ ...rest, ...detailFields, ...(visit ? { visit } : {}) }];
+      }
+      return [{ ...base, ...detailFields }];
+    });
     if (storedRows.length > 50) { setError("A monthly log can contain at most 50 Fresh and Review entries in total."); return; }
     setError("");
     setBusy(true);
     try {
       const draftValues = { ...values };
-      for (const { key, kind, optional } of page.fields) {
+      for (const { key, kind, optional, legacyOptional } of page.fields) {
         const value = draftValues[key];
         if (kind === "diagnosis" && typeof value === "string" && value.trim() === "text:" && (draft || optional)) draftValues[key] = "";
+        if (legacyOptional && value === "") delete draftValues[key];
       }
       const payload = { values: draftValues, rows: storedRows, draft, ...(entry ? { revision: entry.revision } : {}) };
       const url = `${endpoint}/entries/${section}`;
@@ -279,10 +451,26 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{error}</p>}
       {existingMonth && <p role="status" className="rounded-lg bg-amber-50 p-3">A log already exists for this month. <Link className="font-medium underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? "View signed month" : "Open existing month"}</Link></p>}
       {entry?.reviewNote && <p className="rounded-lg bg-amber-50 p-3">{entry.reviewNote}</p>}
+      {section === "long" && entry && !entry.values.month && (entry.values.admittedAt || entry.values.dischargedAt) && (
+        <dl className="grid gap-3 rounded-lg border border-teal-100 bg-teal-50/40 p-3 sm:grid-cols-2">
+          {entry.values.admittedAt && <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of admission</dt><dd>{display(entry.values.admittedAt)}</dd></div>}
+          {entry.values.dischargedAt && <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of discharge</dt><dd>{display(entry.values.dischargedAt)}</dd></div>}
+        </dl>
+      )}
+      {section === "a_cp" && entry && !entry.values.diagnosis && entry.values.topic && (
+        <dl className="rounded-lg border border-teal-100 bg-teal-50/40 p-3">
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Topic</dt><dd>{display(entry.values.topic)}</dd></div>
+        </dl>
+      )}
+      {entry && !page.fields.some((item) => item.key === "date") && !entry.values.month && entry.values.date && (
+        <dl className="rounded-lg border border-teal-100 bg-teal-50/40 p-3">
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date</dt><dd>{display(entry.values.date)}</dd></div>
+        </dl>
+      )}
       {page.fields.filter((field) => psychiatryFieldVisible(field, values)).map((field) => {
         const additional = field.kind === "diagnosis" && field.optional;
         if (additional && !shownDiagnosisFields.includes(field.key)) return null;
-        const input = <FormField field={field} value={values[field.key]} roster={roster ?? []} section={section}
+        const input = <FormField field={field} value={values[field.key]} roster={roster ?? []} section={section} currentUserId={user?.id}
           set={(value) => setValues((current) => ({ ...current, [field.key]: value }))} />;
         return additional ? <fieldset key={field.key} className="space-y-2 rounded-lg border p-3"><legend>{field.label}</legend>
           {input}
@@ -291,16 +479,16 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
             setValues((current) => ({ ...current, [field.key]: "" }));
           }}>Remove diagnosis</Button>
         </fieldset> : <div key={field.key}>{input}
-          {section === "long" && field.key === "diagnosis" && nextDiagnosisField &&
+          {canAddDiagnosis && field.key === "diagnosis" && nextDiagnosisField &&
             <Button type="button" variant="outline" className="mt-3" onClick={() => setShownDiagnosisFields((current) => [...current, nextDiagnosisField.key])}>Add another psychiatric diagnosis</Button>}
         </div>;
       })}
       {page.monthly && <div className="space-y-3">
         {rows.map((item) => <div key={item.key} className="space-y-2">
-          <MonthlyDiagnosis item={item} mode={page.monthly!} onChange={(next) => setRows((current) => current.map((row) => row.key === item.key ? next : row))} />
+          <MonthlyDiagnosis item={item} mode={page.monthly!} rowDetails={Boolean(page.rowDetails)} onChange={(next) => setRows((current) => current.map((row) => row.key === item.key ? next : row))} />
           {rows.length > 1 && <Button type="button" variant="ghost" onClick={() => setRows((current) => current.filter((row) => row.key !== item.key))}>Remove diagnosis</Button>}
         </div>)}
-        <Button type="button" variant="outline" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: defaultDiagnosisRow, fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
+        <Button type="button" variant="outline" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
       </div>}
       <div className="flex gap-2">{page.draft && <Button type="submit" value="draft" variant="outline" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
         <Button type="submit" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
@@ -308,10 +496,19 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
   </>;
 }
 
+function hodReviewerLabel(entry: Pick<Entry, "status" | "reviewerRole">) {
+  if (entry.status !== "verified") return "To be verified by";
+  return entry.reviewerRole === "hod" ? "Verified by the Head of Department" : "Verified by";
+}
+
+function formatShortCaseChips(raw?: string) {
+  return raw ? raw.split(",").map((item) => psychiatryActivityLabel(item.trim())).filter(Boolean).join(", ") : "";
+}
+
 function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: PsychiatryPage; inReview?: boolean }) {
   const map = entryRow(entry, page);
   const canEdit = entry.own && entry.status !== "verified";
-  return <><Heading title={typeof entry.values.topic === "string" ? entry.values.topic : page.title}
+  return <><Heading title={psychiatrySessionTitle(entry.values) ?? page.title}
     action={inReview ? undefined : <div className="flex gap-2"><Button variant="outline" asChild><Link href={entryLink(parentSection(entry.section))}>Back</Link></Button>
       {canEdit && <Button asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
     <article className={`${box} max-w-3xl space-y-4`}>
@@ -319,12 +516,36 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
       <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
       <dl className="grid gap-3 sm:grid-cols-2">
         {page.fields.map(({ key, label }) => {
-          const value = key === "reviewerId" ? entry.reviewerName : key === "attendees" ? entry.attendeeNames : map[key as keyof typeof map];
-          return value ? <div key={key}><dt className="text-xs font-semibold uppercase text-slate-600">{label}</dt><dd className="whitespace-pre-wrap break-words">{display(value)}</dd></div> : null;
+          const value = key === "reviewerId" ? entry.reviewerName
+            : key === "facultyAttendees" ? entry.facultyAttendeeNames
+            : key === "attendees" ? (["comm", "a_cme"].includes(entry.section) ? entry.attendeeNames : entry.pgAttendeeNames)
+            : map[key as keyof typeof map];
+          const hasValue = Array.isArray(value) ? value.length > 0 : Boolean(value);
+          return hasValue ? <div key={key}><dt className="text-xs font-semibold uppercase text-slate-600">{label}</dt><dd className="whitespace-pre-wrap break-words">{display(value)}</dd></div> : null;
         })}
+        {page.reviewer === "hod" && entry.reviewerName && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">
+            {hodReviewerLabel(entry)}
+          </dt><dd className="whitespace-pre-wrap break-words">{display(entry.reviewerName)}</dd></div>
+        )}
+        {entry.own === false && entry.pgAttendeeNames === undefined && entry.attendeeNames && entry.attendeeNames.length > 0 && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Attended by</dt><dd className="whitespace-pre-wrap break-words">{display(entry.attendeeNames)}</dd></div>
+        )}
+        {entry.section === "a_cp" && !entry.values.diagnosis && entry.values.topic && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Diagnosis</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.topic)}</dd></div>
+        )}
+        {entry.section === "long" && !entry.values.month && entry.values.admittedAt && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of admission</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.admittedAt)}</dd></div>
+        )}
+        {entry.section === "long" && !entry.values.month && entry.values.dischargedAt && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of discharge</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.dischargedAt)}</dd></div>
+        )}
+        {!page.fields.some((item) => item.key === "date") && !entry.values.month && entry.values.date && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.date)}</dd></div>
+        )}
       </dl>
       {entry.reviewNote && <p className="rounded-lg bg-amber-50 p-3">{entry.reviewNote}</p>}
-      {entry.diagnosisRows?.length > 0 && <Table columns={page.columns} rows={entry.diagnosisRows.map((row) => ({ ...row, department: [row.department, row.icu].filter(Boolean).join(" · ") }))} />}
+      {entry.diagnosisRows?.length > 0 && <Table columns={page.columns} rows={formatMonthlyTableRows(entry.diagnosisRows)} />}
     </article>
   </>;
 }
@@ -356,7 +577,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
   return <div className="space-y-5">
     {returnedCount > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-900"><div><p className="font-semibold">{returnedCount} {returnedCount === 1 ? "entry" : "entries"} returned for revision</p><p className="text-sm">Review the consultant’s remarks and resubmit.</p></div><Button variant="outline" asChild><Link href={returnedHref}>Review &amp; resubmit</Link></Button></div>}
     <section className="grid items-center gap-4 rounded-2xl bg-[#104e4d] p-6 text-white md:grid-cols-[1.3fr_1fr]"><div><p className="text-xs font-semibold uppercase tracking-wide text-teal-100">{department.name}</p>
-      <h1 className="mt-1 text-3xl font-bold">Welcome back, {user?.name}</h1><p className="mt-1 text-sm text-teal-100">Your cases, academics and consultant reviews in one place.</p></div>
+      <h1 className="mt-1 text-3xl font-bold">Welcome back, {user?.name}</h1></div>
       <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", data.profile.dateOfJoining]].map(([label, value]) =>
         <div key={label}><dt className="text-xs uppercase tracking-wide text-teal-100">{label}</dt><dd className="font-semibold">{value || "—"}</dd></div>)}</dl>
     </section>
@@ -370,7 +591,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
         <section className={box} key={title}><p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</p><p className="mt-1 text-3xl font-bold">{count}</p>
           {typeof target === "number" && target > 0 && <><progress className="h-2 w-full accent-teal-700" value={Number(count)} max={target} aria-label={`${title} progress`} /><p className="text-xs text-slate-600">{count} of {target}</p></>}</section>)}
     </div>
-    <section className="space-y-3"><h2 className="text-lg font-semibold">Added to your logbook by others</h2><Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, id: row.id, status: row.status, shared: true }))} /></section>
+    <section className="space-y-3"><h2 className="text-lg font-semibold">Added to your logbook by others</h2><Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, ...(psychiatrySessionTitle(row.values) ? { topic: psychiatrySessionTitle(row.values) } : {}), id: row.id, status: row.status, shared: true }))} /></section>
   </div>;
 }
 
@@ -400,9 +621,9 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
     ["OPD cases (fresh + review)", total("opd")], ["Ward cases", total("ward")], ["Long cases", count("long")],
     ["Short cases", shortCases.length],
     ["Case presentations presented", presented("a_cp")], ["Seminars / symposia presented", presented("a_sem")], ["Journal clubs presented", presented("a_jc")],
-    ["Academic sessions attended", valid.filter((row) => !row.own && ["a_cp", "a_sem", "a_jc", "a_intern"].includes(row.section)).length],
+    ["Academic sessions attended", valid.filter((row) => !row.own && ["a_cp", "a_sem", "a_jc", "a_ug", "a_intern"].includes(row.section)).length],
     ["Consultation liaison psychiatry cases attended", total("cl")], ["Psychiatric emergencies managed", total("emer")], ["Procedures attended / done", count("proc")],
-    ["Teaching sessions conducted (UG)", count("a_ug")], ["Training sessions conducted (interns)", presented("a_intern")],
+    ["Teaching sessions conducted (UG)", presented("a_ug")], ["Training sessions conducted (interns)", presented("a_intern")],
     ["Clinical psychology interventions / assessments", `${count("psy-intervention")} / ${count("psy-assessment")}`], ["Lectures attended", count("a_lecture")],
     ["Community outreach programmes", count("comm")], ["CME / conferences / workshops attended", count("a_cme")],
     ["Paper / poster presentations", valid.filter((row) => row.section === "a_cme" && row.own && ["Paper presented", "Poster presented"].includes(String(row.values.role))).length],
@@ -417,9 +638,9 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
         {shortCases.length === 0 && <p>No short cases to print.</p>}
         {shortCases.map((row) => <article className={`${box} break-inside-avoid space-y-2`} key={row.id}>
           <h3 className="font-semibold">{row.diagnosisFinal}</h3><p>{row.date} · {row.status}</p>
-          <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Consultant", row.supervisorName],
-            ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", row.customFields?.psychiatryTags], ["Activities", row.customFields?.psychiatryActivities],
-            ["Medical diagnosis", row.customFields?.psychiatryMedicalDiagnosis], ["Plan", row.managementPlan], ["Learning points", row.learningPoints]]} />
+          <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.supervisorName],
+            ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", formatShortCaseChips(row.customFields?.psychiatryTags)], ["Activities", formatShortCaseChips(row.customFields?.psychiatryActivities)],
+            ["Medical diagnosis", row.customFields?.psychiatryMedicalDiagnosis], ["Management plan (earlier entry)", row.managementPlan], ["Management / learning outcome", row.learningPoints]]} />
         </article>)}
       </section>
       {Object.entries(psychiatryPages).map(([section, page]) => {
@@ -430,9 +651,9 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
           {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
             <p className="font-semibold">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
             {page.shared && <p>{display(entryRow(row, page).role)}</p>}
-            <ReportFields fields={page.fields.map(({ key, label }) => [label, key === "reviewerId" ? row.reviewerName : key === "attendees" ? row.attendeeNames : row.values[key]])} />
-            {row.diagnosisRows?.map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t pt-2">
-              <ReportFields fields={page.columns.map(([key, label]) => [label, key === "department" ? [diagnosisRow.department, diagnosisRow.icu].filter(Boolean).join(" · ") : diagnosisRow[key as keyof StoredRow]])} />
+            <ReportFields fields={reportEntryFields(row, page)} />
+            {formatMonthlyTableRows(row.diagnosisRows ?? []).map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t pt-2">
+              <ReportFields fields={page.columns.map(([key, label]) => [label, diagnosisRow[key as keyof typeof diagnosisRow]])} />
             </div>)}
           </article>)}
         </section>;
@@ -448,6 +669,32 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
       </section>
     </div>
   </>;
+}
+
+function reportEntryFields(row: Entry, page: PsychiatryPage): Array<[string, unknown]> {
+  const fields: Array<[string, unknown]> = page.fields.map(({ key, label }) => {
+    if (key === "reviewerId") return [label, row.reviewerName];
+    if (key === "facultyAttendees") return [label, row.facultyAttendeeNames];
+    if (key === "attendees") return [label, ["comm", "a_cme"].includes(row.section) ? row.attendeeNames : row.pgAttendeeNames];
+    if (key === "diagnosis" && row.section === "a_cp") return [label, row.values.diagnosis || psychiatrySessionTitle(row.values)];
+    return [label, row.values[key]];
+  });
+  if (page.reviewer === "hod" && row.reviewerName) {
+    fields.push([hodReviewerLabel(row), row.reviewerName]);
+  }
+  if (row.own === false && row.pgAttendeeNames === undefined && row.facultyAttendeeNames === undefined && !["comm", "a_cme"].includes(row.section)) {
+    fields.push(["Attended by", row.attendeeNames]);
+  }
+  if (row.section === "long" && !row.values.month) {
+    fields.push(["Date of admission", row.values.admittedAt], ["Date of discharge", row.values.dischargedAt]);
+    if (!row.values.admittedAt && !row.values.dischargedAt) {
+      fields.push(["When admitted", row.values.admission]);
+    }
+  }
+  if (!page.fields.some((item) => item.key === "date") && !row.values.month) {
+    fields.push(["Date", row.values.date]);
+  }
+  return fields;
 }
 
 function ReportFields({ fields }: { fields: Array<[string, unknown]> }) {
@@ -522,7 +769,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
       if (extra === "edit" && record.own && record.status !== "verified") return <EntryForm key={location} section={section} page={page} entry={record} existing={list} onSaved={saved} />;
       return <EntryDetails entry={record} page={page} />;
     }
-    return <div className="space-y-5">{section === "thesis" && <ThesisPage />}<WorkList key={section} section={section} page={page} records={list} /></div>;
+    return <div className="space-y-5">{section === "thesis" && <ThesisPageView hiddenMilestones={["dataCollectionStartDate", "dataCollectionEndDate"]} />}<WorkList key={section} section={section} page={page} records={list} /></div>;
   }
 
   const returned = bundle?.records.filter((row) => row.own && row.status === "rejected") ?? [];
@@ -611,7 +858,7 @@ export function PsychiatryReviewPage() {
     {rows?.length === 0 && <p className={box}>{history ? "No review history yet." : "No pending reviews."}</p>}
     {rows && rows.length > 0 && <ul className="space-y-3">{rows.map((row) => <li key={row.id} className={`${box} flex flex-wrap items-center justify-between gap-3`}>
       <div className="min-w-0 break-words"><h2 className="font-semibold">{psychiatryPages[row.section]?.title}</h2>
-        <p className="text-sm">{row.residentName} · {display(row.month ?? row.values.date ?? row.values.admittedAt)}</p>
+        <p className="text-sm">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-3"><Flag status={row.status} />
         <Button className="min-h-11" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
