@@ -1,0 +1,80 @@
+{
+  "features": {
+    "suggestLogbookCatalogOptions": true,
+    "procedureExperience": true,
+    "hideProcedureAge": true,
+    "academicActivityExtras": true,
+    "attendedConferences": true,
+    "hideHodQuarterlyAppraisal": false
+  },
+  "catalog": [
+    { "kind": "posting", "name": "Clinical Bacteriology" },
+    { "kind": "posting", "name": "Virology" },
+    { "kind": "posting", "name": "Mycology" },
+    { "kind": "posting", "name": "Parasitology" },
+    { "kind": "posting", "name": "Immunology and Serology" },
+    { "kind": "posting", "name": "Molecular Diagnostics" },
+    { "kind": "posting", "name": "Infection Prevention and Control" },
+    { "kind": "posting", "name": "Infectious Disease Clinical Posting" },
+    { "kind": "posting", "name": "Emergency Microbiology Laboratory" },
+    { "kind": "posting", "name": "District Residency Programme" },
+    { "kind": "case_category", "name": "Infectious Disease Case History" },
+    { "kind": "academic", "name": "Seminar" },
+    { "kind": "academic", "name": "Journal Club" },
+    { "kind": "academic", "name": "Infectious Disease Case Discussion" },
+    { "kind": "academic", "name": "Undergraduate Teaching" },
+    { "kind": "academic", "name": "Teaching Skills Assessment" },
+    { "kind": "academic", "name": "Research Discussion" },
+    { "kind": "academic", "name": "Critical Incident Reflection" },
+    { "kind": "competency_level", "name": "Observed / procedure seen", "value": "observed" },
+    { "kind": "competency_level", "name": "Assisted", "value": "assisted" },
+    { "kind": "competency_level", "name": "Performed under supervision", "value": "performed_under_supervision" },
+    { "kind": "competency_level", "name": "Performed independently", "value": "performed_independently" }
+  ],
+  "layout": {
+    "target": {
+      "college": "Kozhikode Medical College",
+      "name": "Microbiology",
+      "code": "MIC"
+    },
+    "studentNavOrder": [
+      "/postings",
+      "/cases",
+      "/procedures",
+      "/academics",
+      "/conferences",
+      "/milestones",
+      "/thesis",
+      "/certifications",
+      "/assessments",
+      "/attendance"
+    ],
+    "wording": {
+      "nav.postings": "Postings & District Residency",
+      "postings.unitTitle": "Posting / Rotation",
+      "postings.unitPhrase": "posting or rotation",
+      "postings.printColumn": "Posting / Rotation",
+      "postings.settingsSection": "Postings & District Residency",
+      "postings.settingsNoun": "Postings",
+      "nav.milestones": "Research, Thesis & Certifications",
+      "milestones.pageTitle": "Research, thesis and certifications"
+    },
+    "caseFields": [
+      { "key": "nmcClinicalHistory", "label": "Clinical history (de-identified)", "type": "textarea", "maxLength": 2000 },
+      { "key": "nmcLabInterpretation", "label": "Laboratory findings and interpretation", "type": "textarea", "maxLength": 2000 },
+      { "key": "nmcCaseFeedback", "label": "Case discussion and faculty feedback", "type": "textarea", "maxLength": 2000 },
+      { "key": "nmcCaseReflection", "label": "Learning reflection", "type": "textarea", "maxLength": 2000 }
+    ],
+    "procedures": [
+      { "group": "Bacteriology", "name": "Bacteriology microscopy and identification" },
+      { "group": "Bacteriology", "name": "Antimicrobial susceptibility interpretation" },
+      { "group": "Mycology", "name": "Mycology microscopy and identification" },
+      { "group": "Parasitology", "name": "Parasitology examination" },
+      { "group": "Virology", "name": "Virology diagnostic interpretation" },
+      { "group": "Immunology and Serology", "name": "Serology and immunology test interpretation" },
+      { "group": "Molecular Diagnostics", "name": "Molecular diagnostic test interpretation" },
+      { "group": "Laboratory Quality", "name": "Laboratory quality control" },
+      { "group": "Infection Prevention and Control", "name": "Healthcare-associated infection surveillance" }
+    ]
+  }
+}

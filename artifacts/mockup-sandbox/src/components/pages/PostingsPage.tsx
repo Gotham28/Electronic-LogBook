@@ -78,6 +78,7 @@ export function PostingsPage() {
   const [editId, setEditId] = React.useState<number | null>(null);
 
   const isFreeTextWard = Boolean(config?.enabledFeatures?.freeTextPostingUnit);
+  const showCatalogSuggestions = isFreeTextWard && config?.enabledFeatures?.suggestLogbookCatalogOptions === true;
   // Free-text postings still offer an optional supervisor and show the Supervisor and Status columns when this is on.
   const freeTextPostingSupervisor = Boolean(config?.enabledFeatures?.freeTextPostingSupervisor);
   const showAttachments = config?.enabledFeatures?.postingAttachments === true && !user?.isDemoMode;
@@ -162,7 +163,19 @@ export function PostingsPage() {
               <div className="space-y-2">
                 <Label>{postingLabelTitle}</Label>
                 {isFreeTextWard ? (
-                  <Input value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
+                  <>
+                    {showCatalogSuggestions && postingOptions.length > 0 && (
+                      <Select value="" onValueChange={setWard}>
+                        <SelectTrigger aria-label="Suggested rotations"><SelectValue placeholder="Choose a rotation or enter one below" /></SelectTrigger>
+                        <SelectContent>
+                          {postingOptions.map((option) => (
+                            <SelectItem key={option.id} value={option.value}>{option.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Input value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
+                  </>
                 ) : (
                   <>
                     {!postingOptions.length && <p className="text-xs text-helper">Your HOD has not configured postings yet.</p>}

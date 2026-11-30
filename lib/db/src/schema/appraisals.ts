@@ -1,4 +1,4 @@
-import { pgTable, uuid, timestamp, integer, text, varchar, date, boolean, check } from "drizzle-orm/pg-core";
+import { pgTable, uuid, timestamp, integer, text, varchar, date, boolean, check, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import { studentsTable } from "./students.js";
 import { usersTable } from "./users.js";
@@ -65,6 +65,7 @@ export const appraisalsTable = pgTable("appraisals", {
     )
     OR NULLIF(BTRIM(${table.remediationSuggestions}), '') IS NOT NULL
   `),
+  uniqueIndex("appraisals_student_quarter_year_unique").on(table.studentId, table.quarter, table.year),
 ]);
 
 export const appraisalsRelations = relations(appraisalsTable, ({ one }) => ({

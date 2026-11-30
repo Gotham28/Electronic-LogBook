@@ -10,14 +10,15 @@ import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  ResponsiveModal,
+  ResponsiveModalContent,
+  ResponsiveModalDescription,
+  ResponsiveModalFooter,
+  ResponsiveModalHeader,
+  ResponsiveModalTitle,
+  ResponsiveModalTrigger,
+} from "@/components/ui/responsive-modal";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -49,6 +50,7 @@ const emptyForm = () => ({ date: todayForInput(), category: "", subType: "", pat
   organSystem: "", clinicalFindings: "", competency: "" });
 
 export function ClinicalWorksPage() {
+  const isMobile = useIsMobile();
   const { config, clinicalWorkCategories, clinicalWorkSubtypes, competencyLevels, academicLogbook } = useDepartment();
   const user = React.useMemo(() => getCurrentUser(), []);
   const hideCaseNumber = isDemoMode();
@@ -212,15 +214,15 @@ export function ClinicalWorksPage() {
           <h2 className="page-title mt-1">Clinical work</h2>
           <p className="mt-2 max-w-2xl text-sm text-helper">Log each study or procedure you performed and send it to a faculty member for verification.</p>
         </div>
-        <Dialog open={open} onOpenChange={closeDialog}>
-          <DialogTrigger asChild>
+        <ResponsiveModal open={open} onOpenChange={closeDialog}>
+          <ResponsiveModalTrigger asChild>
             <Button disabled={clinicalWorkCategories.length === 0}><PlusCircle className="h-4 w-4" /> Log clinical work</Button>
-          </DialogTrigger>
-          <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 text-xl"><Stethoscope className="h-5 w-5 text-forest" /> {editStatus === "rejected" ? "Resubmit clinical work" : editId ? "Edit clinical work" : "New clinical work"}</DialogTitle>
-              <DialogDescription>{editStatus === "rejected" ? "Review the faculty feedback below, edit the details, and resubmit for verification." : "All fields are required."}</DialogDescription>
-            </DialogHeader>
+          </ResponsiveModalTrigger>
+          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-2xl">
+            <ResponsiveModalHeader>
+              <ResponsiveModalTitle className="flex items-center gap-2 text-xl"><Stethoscope className="h-5 w-5 text-forest" /> {editStatus === "rejected" ? "Resubmit clinical work" : editId ? "Edit clinical work" : "New clinical work"}</ResponsiveModalTitle>
+              <ResponsiveModalDescription>{editStatus === "rejected" ? "Review the faculty feedback below, edit the details, and resubmit for verification." : "All fields are required."}</ResponsiveModalDescription>
+            </ResponsiveModalHeader>
             <form onSubmit={submit} className="space-y-5">
               {editStatus === "rejected" && (
                 <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
@@ -255,7 +257,7 @@ export function ClinicalWorksPage() {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Date" htmlFor="cw-date"><Input id="cw-date" type="date" value={form.date} onChange={(e) => setField("date", e.target.value)} required /></Field>
-                <Field label="Case number" htmlFor="cw-case"><Input id="cw-case" value={form.caseNumber} onChange={(e) => setField("caseNumber", e.target.value)} required maxLength={160} /></Field>
+                <Field label="Case number" htmlFor="cw-case"><Input id="cw-case" inputMode="numeric" value={form.caseNumber} onChange={(e) => setField("caseNumber", e.target.value)} required maxLength={160} /></Field>
                 <Field label="Age" htmlFor="cw-age"><Input id="cw-age" value={form.patientAge} onChange={(e) => setField("patientAge", e.target.value)} placeholder="e.g. 45 years" required maxLength={160} /></Field>
                 <Field label="Sex" htmlFor="cw-sex">
                   <Select value={form.patientSex} onValueChange={(value) => setField("patientSex", value)}>
@@ -299,15 +301,22 @@ export function ClinicalWorksPage() {
                       </Field>
                     )}
                   </div>
-                  <Field label="Clinical Findings" htmlFor="cw-findings">
-                    <Textarea id="cw-findings" value={form.clinicalFindings}
-                      onChange={(e) => setField("clinicalFindings", e.target.value)}
-                      placeholder="Record what was found on the imaging study or procedure…"
-                      maxLength={5000} className="min-h-[80px] resize-y" />
-                  </Field>
+                  <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                    <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                      Clinical Findings (optional)
+                    </summary>
+                    <div className="mt-3 md:mt-0">
+                      <Field label="Clinical Findings" htmlFor="cw-findings">
+                        <Textarea id="cw-findings" value={form.clinicalFindings}
+                          onChange={(e) => setField("clinicalFindings", e.target.value)}
+                          placeholder="Record what was found on the imaging study or procedure…"
+                          maxLength={5000} className="min-h-[80px] resize-y" />
+                      </Field>
+                    </div>
+                  </details>
                 </>
               )}
-              <DialogFooter>
+              <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <Button type="button" variant="outline" onClick={() => closeDialog(false)} disabled={submitting}>Cancel</Button>
                 <Button 
                   type="submit" 
@@ -325,10 +334,10 @@ export function ClinicalWorksPage() {
                     "Send to faculty"
                   )}
                 </Button>
-              </DialogFooter>
+              </ResponsiveModalFooter>
             </form>
-          </DialogContent>
-        </Dialog>
+          </ResponsiveModalContent>
+        </ResponsiveModal>
       </div>
 
       {clinicalWorkCategories.length === 0 && (
@@ -397,7 +406,62 @@ export function ClinicalWorksPage() {
               <p className="max-w-sm text-sm text-helper">{logs.length === 0 ? "Use “Log clinical work” to add your first entry." : "Clear the search to see every entry."}</p>
             </div>
           ) : (
-              <Table>
+              <>
+                <div className="space-y-3 p-3 md:hidden">
+                  {filtered.map((log) => {
+                    const { category, subType } = label(log);
+                    return (
+                      <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
+                              <span className="font-bold text-ink">#{log.number}</span>
+                              <span>{formatLogbookDate(log.date)}</span>
+                              {!hideCaseNumber && log.caseNumber && <span className="font-semibold text-forest">· {log.caseNumber}</span>}
+                            </div>
+                            <p className="mt-1 font-semibold text-ink">{category}</p>
+                            {subType && <p className="text-xs text-helper">{subType}</p>}
+                            <p className="mt-1 text-xs text-soft-ink capitalize">
+                              {log.patientAge} / {log.patientSex}
+                              {log.supervisorName ? ` · ${log.supervisorName}` : ""}
+                            </p>
+                          </div>
+                          <div className="shrink-0">{statusBadge(log.status)}</div>
+                        </div>
+                        {log.status !== "pending" && log.facultyRemarks && (
+                          <p className={`truncate rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                            {log.facultyRemarks}
+                          </p>
+                        )}
+                        {(log.status === "rejected" || log.status === "pending") && (
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-line-soft/60">
+                            {log.status === "rejected" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="min-h-[44px] border-status-border text-status-foreground bg-status hover:bg-status hover:text-status-foreground font-semibold text-xs gap-1.5 px-3"
+                                onClick={() => startEdit(log)}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Resubmit
+                              </Button>
+                            ) : (
+                              <>
+                                <Button variant="outline" size="sm" aria-label={`Edit entry ${log.number}`} className="min-h-[44px] text-forest border-line-soft hover:bg-mist" onClick={() => startEdit(log)}>
+                                  <Edit3 className="mr-1.5 h-4 w-4" /> Edit
+                                </Button>
+                                <Button variant="ghost" size="sm" aria-label={`Delete entry ${log.number}`} className="min-h-[44px] text-status-foreground hover:bg-status hover:text-status-foreground" onClick={() => void remove(log.id)}>
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block">
+                  <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Number</TableHead>
@@ -455,7 +519,9 @@ export function ClinicalWorksPage() {
                   );
                 })}
               </TableBody>
-            </Table>
+                  </Table>
+                </div>
+              </>
           )}
         </CardContent>
       </Card>

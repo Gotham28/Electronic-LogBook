@@ -15,8 +15,14 @@ export async function loadPrintableRecord(id: number, demo: boolean, get: (path:
   ]);
 
   const appraisalRows = Array.isArray(appraisalsRes) ? appraisalsRes : appraisalsRes?.data;
-  if (scope.enrolled && !Array.isArray(appraisalRows)) throw new Error("Could not load quarterly appraisals.");
-  const review = scope.enrolled ? await get(previewPath) : null;
+  if (!Array.isArray(appraisalRows)) throw new Error("Could not load quarterly appraisals.");
+  const review = scope.enrolled ? await get(previewPath) : {
+    configured: false,
+    status: "Interim - no published completion policy",
+    gaps: ["No published completion policy or final decision is available for this department. This logbook record does not certify completion."],
+    months: [],
+    progress: { targets: [] },
+  };
   if (scope.enrolled) {
     const statuses = ["Review coverage not configured", "Suspended", "Interim", "Awaiting final review", "approved", "changes_requested"];
     const consistent = preview?.printToken && review?.printToken === preview.printToken && review.preview === preview.preview;

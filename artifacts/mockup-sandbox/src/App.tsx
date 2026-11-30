@@ -30,7 +30,7 @@ import { NameChangeNotificationPage } from "@/components/pages/NameChangeNotific
 import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SESSION_EXPIRED_EVENT, SESSION_USER_CHANGED_EVENT } from "@/lib/session";
 import { DEMO_SESSION_CHANGED_EVENT } from "@/lib/demoSession";
 import { DEMO_DEPARTMENT_CHANGED_EVENT, getDemoDepartmentProfile } from "@/lib/demoDepartments";
-import { apiGet, apiPost } from "@/lib/apiClient";
+import { apiGet, apiPost, fetchMeWithToken } from "@/lib/apiClient";
 import { DepartmentProvider, useDepartment } from "@/lib/department-context";
 import { startSessionKeepalive } from "@/lib/session-keepalive";
 
@@ -159,9 +159,10 @@ function App() {
   );
   const [authScreen, setAuthScreen] = useState<"login" | "register">("login");
   const [sessionExpired, setSessionExpired] = useState(false);
-  
-  const hasTokenInUrl = new URLSearchParams(window.location.search).has("impersonationToken");
-  const [checkingSession, setCheckingSession] = useState(!!getToken() || hasTokenInUrl);
+  const [impersonationError, setImpersonationError] = useState(false);
+
+  const isImpersonationHandoff = new URLSearchParams(window.location.search).get("impersonation") === "pending";
+  const [checkingSession, setCheckingSession] = useState(!!getToken() || isImpersonationHandoff);
 
   useEffect(() => {
     const syncCurrentUser = () => setCurrentUser(getCurrentUser());
@@ -193,24 +194,118 @@ function App() {
   
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
-    const impersonationToken = urlParams.get("impersonationToken");
-    
-    if (impersonationToken) {
-      saveToken(impersonationToken);
-      sessionStorage.setItem("elogbook-login-summary-pending", "true");
+    if (urlParams.has("impersonationToken")) {
       urlParams.delete("impersonationToken");
       const newUrl = window.location.pathname + (urlParams.toString() ? `?${urlParams.toString()}` : "") + window.location.hash;
       window.history.replaceState(null, "", newUrl);
     }
 
-    if (!getToken()) { setCurrentUser(null); setIsAuthenticated(false); setCheckingSession(false); return; }
-    
-    apiGet("/api/auth/me").then((user) => {
-      sessionStorage.setItem("elogbook-user", JSON.stringify(user));
-      window.sessionStorage.setItem("elogbook-authenticated", "true");
-      setCurrentUser(user);
-      setIsAuthenticated(true);
-    }).catch(() => { clearSession(); setCurrentUser(null); setIsAuthenticated(false); }).finally(() => setCheckingSession(false));
+    const stripImpersonationParam = () => {
+      const currentParams = new URLSearchParams(window.location.search);
+      if (currentParams.has("impersonation")) {
+        currentParams.delete("impersonation");
+        const cleanedUrl = window.location.pathname + (currentParams.toString() ? `?${currentParams.toString()}` : "") + window.location.hash;
+        window.history.replaceState(null, "", cleanedUrl);
+      }
+    };
+
+    const runBootstrap = () => {
+      if (!getToken()) { setCurrentUser(null); setIsAuthenticated(false); setCheckingSession(false); return; }
+
+      apiGet("/api/auth/me").then((user) => {
+        sessionStorage.setItem("elogbook-user", JSON.stringify(user));
+        window.sessionStorage.setItem("elogbook-authenticated", "true");
+        setCurrentUser(user);
+        setIsAuthenticated(true);
+      }).catch(() => { clearSession(); setCurrentUser(null); setIsAuthenticated(false); }).finally(() => setCheckingSession(false));
+    };
+
+    if (urlParams.get("impersonation") !== "pending") {
+      runBootstrap();
+      return;
+    }
+
+    let cancelled = false;
+    let settled = false;
+    let timeoutId: number | undefined;
+    const opener = window.opener;
+
+    const cleanup = () => {
+      window.removeEventListener("message", onMessage);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+
+    const failHandoff = () => {
+      if (cancelled) return;
+      clearSession();
+      stripImpersonationParam();
+      setCurrentUser(null);
+      setIsAuthenticated(false);
+      setImpersonationError(true);
+      setCheckingSession(false);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (
+        settled ||
+        cancelled ||
+        event.source !== opener ||
+        event.origin !== window.location.origin ||
+        event.data?.type !== "elogbook-impersonation-token" ||
+        typeof event.data.token !== "string"
+      ) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      window.opener = null;
+      const receivedToken = event.data.token;
+
+      fetchMeWithToken(receivedToken)
+        .then((me) => {
+          if (cancelled) return;
+          if (me?.impersonated !== true) {
+            failHandoff();
+            return;
+          }
+          saveToken(receivedToken);
+          sessionStorage.setItem("elogbook-login-summary-pending", "true");
+          stripImpersonationParam();
+          runBootstrap();
+        })
+        .catch(() => {
+          failHandoff();
+        });
+    };
+
+    if (!opener) {
+      failHandoff();
+      return;
+    }
+
+    window.addEventListener("message", onMessage);
+    // Outlast ~60 s API cold start on the admin tab's impersonate call; parent closes this tab on failure.
+    timeoutId = window.setTimeout(() => {
+      if (settled || cancelled) return;
+      settled = true;
+      cleanup();
+      window.opener = null;
+      failHandoff();
+    }, 120_000);
+
+    try {
+      opener.postMessage({ type: "elogbook-impersonation-ready" }, window.location.origin);
+    } catch {
+      settled = true;
+      cleanup();
+      window.opener = null;
+      failHandoff();
+    }
+
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
   }, []);
 
   useEffect(() => {
@@ -267,6 +362,12 @@ function App() {
     toast.error("Your session expired. Please sign in again.");
     setSessionExpired(false);
   }, [sessionExpired, isAuthenticated]);
+
+  useEffect(() => {
+    if (!impersonationError || isAuthenticated) return;
+    toast.error("This sign-in link is not valid. Please sign in.");
+    setImpersonationError(false);
+  }, [impersonationError, isAuthenticated]);
 
   if (previewPath) {
     return (

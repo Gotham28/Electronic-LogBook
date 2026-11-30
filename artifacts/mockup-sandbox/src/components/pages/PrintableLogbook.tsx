@@ -621,70 +621,20 @@ export function PrintableLogbook() {
         </div>
 
         {/* ── 9. Quarterly Appraisals ────────────────────── */}
-        {data.pilot ? <>
-          <section className="mb-16">
-            <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
-            {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
-              <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
-          </section>
-          <section><h2>{data.review.status==="approved"?"Final completion decision":"Interim Logbook Record"}</h2>
-            <p>{data.review.status}</p>{data.review.currentDecision && <p>Signer {data.review.currentDecision.signerId} · {formatLogbookDate(data.review.currentDecision.decidedAt)} · Policy {data.review.version}</p>}
-            {data.review.gaps?.map((gap:string)=><p key={gap}>{gap}</p>)}
-            {data.review.progress?.targets?.map((t:any)=><p key={t.targetKey}>{t.group} · {t.name}: {t.credited}/{t.required} credited, {t.remaining} remaining</p>)}
-            {data.review.months?.map((m:any)=><p key={m.month}>{m.month} · {m.status} · {m.signerId??"—"} · {m.date?formatLogbookDate(m.date):"—"}</p>)}</section>
-        </> : <>
-        <div className="mb-16 no-break">
+        {/* 9. Quarterly appraisals and non-certifying completion status */}
+        <section className="mb-16">
           <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
-          {(() => { const rows = data.appraisals; return !rows || rows.length === 0 ? <EmptySection /> : (
-            <div className="grid grid-cols-2 gap-4">
-              {rows.map((appr: any, i: number) => (
-                <div key={appr.id || i} className="rounded-xl border border-line-soft overflow-hidden bg-white shadow-sm p-4 text-xs">
-                  <div className="font-bold text-sm text-ink mb-2 border-b border-line-soft pb-2 flex justify-between items-center">
-                    <span>Q{appr.quarter} {appr.year}</span>
-                    <span className="text-[10px] font-normal text-helper uppercase">{formatLogbookDate(appr.appraisalDate)}</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2">
-                    <span className="text-helper">Patient Care:</span><span className="font-semibold text-ink text-right">{appr.patientCareGrade || "—"}</span>
-                    <span className="text-helper">Scholastic:</span><span className="font-semibold text-ink text-right">{appr.scholasticGrade || "—"}</span>
-                    <span className="text-helper">Prof. Attributes:</span><span className="font-semibold text-ink text-right">{appr.professionalAttributesGrade || "—"}</span>
-                  </div>
-                  {appr.facultyRemarks && (
-                    <div className="mt-3 pt-2 border-t border-line-soft italic text-soft-ink text-[10px]">
-                      "{appr.facultyRemarks}"
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ); })()}
-        </div>
-
-        {/* ── Final Declaration ────────────────────────── */}
-        <div className="break-before-page pt-10">
-          <div className="text-center mb-8">
-             <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-mist text-forest mb-4 shadow-sm border border-line-soft">
-               <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-             </div>
-             <h2 className="text-3xl font-bold text-ink">Final Verification</h2>
-          </div>
-          <div className="bg-mist border border-line-soft rounded-xl p-8 text-sm text-ink leading-loose space-y-5">
-             <p>This is to certify that <strong>{user?.name ?? "the resident"}</strong> (Registration No: <strong>{regNumber}</strong>) has satisfactorily fulfilled all the mandatory requirements for the <strong>{localStorage.getItem("logbook_course") || data.profile?.course || "MD/MS Program"}</strong> training program in the Department of <strong>{department}</strong> at <strong>{data.profile?.collegeName}</strong>.</p>
-             <p>All clinical cases, procedures, and academic activities recorded in this logbook have been personally performed or attended by the resident. The entries have been periodically evaluated, verified, and authenticated by the respective unit supervisors and the Head of Department.</p>
-             <p>The resident has demonstrated the necessary clinical competencies, professionalism, and ethical conduct required for the successful completion of the training period.</p>
-          </div>
-          
-          {/* Signature block */}
-          <div className="mt-32 grid grid-cols-3 gap-8 no-break">
-            {["Resident Signature", "Guide / Supervisor", "HOD Signature & Stamp"].map((label) => (
-              <div key={label} className="text-center">
-                <div className="h-14 border-b border-input mb-2" />
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-helper">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-              </>}
+          {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
+            <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
+        </section>
+        <section className="break-before-page rounded-xl border border-line-soft bg-white p-6">
+          <h2 className="text-xl font-semibold text-ink">{data.review.status === "approved" ? "Final completion decision" : "Interim Logbook Record"}</h2>
+          <p className="mt-2 font-medium">Status: {data.review.status}</p>
+          {data.review.currentDecision && <p>Decision recorded by user {data.review.currentDecision.signerId} on {formatLogbookDate(data.review.currentDecision.decidedAt)} · Policy version {data.review.version}</p>}
+          {data.review.gaps?.map((gap: string) => <p key={gap} className="mt-2">{gap}</p>)}
+          {data.review.progress?.targets?.map((target: any) => <p key={target.targetKey} className="mt-2">{target.group} · {target.name}: {target.credited}/{target.required} credited, {target.remaining} remaining</p>)}
+          {data.review.months?.map((month: any) => <p key={month.month} className="mt-1">{month.month} · {month.status} · {month.signerId ?? "No review yet"} · {month.date ? formatLogbookDate(month.date) : "-"}</p>)}
+        </section>
               </td>
             </tr>
           </tbody>

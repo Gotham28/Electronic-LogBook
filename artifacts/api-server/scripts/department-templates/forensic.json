@@ -1,0 +1,47 @@
+{
+  "features": {
+    "clinicalWorks": true,
+    "radiologyFields": false,
+    "attendedConferences": true,
+    "conferenceLevels": true
+  },
+  "catalog": [
+    {
+      "kind": "posting",
+      "name": "Forensic Science Laboratory"
+    },
+    {
+      "kind": "posting",
+      "name": "Finger Print Bureau"
+    },
+    {
+      "kind": "posting",
+      "name": "Chemical Examiners Laboratory"
+    },
+    {
+      "kind": "clinical_work_category",
+      "name": "Medicolegal autopsy"
+    },
+    {
+      "kind": "clinical_work_category",
+      "name": "Site autopsy / Scene examination"
+    },
+    {
+      "kind": "clinical_work_category",
+      "name": "Exhumation"
+    },
+    {
+      "kind": "competency_level",
+      "name": "Observed"
+    },
+    {
+      "kind": "competency_level",
+      "name": "Assisted"
+    },
+    {
+      "kind": "competency_level",
+      "name": "Performed"
+    }
+  ],
+  "postingSchedule": []
+}

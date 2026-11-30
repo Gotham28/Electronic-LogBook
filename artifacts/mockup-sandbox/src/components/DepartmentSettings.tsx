@@ -449,8 +449,9 @@ export function DepartmentSettings() {
         <p className="text-sm text-helper">Department of {data.department.name}</p>
       </div>
 
+      {!isDemoMode() && <CompletionPolicyEditor />}
+
       <div className="flex flex-wrap gap-3">
-        {!isDemoMode() && <CompletionPolicyEditor />}
         {totals.map(({ key, label, value }) => (
           <div key={key} className="flex flex-col justify-between rounded-xl border border-line-soft bg-white p-4 shadow-sm min-w-[12rem] flex-1">
             <p className="text-xs font-semibold text-soft-ink">{label}</p>

@@ -313,6 +313,67 @@ test("storage guard: refuses new uploads past 8 GB with 507", async () => {
   }
 });
 
+test("per-student quota: refuses uploads past 50 MB with 413, allows other students, and measures replacements net of the old file", async () => {
+  const STUDENT_CAP = 50 * 1024 * 1024;
+  const cappedStudentId = a.student20.studentId!;
+  const otherStudentId = a.student0.studentId!;
+  const seededIds: string[] = [];
+  try {
+    // 1. Student at the 50 MB cap gets 413 on a new upload, and storage receives nothing.
+    const fullCertId = await newCert(cappedStudentId);
+    seededIds.push(fullCertId);
+    await db.update(certificationsTable).set({ certificateFileSize: STUDENT_CAP }).where(eq(certificationsTable.id, fullCertId));
+
+    const nextCertId = await newCert(cappedStudentId);
+    seededIds.push(nextCertId);
+    const objectsBeforeCap = objects.size;
+    const atCap = await putFile(filePath(cappedStudentId, nextCertId), a.student20, JPEG());
+    console.log(`Per-student cap 413 new upload -> ${atCap.status} ${atCap.body?.message}`);
+    assert.equal(atCap.status, 413);
+    assert.equal(atCap.body?.message, "You have reached your certificate storage limit");
+    assert.equal(objects.size, objectsBeforeCap, "storage received nothing on per-student 413");
+
+    // 2. A second student in the same department can still upload (200).
+    const otherCertId = await newCert(otherStudentId);
+    seededIds.push(otherCertId);
+    const otherUpload = await putFile(filePath(otherStudentId, otherCertId), a.student0, JPEG());
+    console.log(`Same-dept second student 200 -> ${otherUpload.status}`);
+    assert.equal(otherUpload.status, 200);
+
+    // 3. Replacing a file while at/near the cap is measured net of the old file.
+    const mb = 1024 * 1024;
+    await db.update(certificationsTable).set({ certificateFileSize: 48 * mb }).where(eq(certificationsTable.id, fullCertId));
+    const replaceCertId = await newCert(cappedStudentId);
+    seededIds.push(replaceCertId);
+    // Seed 1 MB on replaceCertId -> total 49 MB (1 MB remaining headroom; old + headroom = 2 MB).
+    const initialUpload = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(mb));
+    console.log(`Per-student replace setup (49 MB / 50 MB) -> ${initialUpload.status}`);
+    assert.equal(initialUpload.status, 200);
+
+    // Replace 1 MB file with 2 MB file (equals old 1 MB + 1 MB headroom -> 50 MB exact) -> 200.
+    const replaceAtHeadroom = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb));
+    console.log(`Per-student replace within net headroom 200 -> ${replaceAtHeadroom.status}`);
+    assert.equal(replaceAtHeadroom.status, 200);
+
+    // Now at exact 50 MB cap (0 headroom). Replacing 2 MB with 2 MB -> 200.
+    const replaceSameSizeAtCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb));
+    console.log(`Per-student replace equal size at cap 200 -> ${replaceSameSizeAtCap.status}`);
+    assert.equal(replaceSameSizeAtCap.status, 200);
+
+    // Replacing 2 MB with 2 MB + 1 byte exceeds the 50 MB cap net of the old file -> 413, nothing new stored.
+    const objectsBeforeOverReplace = objects.size;
+    const replaceOverCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb + 1));
+    console.log(`Per-student replace over cap 413 -> ${replaceOverCap.status} ${replaceOverCap.body?.message}`);
+    assert.equal(replaceOverCap.status, 413);
+    assert.equal(replaceOverCap.body?.message, "You have reached your certificate storage limit");
+    assert.equal(objects.size, objectsBeforeOverReplace, "storage object count unchanged on 413 replace");
+  } finally {
+    for (const id of seededIds) {
+      await db.update(certificationsTable).set({ certificateFileSize: null }).where(eq(certificationsTable.id, id));
+    }
+  }
+});
+
 test("storage config fails closed, naming the missing variable and never a value", () => {
   for (const name of ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"]) {
     const env = { R2_ACCOUNT_ID: "x", R2_ACCESS_KEY_ID: "x", R2_SECRET_ACCESS_KEY: "x", R2_BUCKET_NAME: "x", [name]: "" };

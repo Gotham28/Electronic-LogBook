@@ -94,6 +94,65 @@ function isValidWeeklyDigest(data: unknown): data is WeeklyDigestResponse {
   return data.status === "pending";
 }
 
+type ParsedWeeklyDigestSummary = {
+  approvedResidents: number;
+  verifiedLogs: number;
+  pendingLogs: number;
+  rejectedLogs: number;
+  nextStep: string;
+};
+
+function parseWeeklyDigestSummary(summary: string): ParsedWeeklyDigestSummary | null {
+  const match = /^Approved residents: (\d+)\. Logs: (\d+) verified, (\d+) pending, (\d+) rejected\.\s*(.+)$/.exec(summary.trim());
+  if (!match) return null;
+
+  const [approvedResidents, verifiedLogs, pendingLogs, rejectedLogs] = match.slice(1, 5).map(Number);
+  if (![approvedResidents, verifiedLogs, pendingLogs, rejectedLogs].every(Number.isSafeInteger)) return null;
+
+  return { approvedResidents, verifiedLogs, pendingLogs, rejectedLogs, nextStep: match[5] };
+}
+
+function WeeklyDigestSummary({ summary }: { summary: string }) {
+  const parsed = parseWeeklyDigestSummary(summary);
+
+  if (!parsed) {
+    return (
+      <div className="space-y-3">
+        <p className="rounded-xl border border-line-soft bg-white px-4 py-3 text-sm leading-relaxed text-ink">
+          {summary}
+        </p>
+      </div>
+    );
+  }
+
+  const metrics = [
+    { label: "Approved residents", value: parsed.approvedResidents, icon: Users, color: "text-forest", surface: "bg-forest/5", border: "border-forest/15" },
+    { label: "Verified logs", value: parsed.verifiedLogs, icon: CheckCircle2, color: "text-emerald-700", surface: "bg-emerald-50", border: "border-emerald-100" },
+    { label: "Pending logs", value: parsed.pendingLogs, icon: Clock, color: "text-amber-700", surface: "bg-amber-50", border: "border-amber-100" },
+    { label: "Rejected logs", value: parsed.rejectedLogs, icon: XCircle, color: "text-rose-700", surface: "bg-rose-50", border: "border-rose-100" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {metrics.map(({ label, value, icon: Icon, color, surface, border }) => (
+          <div key={label} className={"rounded-xl border " + border + " " + surface + " p-3"}>
+            <div className={"flex items-center gap-2 text-xs font-medium " + color}>
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span>{label}</span>
+            </div>
+            <p className={"mt-2 text-2xl font-semibold leading-none " + color}>{value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-line-soft bg-white px-4 py-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-forest">Suggested focus</p>
+        <p className="mt-1 text-sm leading-relaxed text-ink">{parsed.nextStep}</p>
+      </div>
+    </div>
+  );
+}
+
 function formatDigestSnapshotDate(generatedAt: string): string {
   try {
     const date = new Date(generatedAt);
@@ -434,41 +493,42 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
 
         <TabsContent value="mentees" className="pt-4">
           {activeDigest && (
-            <Card className="mb-4 border-line-soft bg-white shadow-sm">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base font-semibold">This week</CardTitle>
+            <Card className="mb-5 overflow-hidden border-line-soft bg-white shadow-sm">
+              <div aria-hidden="true" className="h-1 bg-gradient-to-r from-forest via-emerald-500 to-teal-400" />
+              <CardHeader className="flex flex-col justify-between gap-3 pb-3 sm:flex-row sm:items-start">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-base font-semibold">Department weekly digest</CardTitle>
+                    <Badge variant="secondary">Mochi</Badge>
+                  </div>
+                  <p className="mt-1 text-sm text-helper">A weekly snapshot and suggested focus for your department.</p>
+                </div>
+                {activeDigest.status === "ready" && (
+                  <span className="shrink-0 rounded-full bg-forest/5 px-3 py-1 text-xs text-helper">
+                    Updated {formatDigestSnapshotDate(activeDigest.generatedAt)}
+                  </span>
+                )}
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-0">
                 {activeDigest.status === "loading" && (
-                  <p role="status" className="text-sm text-helper">
-                    Loading this week’s Mochi digest…
-                  </p>
+                  <div role="status" className="rounded-xl border border-line-soft bg-white px-4 py-3 text-sm text-helper">
+                    Preparing the weekly snapshot...
+                  </div>
                 )}
                 {activeDigest.status === "pending" && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm text-soft-ink">Mochi is preparing this week’s digest.</p>
-                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>
-                      Check again
-                    </Button>
+                  <div className="flex flex-col gap-3 rounded-xl border border-line-soft bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm text-soft-ink">Mochi is preparing this week's snapshot.</p>
+                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>Check again</Button>
                   </div>
                 )}
                 {activeDigest.status === "error" && (
-                  <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-status-foreground">
-                      This week’s Mochi digest is unavailable.
-                    </p>
-                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>
-                      Try again
-                    </Button>
+                  <div role="alert" className="flex flex-col gap-3 rounded-xl border border-status-border bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="text-sm font-medium text-status-foreground">This week's Mochi digest is unavailable.</p>
+                    <Button size="sm" variant="outline" onClick={retryWeeklyDigest}>Try again</Button>
                   </div>
                 )}
                 {activeDigest.status === "ready" && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-ink leading-relaxed">{activeDigest.summary}</p>
-                    <p className="text-xs text-helper">
-                      Snapshot from {formatDigestSnapshotDate(activeDigest.generatedAt)}
-                    </p>
-                  </div>
+                  <WeeklyDigestSummary summary={activeDigest.summary} />
                 )}
               </CardContent>
             </Card>
@@ -542,7 +602,43 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                   {!roster?.students.length ? (
                     <p className="p-6 text-center text-sm text-helper">No students in this department.</p>
                   ) : (
-                    <Table>
+                    <>
+                      <div className="space-y-3 p-3 md:hidden">
+                        {filteredStudents.map((s, index) => (
+                          <div
+                            key={s.id}
+                            className={`rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5 ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                            style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-ink truncate">{s.fullName}</p>
+                                <p className="text-xs font-mono text-helper">{s.registrationNumber}{s.batch ? ` · Batch ${s.batch}` : ""}</p>
+                                <p className="text-xs text-helper truncate">{s.email}</p>
+                              </div>
+                              <Badge variant={s.status === "approved" ? "default" : "secondary"} className="shrink-0 capitalize text-xs">{s.status}</Badge>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              {s.completion !== null && s.completion !== undefined && (
+                                <CompletionRing value={s.completion} />
+                              )}
+                              <div className="text-[11px] leading-5 text-helper">
+                                {!config?.enabledFeatures?.hideCaseLogs && <p>{config?.requiredCases !== null && config?.requiredCases !== undefined ? `${s.verified?.cases ?? 0}/${s.targets?.cases ?? 0} cases` : `${s.verified?.cases ?? 0} cases verified`}</p>}
+                                {!config?.enabledFeatures?.hideProcedureLogs && <p>{"procedureCredit" in s ? (s.procedureCredit ? `${s.procedureCredit.creditedTowardTotal}/${s.procedureCredit.requiredTotal} procedure credits · ${s.procedureCredit.remainingTotal} remaining` : "Procedure targets not configured") : config?.requiredProcedures !== null && config?.requiredProcedures !== undefined ? `${s.verified?.procedures ?? 0}/${s.targets?.procedures ?? 0} procedures` : `${s.verified?.procedures ?? 0} procedures verified`}</p>}
+                                {config?.enabledFeatures?.clinicalWorks && <p>{s.targets?.clinicalWork ? `${s.verified?.clinicalWork ?? 0}/${s.targets.clinicalWork} clinical work` : `${s.verified?.clinicalWork ?? 0} clinical work verified`}</p>}
+                                <p>{config?.requiredAcademic !== null && config?.requiredAcademic !== undefined ? `${s.verified?.academics ?? 0}/${s.targets?.academics ?? 0} academics` : `${s.verified?.academics ?? 0} academics verified`}</p>
+                              </div>
+                            </div>
+                            <div className="flex justify-end pt-1 border-t border-line-soft/60">
+                              <Button size="sm" variant="outline" onClick={() => s.status === "rejected" ? reactivateUser(s.id, s.fullName) : removeUser(s.id, s.fullName)} className="min-h-[44px] text-status-foreground border-forest hover:bg-status">
+                                <XCircle className="h-4 w-4 mr-1" /> {s.status === "rejected" ? "Reactivate" : "Deactivate"}
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="hidden md:block">
+                        <Table>
                       <TableHeader className="bg-mist">
                         <TableRow>
                           <TableHead>Reg. No.</TableHead>
@@ -587,7 +683,9 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
+                        </Table>
+                      </div>
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -603,7 +701,27 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                   {!roster?.professors.length ? (
                     <p className="p-6 text-center text-sm text-helper">No faculty in this department.</p>
                   ) : (
-                    <Table>
+                    <>
+                      <div className="space-y-3 p-3 md:hidden">
+                        {roster.professors.map((p) => (
+                          <div key={p.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-ink truncate">{p.fullName}</p>
+                                <p className="text-xs text-helper truncate">{p.email}</p>
+                              </div>
+                              <Badge variant={p.status === "approved" ? "default" : "secondary"} className="shrink-0 capitalize text-xs">{p.status}</Badge>
+                            </div>
+                            <div className="flex justify-end pt-1 border-t border-line-soft/60">
+                              <Button size="sm" variant="outline" onClick={() => p.status === "rejected" ? reactivateUser(p.id, p.fullName) : removeUser(p.id, p.fullName)} className="min-h-[44px] text-status-foreground border-forest hover:bg-status">
+                                <XCircle className="h-4 w-4 mr-1" /> {p.status === "rejected" ? "Reactivate" : "Deactivate"}
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="hidden md:block">
+                        <Table>
                       <TableHeader className="bg-mist">
                         <TableRow>
                           <TableHead>Full Name</TableHead>
@@ -630,7 +748,9 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
+                        </Table>
+                      </div>
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -649,7 +769,38 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
               ) : pendingStudents.length === 0 ? (
                 <p className="p-6 text-center text-sm text-helper">No pending student registrations.</p>
               ) : (
-                <Table>
+                <>
+                  <div className="space-y-3 p-3 md:hidden">
+                    {pendingStudents.map((student) => (
+                      <div key={student.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink">{student.fullName}</p>
+                          <p className="text-xs font-bold text-forest">{student.registrationNumber}</p>
+                          <p className="text-xs text-helper truncate">{student.email}</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs text-helper">
+                          <div>
+                            <span className="font-medium text-ink">{student.department || student.specialty}</span>
+                            <p>Batch {student.batch}</p>
+                          </div>
+                          <div>
+                            <p>Joined {formatLogbookDate(student.dateOfJoining)}</p>
+                            {student.kuhsId && <p className="font-mono">{student.kuhsId}</p>}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-line-soft/60">
+                          <Button data-tour="hod-approve-student" size="sm" className="min-h-[44px]" onClick={() => approveStudent(student.id)}>
+                            <CheckCircle2 className="h-4 w-4 mr-1.5" /> Approve
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => rejectStudent(student.id)} className="min-h-[44px] text-status-foreground border-status-border hover:bg-status">
+                            <XCircle className="h-4 w-4 mr-1.5" /> Reject
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="hidden md:block">
+                    <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Registration No.</TableHead>
@@ -683,7 +834,9 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
+                    </Table>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>

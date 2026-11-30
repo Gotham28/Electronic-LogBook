@@ -30,12 +30,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ResponsiveModal,
+  ResponsiveModalContent,
+  ResponsiveModalDescription,
+  ResponsiveModalHeader,
+  ResponsiveModalTitle,
+} from "@/components/ui/responsive-modal";
 import { DemoCount, DemoProgress, useDemoMotionEnabled } from "@/components/DemoMotion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -905,12 +905,12 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 pt-2">
+                    <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-20 -mx-4 grid grid-cols-2 gap-3 border-t border-line-soft bg-white/95 p-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:pt-2">
                       <Button
                         onClick={handleReject}
                         disabled={isSubmitting}
                         variant="outline"
-                        className="border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
+                        className="min-h-[44px] border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
                       >
                         <XCircle className="h-4 w-4" /> Request Revision
                       </Button>
@@ -918,7 +918,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                         onClick={handleApprove}
                         disabled={isSubmitting}
                         data-tour="review-approve"
-                        className="bg-forest hover:bg-forest text-white text-xs font-semibold gap-1"
+                        className="min-h-[44px] bg-forest hover:bg-forest text-white text-xs font-semibold gap-1"
                       >
                         <CheckCircle2 className="h-4 w-4" /> Verify &amp; Next
                       </Button>
@@ -949,7 +949,50 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
               <CardTitle className="text-base font-bold text-ink">All PG Students Progress</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
+              <div className="space-y-3 p-3 md:hidden">
+                {mentees.map((m: any, index: number) => (
+                  <div
+                    key={m.id}
+                    className={`rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-3 ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                    style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-ink truncate">{m.name}</p>
+                        <p className="text-xs text-helper">{m.registrationNumber}</p>
+                      </div>
+                      <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>
+                    </div>
+                    <div className="space-y-1">
+                      {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
+                        <>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-helper">Requirement Progress</span>
+                            <span className="font-semibold text-ink"><DemoCount value={m.overallCompletion} suffix="%" /></span>
+                          </div>
+                          <DemoProgress value={m.overallCompletion} className="h-2" />
+                        </>
+                      ) : (
+                        <p className="text-xs text-helper">Requirement Progress: Not configured</p>
+                      )}
+                    </div>
+                    <Button
+                      data-tour={index === 0 ? "faculty-view-logbook" : undefined}
+                      onClick={() => {
+                        setSelectedMentee(m);
+                        toast.info(`Opening Logbook for ${m.name}`);
+                      }}
+                      size="sm"
+                      variant="outline"
+                      className="w-full min-h-[44px] text-xs text-forest border-line font-semibold gap-1.5"
+                    >
+                      <BookOpen className="h-4 w-4" /> View Logbook
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block">
+                <Table>
                 <TableHeader className="bg-mist">
                   <TableRow>
                     <TableHead className="text-xs font-semibold">Resident Name</TableHead>
@@ -996,6 +1039,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                   ))}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -1136,25 +1180,25 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
         )}
       </Tabs>
 
-      {/* Mentee Detailed Logbook Inspector Dialog Modal */}
-      <Dialog open={!!selectedMentee} onOpenChange={() => {
+      {/* Mentee Detailed Logbook Inspector Modal */}
+      <ResponsiveModal open={!!selectedMentee} onOpenChange={() => {
         setSelectedMentee(null);
         setLogFilter(null);
         setDialogTab("progress");
       }}>
-        <DialogContent className="sm:max-w-[900px] max-h-[85vh] overflow-y-auto bg-white">
+        <ResponsiveModalContent className="sm:max-w-[900px] max-h-[85vh] overflow-y-auto bg-white">
           {selectedMentee && (
             <div className="space-y-4">
-              <DialogHeader className="border-b border-line-soft pb-3">
-                <DialogTitle className="text-ink flex items-center justify-between">
+              <ResponsiveModalHeader className="border-b border-line-soft pb-3">
+                <ResponsiveModalTitle className="text-ink flex items-center justify-between">
                   <span className="flex items-center gap-2">
                     <BookOpen className="h-5 w-5 text-forest" /> Logbook Record: {selectedMentee.name}
                   </span>
-                </DialogTitle>
-                <DialogDescription className="text-helper">
+                </ResponsiveModalTitle>
+                <ResponsiveModalDescription className="text-helper">
                   Registration: {selectedMentee.registrationNumber}
-                </DialogDescription>
-              </DialogHeader>
+                </ResponsiveModalDescription>
+              </ResponsiveModalHeader>
 
               {selectedMentee.overallCompletion !== null && selectedMentee.overallCompletion !== undefined && (
                 <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
@@ -2047,8 +2091,8 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
               </Tabs>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+        </ResponsiveModalContent>
+      </ResponsiveModal>
     </div>
   );
 }

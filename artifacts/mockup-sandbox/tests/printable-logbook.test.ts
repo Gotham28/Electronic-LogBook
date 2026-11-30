@@ -17,8 +17,11 @@ function fixtures(scope: boolean[], reviews: unknown[], sections: Record<string,
     return data[key];
   };
 }
-test("an unenrolled resident keeps the existing printout and a mid-load enrolment requires a retry",async()=>{
-  assert.equal((await loadPrintableRecord(4,false,fixtures([false,false],[]))).pilot,false);
+test("an unenrolled resident keeps the interim PDF and a mid-load enrolment requires a retry",async()=>{
+  const record = await loadPrintableRecord(4,false,fixtures([false,false],[]));
+  assert.equal(record.pilot,false);
+  assert.equal(record.review.status,"Interim - no published completion policy");
+  assert.match(record.review.gaps[0],/does not certify completion/);
   await assert.rejects(loadPrintableRecord(4,false,fixtures([false,true],[])));
 });
 test("interim, suspended, awaiting review and an unconfigured cohort can print their recorded state",async()=>{
