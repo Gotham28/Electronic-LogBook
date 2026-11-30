@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { SHORT_CASE_ACTIVITIES, SHORT_CASE_CATEGORY, SHORT_CASE_REFERRALS, SHORT_CASE_SETTINGS, SHORT_CASE_TAGS, resolvePsychiatryDiagnosis, psychiatryDiagnosisLabel, psychiatryAdditionalDiagnosisLimit, psychiatryDiagnosisTextLimit, readPsychiatryAdditionalDiagnoses, isPsychiatryShortCase, type PsychiatryShortCase } from "@workspace/api-zod";
+import {
+  PSYCHIATRY_UNITS, SHORT_CASE_ACTIVITIES, SHORT_CASE_CATEGORY, SHORT_CASE_REFERRALS, SHORT_CASE_SETTINGS, SHORT_CASE_TAGS,
+  resolvePsychiatryDiagnosis, psychiatryDiagnosisLabel, psychiatryAdditionalDiagnosisLimit, psychiatryDiagnosisTextLimit,
+  readPsychiatryAdditionalDiagnoses, isPsychiatryShortCase, psychiatryActivityLabel, normalizePsychiatryOther,
+  psychiatryOtherPrefix, psychiatryOtherTextLimit, psychiatryOtherMaxCount, type PsychiatryShortCase,
+} from "@workspace/api-zod";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { localDateValue } from "@/lib/quarterly-appraisal";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -26,8 +32,29 @@ type CaseEntry = {
   customFields: Record<string, string>;
 };
 
-type Form = PsychiatryShortCase & { additionalDiagnosisCodes: string[]; medicalDiagnosis: string; age: string; sex: CaseEntry["patientGender"] | ""; plan: string; consultant: string; learningPoint: string };
-const initialForm: Form = { seenIn: "OPD", diagnosisCode: "", additionalDiagnosisCodes: [], medicalDiagnosis: "", tags: [], activities: [], referredFrom: "", age: "", sex: "", plan: "", consultant: "", learningPoint: "" };
+type Form = Omit<PsychiatryShortCase, "unit"> & {
+  unit: NonNullable<PsychiatryShortCase["unit"]> | "";
+  additionalDiagnosisCodes: string[];
+  medicalDiagnosis: string;
+  age: string;
+  sex: CaseEntry["patientGender"] | "";
+  consultant: string;
+  learningPoint: string;
+};
+const initialForm: Form = {
+  seenIn: "OPD",
+  diagnosisCode: "",
+  additionalDiagnosisCodes: [],
+  medicalDiagnosis: "",
+  tags: [],
+  activities: [],
+  referredFrom: "",
+  unit: "",
+  age: "",
+  sex: "",
+  consultant: "",
+  learningPoint: "",
+};
 const statusLabels = { pending: "Pending", verified: "Verified", rejected: "Returned" };
 const selectStyle = "h-10 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm";
 
@@ -35,17 +62,61 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1.5 text-sm font-medium"><span>{label}</span>{children}</label>;
 }
 
-function Chips<T extends string>({ label, options, selected, onToggle }: { label: string; options: readonly T[]; selected: readonly T[]; onToggle: (value: T) => void }) {
+function Chips<T extends string>({ label, options, selected, onToggle, allowOther = false }: { label: string; options: readonly T[]; selected: readonly T[]; onToggle: (value: T) => void; allowOther?: boolean }) {
+  const [otherText, setOtherText] = useState("");
+  const [otherError, setOtherError] = useState("");
+  const customSelected = allowOther ? selected.filter((item) => !options.includes(item) && item.startsWith(psychiatryOtherPrefix)) : [];
+  function addOther() {
+    const trimmed = otherText.trim();
+    if (!trimmed) return;
+    if (trimmed.includes(",")) { setOtherError("Commas are not allowed."); return; }
+    if (trimmed.length > psychiatryOtherTextLimit) { setOtherError(`At most ${psychiatryOtherTextLimit} characters.`); return; }
+    const next = `${psychiatryOtherPrefix}${trimmed}` as T;
+    if (selected.includes(next)) { setOtherText(""); setOtherError(""); return; }
+    if (selected.filter((item) => item.startsWith(psychiatryOtherPrefix)).length >= psychiatryOtherMaxCount) {
+      setOtherError(`At most ${psychiatryOtherMaxCount} custom entries.`);
+      return;
+    }
+    onToggle(next);
+    setOtherText("");
+    setOtherError("");
+  }
   return <fieldset className="space-y-2"><legend className="text-sm font-medium">{label}</legend>
-    <div className="flex flex-wrap gap-2">{options.map((option) => <button key={option} type="button" aria-pressed={selected.includes(option)} onClick={() => onToggle(option)}
+    <div className="flex flex-wrap gap-2">{[...options, ...customSelected].map((option) => <button key={option} type="button" aria-pressed={selected.includes(option)} onClick={() => onToggle(option)}
       className="rounded-full border border-teal-200 bg-white px-3 py-1.5 text-sm text-teal-900 hover:bg-teal-50 aria-pressed:border-teal-600 aria-pressed:bg-teal-600 aria-pressed:text-white">
-      {option}
+      {psychiatryActivityLabel(option)}
     </button>)}</div>
+    {allowOther && <div className="space-y-1 pt-1">
+      <div className="flex gap-2">
+        <Input
+          className="h-9 max-w-xs rounded-[10px] border-[#d9e6e2]"
+          placeholder="Add other"
+          aria-label={`Add other ${label.toLowerCase()}`}
+          maxLength={psychiatryOtherTextLimit}
+          value={otherText}
+          onChange={(event) => { setOtherText(event.target.value); if (otherError) setOtherError(""); }}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addOther(); } }}
+        />
+        <Button type="button" variant="outline" size="sm" onClick={addOther}>Add</Button>
+      </div>
+      {otherError && <p role="alert" className="text-xs text-rose-700">{otherError}</p>}
+    </div>}
   </fieldset>;
 }
 
 function toggle<T>(current: T[], value: T) {
   return current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+}
+
+function parseStoredChips(raw: string | undefined, allowed: readonly string[]) {
+  return (raw ?? "")
+    .split(", ")
+    .map((item) => item.trim())
+    .filter((item) => allowed.includes(item) || Boolean(normalizePsychiatryOther(item)));
+}
+
+function formatChipList(raw?: string) {
+  return raw ? raw.split(", ").map(psychiatryActivityLabel).join(", ") : "";
 }
 
 function formFor(entry?: CaseEntry): Form {
@@ -56,11 +127,12 @@ function formFor(entry?: CaseEntry): Form {
     diagnosisCode: values.psychiatryDiagnosisCode ?? "",
     additionalDiagnosisCodes: readPsychiatryAdditionalDiagnoses(values.psychiatryAdditionalDiagnosisCodes),
     medicalDiagnosis: values.psychiatryMedicalDiagnosis ?? "",
-    tags: SHORT_CASE_TAGS.filter((option) => values.psychiatryTags?.split(", ").includes(option)),
-    activities: SHORT_CASE_ACTIVITIES.filter((option) => values.psychiatryActivities?.split(", ").includes(option)),
+    tags: parseStoredChips(values.psychiatryTags, SHORT_CASE_TAGS),
+    activities: parseStoredChips(values.psychiatryActivities, SHORT_CASE_ACTIVITIES),
     referredFrom: SHORT_CASE_REFERRALS.find((option) => option === values.psychiatryReferredFrom) ?? "",
+    unit: PSYCHIATRY_UNITS.find((option) => option === values.psychiatryUnit) ?? "",
     age: entry.patientAge, sex: entry.patientGender,
-    plan: entry.managementPlan ?? "", consultant: String(entry.supervisorId ?? ""), learningPoint: entry.learningPoints ?? "",
+    consultant: String(entry.supervisorId ?? ""), learningPoint: entry.learningPoints ?? "",
   };
 }
 
@@ -89,14 +161,18 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
     if (!diagnosis || form.additionalDiagnosisCodes.some((code) => !resolvePsychiatryDiagnosis(code))) {
       setError("Choose or enter a diagnosis for each psychiatric diagnosis field."); return;
     }
+    if (!form.unit) {
+      setError("Select a unit."); return;
+    }
     const endpoint = `/api/students/${studentId}/case-logs`;
     const payload = {
       date: entry?.date ?? localDateValue(), category: SHORT_CASE_CATEGORY,
       patientAge: form.age, patientGender: form.sex,
       supervisorId: Number(form.consultant), diagnosisFinal: psychiatryDiagnosisLabel(diagnosis),
-      managementPlan: form.plan, learningPoints: form.learningPoint,
+      ...(entry?.managementPlan != null ? { managementPlan: entry.managementPlan } : {}),
+      learningPoints: form.learningPoint,
       psychiatryShortCase: { seenIn: form.seenIn, diagnosisCode: diagnosis.code, additionalDiagnosisCodes: form.additionalDiagnosisCodes,
-        medicalDiagnosis: form.medicalDiagnosis, tags: form.tags, activities: form.activities, referredFrom: form.referredFrom },
+        medicalDiagnosis: form.medicalDiagnosis, tags: form.tags, activities: form.activities, referredFrom: form.referredFrom, unit: form.unit },
     };
     setSaving(true);
     setError("");
@@ -135,17 +211,27 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       <Button type="button" variant="outline" disabled={form.additionalDiagnosisCodes.length >= psychiatryAdditionalDiagnosisLimit}
         onClick={() => update("additionalDiagnosisCodes", [...form.additionalDiagnosisCodes, ""])}>Add another psychiatric diagnosis</Button>
       <Field label="Medical diagnosis (optional)"><Input value={form.medicalDiagnosis} maxLength={psychiatryDiagnosisTextLimit} onChange={(event) => update("medicalDiagnosis", event.target.value)} /></Field>
-      <Chips label="Tags (select all that apply)" options={SHORT_CASE_TAGS} selected={form.tags} onToggle={(value) => update("tags", toggle(form.tags, value))} />
-      <Chips label="What you did" options={SHORT_CASE_ACTIVITIES} selected={form.activities} onToggle={(value) => update("activities", toggle(form.activities, value))} />
-      <Field label="Plan (one line)"><Input className="rounded-[10px] border-[#d9e6e2]" maxLength={1000} value={form.plan} onChange={(event) => update("plan", event.target.value)} /></Field>
-      <div className="grid gap-3 sm:grid-cols-2"><Field label="Referred from (optional)"><select className={selectStyle} value={form.referredFrom} onChange={(event) => update("referredFrom", event.target.value as Form["referredFrom"])}>
+      <Chips label="Tags" options={SHORT_CASE_TAGS} selected={form.tags} onToggle={(value) => update("tags", toggle(form.tags, value))} allowOther />
+      <Chips label="What you did" options={SHORT_CASE_ACTIVITIES} selected={form.activities} onToggle={(value) => update("activities", toggle(form.activities, value))} allowOther />
+      <Field label="Referred from (optional)"><select className={selectStyle} value={form.referredFrom} onChange={(event) => update("referredFrom", event.target.value as Form["referredFrom"])}>
         <option value="">Select</option>{SHORT_CASE_REFERRALS.map((name) => <option key={name}>{name}</option>)}
       </select></Field>
-      <Field label="Consultant"><select required className={selectStyle} value={form.consultant} onChange={(event) => update("consultant", event.target.value)}>
-        <option value="">{faculty ? "Select a consultant" : "Loading consultants…"}</option>
-        {faculty?.map((person) => <option value={person.id} key={person.id}>{person.name ?? person.fullName}</option>)}
-      </select></Field></div>
-      <Field label="Learning point (optional)"><Input className="rounded-[10px] border-[#d9e6e2]" maxLength={1000} value={form.learningPoint} onChange={(event) => update("learningPoint", event.target.value)} /></Field>
+      {entry?.managementPlan && (
+        <dl className="rounded-lg border border-teal-100 bg-teal-50/40 p-3 text-sm">
+          <dt className="text-xs font-semibold uppercase text-slate-600">Management plan (earlier entry)</dt>
+          <dd className="mt-1 whitespace-pre-wrap break-words">{entry.managementPlan}</dd>
+        </dl>
+      )}
+      <Field label="Management / learning outcome"><Textarea className="rounded-[10px] border-[#d9e6e2]" maxLength={4000} value={form.learningPoint} onChange={(event) => update("learningPoint", event.target.value)} /></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Unit"><select required className={selectStyle} value={form.unit} onChange={(event) => update("unit", event.target.value as Form["unit"])}>
+          <option value="">Select a unit</option>{PSYCHIATRY_UNITS.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select></Field>
+        <Field label="Consultant"><select required className={selectStyle} value={form.consultant} onChange={(event) => update("consultant", event.target.value)}>
+          <option value="">{faculty ? "Select a consultant" : "Loading consultants…"}</option>
+          {faculty?.map((person) => <option value={person.id} key={person.id}>{person.name ?? person.fullName}</option>)}
+        </select></Field>
+      </div>
       <Button type="submit" disabled={saving || !faculty} className="bg-teal-700 text-white hover:bg-teal-800">{saving ? "Saving…" : "Save"}</Button>
     </form>
   </>;
@@ -181,7 +267,7 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
         <p role="alert">This short case is unavailable for editing. <Link className="underline" href={SHORT_CASES_PATH}>Return to Short cases</Link></p>
     ) : <>
       <div className="mb-5 flex items-start justify-between gap-4">
-        <div><h1 className="text-3xl font-bold">Short cases</h1><p className="mt-1 text-sm text-slate-600">One-visit clinical entries</p></div>
+        <div><h1 className="text-3xl font-bold">Short cases</h1></div>
         <Button asChild className="bg-teal-700 text-white hover:bg-teal-800"><Link href={`${SHORT_CASES_PATH}/new`}>Add short case</Link></Button>
       </div>
       <div className="overflow-x-auto rounded-xl border border-teal-200 bg-white">
@@ -190,7 +276,7 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
             <thead className="bg-teal-50 text-xs uppercase tracking-wide text-teal-950"><tr>{["Date", "Seen in", "Diagnosis", "Tags", "What you did", "Status", "Actions"].map((label) => <th key={label} className="px-3 py-3">{label}</th>)}</tr></thead>
             <tbody>{entries.map((row) => <tr key={row.id} className="border-t border-teal-100 align-top">
               <td className="whitespace-nowrap p-3">{row.date}</td><td className="p-3">{row.customFields.psychiatrySeenIn}</td>
-              <td className="p-3">{row.diagnosisFinal}</td><td className="p-3">{row.customFields.psychiatryTags}</td><td className="p-3">{row.customFields.psychiatryActivities}</td>
+              <td className="p-3">{row.diagnosisFinal}</td><td className="p-3">{formatChipList(row.customFields.psychiatryTags)}</td><td className="p-3">{formatChipList(row.customFields.psychiatryActivities)}</td>
               <td className="p-3"><span className="rounded-full bg-teal-50 px-2 py-1">{statusLabels[row.status]}</span></td>
               <td className="p-3">{row.status !== "verified" && <Link className="text-teal-800 underline" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>{row.status === "rejected" ? "Revise" : "Edit"}</Link>}</td>
             </tr>)}</tbody>
