@@ -20,7 +20,7 @@ import jwt from "jsonwebtoken";
 import { JWT_SECRET } from "../lib/env.js";
 import { IMPERSONATION_TOKEN_LIFETIME } from "../lib/session-tokens.js";
 import { sessionProfile } from "./auth.js";
-import { hardDeleteUserCascade } from "../lib/hard-delete-user.js";
+import { hardDeleteUserCascade, HardDeleteBlockedError, PsychiatryLinkedDeleteError } from "../lib/hard-delete-user.js";
 import { deleteStoredFilesBestEffort } from "../lib/file-storage.js";
 import { buildMaintenanceNotice } from "../lib/maintenance-messages.js";
 import { notifyCurrentHodOfPendingStudent } from "../lib/student-notifications.js";
@@ -1202,6 +1202,19 @@ router.delete("/users/:id/hard", async (req, res) => {
     req.log.info({ targetId, departmentId: target.departmentId, status: 200 }, "Account hard-deleted by admin");
     return res.json({ message: "Account and associated records permanently deleted", deletedRecords: deletedCounts });
   } catch (error: any) {
+    if (error instanceof HardDeleteBlockedError) {
+      req.log.warn({ targetId, status: 409 }, "Hard-delete blocked by Psychiatry links");
+      res.status(409).json({
+        message: "This faculty member is a Psychiatry unit chief or reviewer on Psychiatry entries. Reassign the unit chief and pending entries before deleting the account.",
+        conflicts: error.conflicts,
+      });
+      return;
+    }
+    if (error instanceof PsychiatryLinkedDeleteError) {
+      req.log.info({ targetId, userId: req.user!.id, status: 409 }, "Hard-delete blocked by Psychiatry links");
+      res.status(409).json({ message: error.conflictMessage });
+      return;
+    }
     const pgErrorCode = error.code ?? error.cause?.code;
     if (pgErrorCode === "23503") {
       req.log.error({ targetId, userId: req.user!.id, status: 409 }, "Hard-delete blocked by FK constraint");

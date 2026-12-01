@@ -1,8 +1,8 @@
 import { before, after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts as a, departmentIds, password } from "./support.js";
-import { engine, db, usersTable, studentsTable, caseLogsTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, conferencesTable, awardsTable } from "./database.js";
-import { eq } from "drizzle-orm";
+import { engine, db, usersTable, studentsTable, caseLogsTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, conferencesTable, awardsTable, psychiatryEntriesTable, psychiatryUnitChiefsTable } from "./database.js";
+import { and, eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
@@ -239,4 +239,94 @@ test("admin hard-delete: professor who supervised or reviewed a conference", asy
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.deletedRecords.conferences, 1);
   assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty21.id))).length, 0);
+});
+
+// Port 4: unit chief and reviewer hard-delete is blocked (409), while consultant_id / previous_verified_by / updated_by alone are cleared (200)
+test("admin hard-delete: unit chief and reviewer blocked with 409; consultant_id and previous_verified_by cleared with 200", async () => {
+  await db.insert(psychiatryUnitChiefsTable).values([
+    { departmentId: departmentIds[0], unit: "Unit 1", userId: a.faculty0.id, updatedBy: a.faculty20.id },
+    { departmentId: departmentIds[0], unit: "Unit 2", userId: a.faculty20.id, updatedBy: a.hod0.id },
+  ]);
+
+  const [entry] = await db.insert(psychiatryEntriesTable).values({
+    departmentId: departmentIds[0],
+    studentId: a.student20.studentId!,
+    section: "long",
+    month: "2026-10",
+    reviewerId: a.faculty0.id,
+    consultantId: a.faculty20.id,
+    previousVerifiedBy: a.faculty20.id,
+    previousVerifiedAt: new Date("2026-10-15T10:00:00.000Z"),
+    status: "pending",
+    values: { age: "28", sex: "Female", month: "2026-10", unit: "Unit 1" },
+    diagnosisRows: [],
+  }).returning();
+
+  // Deleting Unit 1 chief (also reviewerId on entry) -> 409 with counts; entries, chief row, and user survive
+  const chiefBlocked = await call(`/superadmin/users/${a.faculty0.id}/hard`, "admin", "DELETE");
+  assert.equal(chiefBlocked.status, 409, JSON.stringify(chiefBlocked.body));
+  assert.equal(chiefBlocked.body.message, "This faculty member is a Psychiatry unit chief or reviewer on Psychiatry entries. Reassign the unit chief and pending entries before deleting the account.");
+  assert.deepEqual(chiefBlocked.body.conflicts, { psychiatryEntries: 1, unitChiefAssignments: 1 });
+  assert.equal((await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, entry.id))).length, 1);
+  assert.equal((await db.select().from(psychiatryUnitChiefsTable).where(and(
+    eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]),
+    eq(psychiatryUnitChiefsTable.unit, "Unit 1"),
+  ))).length, 1);
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty0.id))).length, 1);
+
+  // Deleting Unit 2 chief (faculty20) while still assigned -> 409 with counts
+  const unit2Blocked = await call(`/superadmin/users/${a.faculty20.id}/hard`, "admin", "DELETE");
+  assert.equal(unit2Blocked.status, 409, JSON.stringify(unit2Blocked.body));
+  assert.deepEqual(unit2Blocked.body.conflicts, { psychiatryEntries: 0, unitChiefAssignments: 1 });
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty20.id))).length, 1);
+
+  // After removing Unit 2 chief assignment, faculty20 only has consultantId, previousVerifiedBy, and updatedBy -> 200
+  await db.delete(psychiatryUnitChiefsTable).where(and(
+    eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]),
+    eq(psychiatryUnitChiefsTable.unit, "Unit 2"),
+  ));
+
+  const res = await call(`/superadmin/users/${a.faculty20.id}/hard`, "admin", "DELETE");
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.deletedRecords.users, 1);
+
+  const [entryAfter] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, entry.id));
+  assert.ok(entryAfter, "psychiatry_entries row assigned to another reviewer must survive");
+  assert.equal(entryAfter.consultantId, null);
+  assert.equal(entryAfter.previousVerifiedBy, null);
+
+  const [unit1Chief] = await db.select().from(psychiatryUnitChiefsTable).where(and(
+    eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]),
+    eq(psychiatryUnitChiefsTable.unit, "Unit 1"),
+  ));
+  assert.ok(unit1Chief, "other unit chief assignment must survive");
+  assert.equal(unit1Chief.updatedBy, null, "updated_by referencing deleted professor must be nulled");
+
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty20.id))).length, 0);
+});
+
+test("admin hard-delete: professor who is only reviewedBy on a verified psychiatry entry gets 409 and entry is unchanged", async () => {
+  const [verifiedEntry] = await db.insert(psychiatryEntriesTable).values({
+    departmentId: departmentIds[1],
+    studentId: a.student1.studentId!,
+    section: "cl",
+    month: "2026-09",
+    reviewerId: a.hod1.id,
+    reviewedBy: a.faculty1.id,
+    reviewedAt: new Date("2026-09-20T10:00:00.000Z"),
+    status: "verified",
+    values: { month: "2026-09" },
+    diagnosisRows: [],
+  }).returning();
+
+  const res = await call(`/superadmin/users/${a.faculty1.id}/hard`, "admin", "DELETE");
+  assert.equal(res.status, 409, JSON.stringify(res.body));
+  assert.equal(res.body.message, "This faculty member is a Psychiatry unit chief or reviewer on Psychiatry entries. Reassign the unit chief and pending entries before deleting the account.");
+  assert.deepEqual(res.body.conflicts, { psychiatryEntries: 1, unitChiefAssignments: 0 });
+
+  const [entryAfter] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, verifiedEntry.id));
+  assert.ok(entryAfter, "verified psychiatry entry must still exist");
+  assert.equal(entryAfter.status, "verified");
+  assert.equal(entryAfter.reviewedBy, a.faculty1.id);
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty1.id))).length, 1);
 });

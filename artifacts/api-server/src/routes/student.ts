@@ -41,6 +41,7 @@ import { extractVoiceLog } from "../lib/voice-log/provider.js";
 import { clinicalWorkTarget } from "../lib/clinical-work-progress.js";
 import { validateAcademicRecord, readAcademicRecord, writeAcademicRecord, academicSectionForRecord } from "@workspace/api-zod";
 import { getAcademicLogbook } from "../lib/academic-logbook.js";
+import { noUnitChiefMessage, resolveUnitChief } from "../lib/psychiatry-unit-chiefs.js";
 import postingAttachmentsRouter from "./posting-attachments.js";
 
 const router: IRouter = Router();
@@ -1587,6 +1588,29 @@ router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema,
       res.status(400).json({ message: "Short cases require a whole-number age and do not accept a patient ID" }); return;
     }
     const shortCase = isShortCase ? psychiatryShortCaseValues(req.body.psychiatryShortCase) : undefined;
+    let effectiveSupervisorId = supervisorIdNum;
+    let shortCaseCustomFields: Record<string, string> | undefined;
+    if (shortCase) {
+      const customFields: Record<string, string> = { ...shortCase.customFields };
+      if (req.body.psychiatryShortCase.unit) {
+        const [consultant] = await db
+          .select({ fullName: usersTable.fullName })
+          .from(usersTable)
+          .where(and(eq(usersTable.id, supervisorIdNum), eq(usersTable.departmentId, req.user!.departmentId!)))
+          .limit(1);
+        const chiefId = await resolveUnitChief(req.user!.departmentId!, req.body.psychiatryShortCase.unit);
+        if (!chiefId) {
+          res.status(409).json({ message: noUnitChiefMessage(req.body.psychiatryShortCase.unit) });
+          return;
+        }
+        effectiveSupervisorId = chiefId;
+        customFields.psychiatryConsultantId = String(supervisorIdNum);
+        if (consultant) {
+          customFields.psychiatryConsultantName = consultant.fullName;
+        }
+      }
+      shortCaseCustomFields = customFields;
+    }
     const defs = caseLogFields ?? [];
     const rawCustomFields = req.body.customFields ?? {};
     const customFieldError = !shortCase && validateLogCustomFieldValues(defs, rawCustomFields);
@@ -1597,7 +1621,7 @@ router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema,
     const normalizedCustomFields = normalizeLogCustomFieldValues(defs, rawCustomFields);
     
     const [inserted] = await db.insert(caseLogsTable).values({
-      studentId, supervisorId: supervisorIdNum, date, patientAge, patientGender, 
+      studentId, supervisorId: effectiveSupervisorId, date, patientAge, patientGender, 
       diagnosisFinal: shortCase?.diagnosisFinal ?? diagnosisFinal,
       patientUhid: req.body.patientUhid,
       chiefComplaints: req.body.chiefComplaints,
@@ -1607,7 +1631,7 @@ router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema,
       examination: req.body.examination, investigations: req.body.investigations, 
       differentialDiagnosis: req.body.differentialDiagnosis, managementPlan: req.body.managementPlan, 
       outcome: req.body.outcome, learningPoints: req.body.learningPoints,
-      customFields: shortCase?.customFields ?? normalizedCustomFields,
+      customFields: shortCaseCustomFields ?? normalizedCustomFields,
       status: "pending"
     }).returning();
     res.status(201).json(redactPsychiatryShortCaseId(inserted));
@@ -2090,7 +2114,14 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
     const logId = parseInt(String(req.params.logId), 10);
-    const guard = await studentEditGuard(req, res, caseLogsTable, logId, studentId);
+    const guard = await studentEditGuard(
+      req,
+      res,
+      caseLogsTable,
+      logId,
+      studentId,
+      (log) => isPendingOrRejected(log) || (isPsychiatryShortCase(log) && log.status === "verified"),
+    );
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
     const currentLog = guard.log;
     if (!currentLog) { res.status(404).json({ message: "Log not found" }); return; }
@@ -2119,6 +2150,66 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
     const shortCase = isShortCase ? psychiatryShortCaseValues(psychiatryShortCase) : undefined;
     const defs = caseLogFields ?? [];
     const previousCustomFields = (currentLog.customFields ?? {}) as Record<string, string>;
+    let shortCaseSupervisorId: number | undefined;
+    let shortCasePatchCustomFields: Record<string, string> | undefined;
+    if (shortCase) {
+      const nextFields: Record<string, string> = { ...shortCase.customFields };
+      const storedConsultantId = Number(previousCustomFields.psychiatryConsultantId);
+      const namedConsultantId = changes.supervisorId ??
+        (Number.isSafeInteger(storedConsultantId) && storedConsultantId > 0 ? storedConsultantId : currentLog.supervisorId);
+      if (psychiatryShortCase.unit) {
+        const [consultant] = namedConsultantId
+          ? await db
+              .select({ fullName: usersTable.fullName })
+              .from(usersTable)
+              .where(and(eq(usersTable.id, namedConsultantId), eq(usersTable.departmentId, guard.caller.departmentId!)))
+              .limit(1)
+          : [];
+        const chiefId = await resolveUnitChief(guard.caller.departmentId!, psychiatryShortCase.unit);
+        if (!chiefId) {
+          res.status(409).json({ message: noUnitChiefMessage(psychiatryShortCase.unit) });
+          return;
+        }
+        shortCaseSupervisorId = chiefId;
+        if (namedConsultantId) {
+          nextFields.psychiatryConsultantId = String(namedConsultantId);
+          if (consultant?.fullName) {
+            nextFields.psychiatryConsultantName = consultant.fullName;
+          } else if (previousCustomFields.psychiatryConsultantName && !changes.supervisorId) {
+            nextFields.psychiatryConsultantName = previousCustomFields.psychiatryConsultantName;
+          }
+        }
+      } else if (namedConsultantId != null) {
+        if (!changes.supervisorId && Number.isSafeInteger(storedConsultantId) && storedConsultantId > 0) {
+          if (!(await validateSupervisor(storedConsultantId, guard.caller.departmentId!))) {
+            res.status(400).json({ message: "The recorded consultant is no longer active. Choose a consultant." });
+            return;
+          }
+        } else if (!changes.supervisorId && !(await validateSupervisor(namedConsultantId, guard.caller.departmentId!))) {
+          res.status(400).json({ message: "Select a consultant from your department" });
+          return;
+        }
+        shortCaseSupervisorId = namedConsultantId;
+      }
+      if (currentLog.status === "verified") {
+        if (currentLog.reviewedBy != null) {
+          nextFields.psychiatryPreviousVerifiedBy = String(currentLog.reviewedBy);
+        }
+        if (currentLog.reviewedAt != null) {
+          nextFields.psychiatryPreviousVerifiedAt = currentLog.reviewedAt instanceof Date
+            ? currentLog.reviewedAt.toISOString()
+            : String(currentLog.reviewedAt);
+        }
+      } else {
+        if (previousCustomFields.psychiatryPreviousVerifiedBy) {
+          nextFields.psychiatryPreviousVerifiedBy = previousCustomFields.psychiatryPreviousVerifiedBy;
+        }
+        if (previousCustomFields.psychiatryPreviousVerifiedAt) {
+          nextFields.psychiatryPreviousVerifiedAt = previousCustomFields.psychiatryPreviousVerifiedAt;
+        }
+      }
+      shortCasePatchCustomFields = nextFields;
+    }
     const mergedCustomFields: Record<string, string | null | undefined> = { ...previousCustomFields };
     if (req.body.customFields) {
       for (const [k, v] of Object.entries(req.body.customFields as Record<string, string | null>)) {
@@ -2137,7 +2228,16 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
     const normalizedCustomFields = normalizeLogCustomFieldValues(defs, mergedCustomFields, previousCustomFields);
 
     const { patientUhid, ...otherChanges } = changes;
-    const updateBody = { ...otherChanges, ...(!isShortCase && { patientUhid }), customFields: normalizedCustomFields, ...shortCase, status: "pending", facultyRemarks: null };
+    const updateBody = {
+      ...otherChanges,
+      ...(shortCaseSupervisorId !== undefined ? { supervisorId: shortCaseSupervisorId } : {}),
+      ...(!isShortCase && { patientUhid }),
+      customFields: normalizedCustomFields,
+      ...(shortCase ? { ...shortCase, customFields: shortCasePatchCustomFields! } : {}),
+      ...(isShortCase && currentLog.status === "verified" ? { reviewedBy: null, reviewedAt: null } : {}),
+      status: "pending",
+      facultyRemarks: null,
+    };
     const [updated] = await db.update(caseLogsTable).set(updateBody)
       .where(and(eq(caseLogsTable.id, logId), eq(caseLogsTable.studentId, studentId), isNull(caseLogsTable.deletedAt),
         isShortCase ? eq(caseLogsTable.status, currentLog.status) : undefined)).returning();

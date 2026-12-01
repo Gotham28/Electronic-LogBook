@@ -2,7 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { findIcd11Chapter06Diagnosis, icd11Chapter06Diagnoses, psychiatryActivityLabel, psychiatryPages, psychiatrySessionTitle, searchIcd11Chapter06Diagnoses, SHORT_CASE_CATEGORY, psychiatryNavigation } from "@workspace/api-zod";
-import { caseLogsTable, db, departmentConfigsTable, engine, psychiatryAttendeesTable, psychiatryEntriesTable, usersTable } from "./database.js";
+import { caseLogsTable, db, departmentConfigsTable, engine, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, usersTable } from "./database.js";
 import { accounts, departmentIds, request, setup, type Account } from "./support.js";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
@@ -11,13 +11,17 @@ before(async () => {
   for (const departmentId of departmentIds.slice(0, 2)) {
     await db.update(departmentConfigsTable).set({ enabledFeatures: { psychiatryWorkspace: true } }).where(eq(departmentConfigsTable.departmentId, departmentId));
   }
+  await db.insert(psychiatryUnitChiefsTable).values([
+    { departmentId: departmentIds[0], unit: "Unit 1", userId: accounts.faculty0.id, updatedBy: accounts.hod0.id },
+    { departmentId: departmentIds[0], unit: "Unit 2", userId: accounts.faculty20.id, updatedBy: accounts.hod0.id },
+  ]);
 });
 after(async () => {
   if (runtime) await new Promise<void>((resolve) => runtime.server.close(() => resolve()));
   await engine.close();
 });
 
-async function evidence(label: string, path: string, caller: Account | undefined, body: unknown, expected: number, method: "PATCH" | "GET" = "PATCH") {
+async function evidence(label: string, path: string, caller: Account | undefined, body: unknown, expected: number, method: "PATCH" | "GET" | "POST" = "PATCH") {
   const result = await request(runtime.base, path, caller, method, body);
   console.log(JSON.stringify({ case: label, request: `${method} /api${path}`, response: { status: result.status, body: result.body } }));
   assert.equal(result.status, expected);
@@ -946,15 +950,9 @@ test("Part 9: intern training is assigned to the department HOD, rejects client 
   await evidence("intern review HOD verifies", `/psychiatry/reviews/${internId}`, accounts.hod0, reviewBody, 200);
   await evidence("intern review nonexistent", "/psychiatry/reviews/999999", accounts.hod0, reviewBody, 404);
 
-  // (5) Verified entry is locked (resident PATCH -> 409) and appears in shared department summary
+  // (5) Verified entry appears in shared department summary, rejects stale revision (409), and returns to pending when edited
   const [verified] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, internId));
   assert.equal(verified.status, "verified");
-
-  const lockedPatch = await request(base, `${internPath}/${internId}`, resident, "PATCH", {
-    values: { date: "2026-11-28", topic: "Updated after verification" },
-    revision: 2,
-  });
-  assert.equal(lockedPatch.status, 409);
 
   const deptSummary = await request(base, "/psychiatry/entries?view=department&section=a_intern", accounts.student20);
   assert.equal(deptSummary.status, 200);
@@ -964,6 +962,22 @@ test("Part 9: intern training is assigned to the department HOD, rejects client 
   const sessionSummary = await request(base, `/psychiatry/sessions/a_intern/${internId}`, accounts.student20);
   assert.equal(sessionSummary.status, 200);
   assert.deepEqual(sessionSummary.body.values, { date: "2026-11-28", topic: "Intern orientation on MSE" });
+
+  const stalePatch = await request(base, `${internPath}/${internId}`, resident, "PATCH", {
+    values: { date: "2026-11-28", topic: "Stale revision edit" },
+    revision: 1,
+  });
+  assert.equal(stalePatch.status, 409);
+
+  const verifiedPatch = await request(base, `${internPath}/${internId}`, resident, "PATCH", {
+    values: { date: "2026-11-28", topic: "Updated after verification" },
+    revision: 2,
+  });
+  assert.equal(verifiedPatch.status, 200);
+  const [revertedIntern] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, internId));
+  assert.equal(revertedIntern.status, "pending");
+  assert.equal(revertedIntern.previousVerifiedBy, accounts.hod0.id);
+  assert.ok(revertedIntern.previousVerifiedAt);
 
   // (6) Legacy a_intern row with professor reviewerId re-saves under HOD rule without losing other fields
   const [legacyIntern] = await db.insert(psychiatryEntriesTable).values({
@@ -1485,4 +1499,578 @@ test("G3: wrong-owner PATCH on an intern entry in a department with no approved 
   } finally {
     await db.update(usersTable).set({ status: "approved" }).where(eq(usersTable.id, accounts.hod1.id));
   }
+});
+
+test("Task 3: unit-chief config routes enforce HOD and department scope with §11 evidence", async () => {
+  const { base } = runtime;
+
+  // GET /psychiatry/unit-chiefs (no row :id, so 404 is N/A)
+  await evidence("unit-chiefs get unauthenticated", "/psychiatry/unit-chiefs", undefined, undefined, 401, "GET");
+  await evidence("unit-chiefs get non-psychiatry dept", "/psychiatry/unit-chiefs", accounts.student2, undefined, 403, "GET");
+  const getChiefsResident = await evidence("unit-chiefs get resident", "/psychiatry/unit-chiefs", accounts.student0, undefined, 200, "GET");
+  assert.deepEqual(getChiefsResident.body, [
+    { unit: "Unit 1", userId: accounts.faculty0.id, name: "Pediatrics Test faculty" },
+    { unit: "Unit 2", userId: accounts.faculty20.id, name: "Pediatrics Test faculty2" },
+  ]);
+  assert.equal((await evidence("unit-chiefs get professor", "/psychiatry/unit-chiefs", accounts.faculty0, undefined, 200, "GET")).body.length, 2);
+  assert.equal((await evidence("unit-chiefs get hod", "/psychiatry/unit-chiefs", accounts.hod0, undefined, 200, "GET")).body.length, 2);
+  const dept1Chiefs = await request(base, "/psychiatry/unit-chiefs", accounts.hod1, "GET");
+  assert.equal(dept1Chiefs.status, 200);
+  assert.deepEqual(dept1Chiefs.body, []);
+  console.log(JSON.stringify({ case: "unit-chiefs get 404", note: "N/A: route has no row id parameter" }));
+
+  // GET /psychiatry/faculty (HOD only, no row :id so 404 is N/A)
+  await evidence("faculty get unauthenticated", "/psychiatry/faculty", undefined, undefined, 401, "GET");
+  await evidence("faculty get professor 403", "/psychiatry/faculty", accounts.faculty0, undefined, 403, "GET");
+  await evidence("faculty get student 403", "/psychiatry/faculty", accounts.student0, undefined, 403, "GET");
+  await evidence("faculty get non-psychiatry hod 403", "/psychiatry/faculty", accounts.hod2, undefined, 403, "GET");
+  const getFaculty = await evidence("faculty get hod 200", "/psychiatry/faculty", accounts.hod0, undefined, 200, "GET");
+  assert.deepEqual(
+    getFaculty.body.map((row: { id: number }) => row.id).sort((a: number, b: number) => a - b),
+    [accounts.faculty0.id, accounts.faculty20.id, accounts.hod0.id].sort((a, b) => a - b),
+  );
+  const dept1Faculty = await evidence("faculty get other-dept hod excludes dept0", "/psychiatry/faculty", accounts.hod1, undefined, 200, "GET");
+  const dept0FacultyIds = new Set([accounts.faculty0.id, accounts.faculty20.id, accounts.hod0.id]);
+  assert.equal(dept1Faculty.body.some((row: { id: number }) => dept0FacultyIds.has(row.id)), false);
+  console.log(JSON.stringify({ case: "faculty get 404", note: "N/A: route has no row id parameter" }));
+
+  // PATCH /psychiatry/unit-chiefs (HOD only, no row :id so 404 is N/A; unknown userId returns 400)
+  const patchBody = { unit: "Unit 1", userId: accounts.faculty20.id };
+  await evidence("unit-chiefs patch unauthenticated", "/psychiatry/unit-chiefs", undefined, patchBody, 401, "PATCH");
+  await evidence("unit-chiefs patch professor 403", "/psychiatry/unit-chiefs", accounts.faculty0, patchBody, 403, "PATCH");
+  await evidence("unit-chiefs patch other non-psychiatry hod 403", "/psychiatry/unit-chiefs", accounts.hod2, patchBody, 403, "PATCH");
+  await evidence("unit-chiefs patch other-dept hod targeting dept0 faculty 400", "/psychiatry/unit-chiefs", accounts.hod1, { unit: "Unit 1", userId: accounts.faculty0.id }, 400, "PATCH");
+  await evidence("unit-chiefs patch unknown userId 400 (404 N/A)", "/psychiatry/unit-chiefs", accounts.hod0, { unit: "Unit 1", userId: 999999 }, 400, "PATCH");
+  assert.equal((await request(base, "/psychiatry/unit-chiefs", accounts.hod0, "PATCH", { unit: "Unit 1", userId: accounts.student0.id })).status, 400);
+  assert.equal((await request(base, "/psychiatry/unit-chiefs", accounts.hod0, "PATCH", { unit: "Unit 1", userId: accounts.pending0.id })).status, 400);
+  assert.equal((await request(base, "/psychiatry/unit-chiefs", accounts.hod1, "PATCH", { departmentId: departmentIds[0], unit: "Unit 1", userId: accounts.faculty1.id })).status, 400);
+
+  const patchOk = await evidence("unit-chiefs patch hod 200", "/psychiatry/unit-chiefs", accounts.hod0, patchBody, 200, "PATCH");
+  assert.deepEqual(patchOk.body, { unit: "Unit 1", userId: accounts.faculty20.id, name: "Pediatrics Test faculty2" });
+  const [storedChief] = await db.select().from(psychiatryUnitChiefsTable)
+    .where(and(eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]), eq(psychiatryUnitChiefsTable.unit, "Unit 1")));
+  assert.equal(storedChief.userId, accounts.faculty20.id);
+  assert.equal(storedChief.updatedBy, accounts.hod0.id);
+
+  // Restore Unit 1 chief to faculty0 for subsequent tests
+  assert.equal((await request(base, "/psychiatry/unit-chiefs", accounts.hod0, "PATCH", { unit: "Unit 1", userId: accounts.faculty0.id })).status, 200);
+});
+
+test("Task 3: unit-chief routing, edit-after-verification, and previous-verification audit on psychiatry entries", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const longPath = "/psychiatry/entries/long";
+  const longValues = {
+    age: "31",
+    sex: "Female",
+    month: "2026-10",
+    diagnosis: "6A70",
+    unit: "Unit 1",
+    reviewerId: String(accounts.faculty20.id),
+  };
+
+  // POST /entries/long §11 (collection route: 404 N/A) + 409 missing chief + draft skip
+  await evidence("long post unauthenticated", longPath, undefined, { values: longValues }, 401, "POST");
+  await evidence("long post wrong role/dept", longPath, accounts.student2, { values: longValues }, 403, "POST");
+  const missingChief = await evidence("long post missing chief 409", longPath, accounts.student1, {
+    values: { ...longValues, reviewerId: String(accounts.faculty1.id) },
+  }, 409, "POST");
+  assert.equal(missingChief.body.message, "No unit chief is set for Unit 1. Ask your HOD to set one.");
+
+  const draftNoChief = await request(base, longPath, accounts.student1, "POST", {
+    values: { ...longValues, reviewerId: String(accounts.faculty1.id) },
+    draft: true,
+  });
+  assert.equal(draftNoChief.status, 201);
+  const [storedDraft] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, draftNoChief.body.id));
+  assert.equal(storedDraft.reviewerId, null);
+  assert.equal(storedDraft.consultantId, accounts.faculty1.id);
+
+  const missingChiefEditLong = await request(base, `${longPath}/${draftNoChief.body.id}`, accounts.student1, "PATCH", {
+    values: { ...longValues, reviewerId: String(accounts.faculty1.id) },
+    revision: 1,
+  });
+  assert.equal(missingChiefEditLong.status, 409);
+  assert.equal(missingChiefEditLong.body.message, "No unit chief is set for Unit 1. Ask your HOD to set one.");
+
+  const createdLong = await evidence("long post with chief 201", longPath, resident, { values: longValues }, 201, "POST");
+  const longId = createdLong.body.id;
+  console.log(JSON.stringify({ case: "long post 404", note: "N/A: collection POST has no row id" }));
+
+  const [storedLong] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, longId));
+  assert.equal(storedLong.reviewerId, accounts.faculty0.id);
+  assert.equal(storedLong.consultantId, accounts.faculty20.id);
+
+  await evidence("reviews get unauthenticated", "/psychiatry/reviews", undefined, undefined, 401, "GET");
+  const namedConsultantQueue = await evidence("reviews get non-chief professor excludes entry", "/psychiatry/reviews", accounts.faculty20, undefined, 200, "GET");
+  assert.equal(namedConsultantQueue.body.some((entry: { id: number }) => entry.id === longId), false);
+  const chiefQueue = await evidence("reviews get assigned chief sees consultantName", "/psychiatry/reviews", accounts.faculty0, undefined, 200, "GET");
+  const queuedLong = chiefQueue.body.find((entry: { id: number }) => entry.id === longId);
+  assert.equal(queuedLong.reviewerName, "Pediatrics Test faculty");
+  assert.equal(queuedLong.consultantName, "Pediatrics Test faculty2");
+  console.log(JSON.stringify({ case: "reviews get 404", note: "N/A: collection GET has no row id" }));
+
+  // Entries without a unit (C-L) keep named consultant as reviewerId and consultantId null
+  const clCreated = await request(base, "/psychiatry/entries/cl", resident, "POST", {
+    values: { month: "2026-10", reviewerId: String(accounts.faculty20.id) },
+    rows: [{ diagnosisCode: "6A70", medical: "", count: 1, tags: [], department: "Medicine", icu: "" }],
+  });
+  assert.equal(clCreated.status, 201);
+  const [storedCl] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, clCreated.body.id));
+  assert.equal(storedCl.reviewerId, accounts.faculty20.id);
+  assert.equal(storedCl.consultantId, null);
+
+  // Verify the long case as the Unit 1 chief
+  assert.equal((await request(base, `/psychiatry/reviews/${longId}`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    comment: "Verified by unit 1 chief",
+    revision: 1,
+  })).status, 200);
+
+  // Verified entry cannot be saved as a draft (A6 -> 400) or edited with stale revision (409)
+  assert.equal((await request(base, `${longPath}/${longId}`, resident, "PATCH", {
+    values: { ...longValues, age: "32" },
+    draft: true,
+    revision: 2,
+  })).status, 400);
+  assert.equal((await request(base, `${longPath}/${longId}`, resident, "PATCH", {
+    values: { ...longValues, age: "32" },
+    revision: 1,
+  })).status, 409);
+
+  // PATCH /entries/long/:id on verified entry §11 (changes unit to Unit 2, consultant to faculty0)
+  const editVerifiedBody = {
+    values: { ...longValues, age: "32", unit: "Unit 2", reviewerId: String(accounts.faculty0.id) },
+    revision: 2,
+  };
+  await evidence("verified long patch unauthenticated", `${longPath}/${longId}`, undefined, editVerifiedBody, 401);
+  await evidence("verified long patch other resident", `${longPath}/${longId}`, accounts.student20, editVerifiedBody, 403);
+  await evidence("verified long patch owner", `${longPath}/${longId}`, resident, editVerifiedBody, 200);
+  await evidence("verified long patch nonexistent", `${longPath}/999999`, resident, editVerifiedBody, 404);
+
+  const [afterEdit] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, longId));
+  assert.equal(afterEdit.status, "pending");
+  assert.equal(afterEdit.reviewerId, accounts.faculty20.id);
+  assert.equal(afterEdit.consultantId, accounts.faculty0.id);
+  assert.equal(afterEdit.previousVerifiedBy, accounts.faculty0.id);
+  assert.ok(afterEdit.previousVerifiedAt);
+  assert.equal(afterEdit.reviewedBy, null);
+  assert.equal(afterEdit.reviewedAt, null);
+  assert.equal(afterEdit.reviewNote, null);
+  assert.equal(afterEdit.revision, 3);
+
+  const ownerList = await request(base, "/psychiatry/entries", resident);
+  const ownerEdited = ownerList.body.find((entry: { id: number }) => entry.id === longId);
+  assert.equal(ownerEdited.reviewerName, "Pediatrics Test faculty2");
+  assert.equal(ownerEdited.consultantName, "Pediatrics Test faculty");
+  assert.equal(ownerEdited.previousVerifiedByName, "Pediatrics Test faculty");
+  assert.ok(ownerEdited.previousVerifiedAt);
+
+  const unit2Queue = await request(base, "/psychiatry/reviews", accounts.faculty20);
+  const unit2Item = unit2Queue.body.find((entry: { id: number }) => entry.id === longId);
+  assert.equal(unit2Item.consultantName, "Pediatrics Test faculty");
+  assert.equal(unit2Item.previousVerifiedByName, "Pediatrics Test faculty");
+  assert.ok(unit2Item.previousVerifiedAt);
+
+  // Subsequent edit while pending preserves previousVerifiedBy and previousVerifiedAt
+  assert.equal((await request(base, `${longPath}/${longId}`, resident, "PATCH", {
+    values: { ...editVerifiedBody.values, age: "33" },
+    revision: 3,
+  })).status, 200);
+  const [afterSecondEdit] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, longId));
+  assert.equal(afterSecondEdit.previousVerifiedBy, accounts.faculty0.id);
+  assert.equal(afterSecondEdit.previousVerifiedAt?.toISOString(), afterEdit.previousVerifiedAt?.toISOString());
+
+  // Non-own shared session view must not expose consultant/previous-verification fields
+  const sharedCp = await request(base, "/psychiatry/entries/a_cp", resident, "POST", {
+    values: { date: "2026-10-20", diagnosis: "6A70", reviewerId: String(accounts.faculty0.id), attendees: [String(accounts.student20.id)] },
+  });
+  assert.equal(sharedCp.status, 201);
+  assert.equal((await request(base, `/psychiatry/reviews/${sharedCp.body.id}`, accounts.faculty0, "PATCH", { status: "verified", revision: 1 })).status, 200);
+  const peerList = await request(base, "/psychiatry/entries", accounts.student20);
+  const peerCp = peerList.body.find((entry: { id: number }) => entry.id === sharedCp.body.id);
+  assert.equal(Object.hasOwn(peerCp, "consultantName"), false);
+  assert.equal(Object.hasOwn(peerCp, "previousVerifiedByName"), false);
+  assert.equal(Object.hasOwn(peerCp, "previousVerifiedAt"), false);
+});
+
+test("Task 3: clinical psychology monthly sign-off, no-comment review, and automatic re-verification on edits", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const monthPath = "/psychiatry/entries/psy-month";
+  const signoffBody = { values: { month: "2026-07", reviewerId: String(accounts.faculty0.id) } };
+
+  assert.equal(psychiatryPages["psy-month"].monthly, "signoff");
+  assert.equal(psychiatryPages["psy-month"].noComment, true);
+
+  // Cannot submit psy-month with no intervention/assessment in that month or with diagnosis rows
+  const missingPsy = await request(base, monthPath, resident, "POST", {
+    values: { month: "2026-08", reviewerId: String(accounts.faculty0.id) },
+  });
+  assert.equal(missingPsy.status, 400);
+  assert.equal(missingPsy.body.message, "Add an intervention or assessment for this month first");
+
+  const intervention = await request(base, "/psychiatry/entries/psy-intervention", resident, "POST", {
+    values: { month: "2026-07", name: "Motivational interviewing", role: "Performed" },
+  });
+  assert.equal(intervention.status, 201);
+
+  assert.equal((await request(base, monthPath, resident, "POST", {
+    ...signoffBody,
+    rows: [row],
+  })).status, 400);
+
+  // POST /entries/psy-month §11 (collection route: 404 N/A)
+  await evidence("psy-month post unauthenticated", monthPath, undefined, signoffBody, 401, "POST");
+  await evidence("psy-month post forbidden faculty", monthPath, accounts.faculty0, signoffBody, 403, "POST");
+  const createdSignoff = await evidence("psy-month post resident 201", monthPath, resident, signoffBody, 201, "POST");
+  const signoffId = createdSignoff.body.id;
+  console.log(JSON.stringify({ case: "psy-month post 404", note: "N/A: collection POST has no row id" }));
+
+  // Unique index blocks duplicate sign-off for same month
+  assert.equal((await request(base, monthPath, resident, "POST", signoffBody)).status, 409);
+
+  // PATCH /reviews/:id on psy-month §11 + noComment enforcement
+  const commentOnVerify = await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    comment: "Should be rejected",
+    revision: 1,
+  });
+  assert.equal(commentOnVerify.status, 400);
+  assert.equal(commentOnVerify.body.message, "Comments are not allowed for this section");
+  const commentOnReject = await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+    status: "rejected",
+    comment: "Cannot comment on return either",
+    revision: 1,
+  });
+  assert.equal(commentOnReject.status, 400);
+  assert.equal(commentOnReject.body.message, "Comments are not allowed for this section");
+
+  await evidence("psy-month review unauthenticated", `/psychiatry/reviews/${signoffId}`, undefined, { status: "verified", revision: 1 }, 401);
+  await evidence("psy-month review unassigned faculty", `/psychiatry/reviews/${signoffId}`, accounts.faculty20, { status: "verified", revision: 1 }, 403);
+  await evidence("psy-month review assigned faculty no comment", `/psychiatry/reviews/${signoffId}`, accounts.faculty0, { status: "verified", revision: 1 }, 200);
+  await evidence("psy-month review nonexistent", "/psychiatry/reviews/999999", accounts.faculty0, { status: "verified", revision: 1 }, 404);
+
+  const [verifiedSignoff] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, signoffId));
+  assert.equal(verifiedSignoff.status, "verified");
+  assert.equal(verifiedSignoff.reviewNote, null);
+
+  // Adding a psy-assessment in verified 2026-07 resets sign-off to pending (A3)
+  const assessment = await request(base, "/psychiatry/entries/psy-assessment", resident, "POST", {
+    values: { month: "2026-07", name: "MMSE", role: "Performed" },
+  });
+  assert.equal(assessment.status, 201);
+
+  const [resetAfterPost] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, signoffId));
+  assert.equal(resetAfterPost.status, "pending");
+  assert.equal(resetAfterPost.previousVerifiedBy, accounts.faculty0.id);
+  assert.ok(resetAfterPost.previousVerifiedAt);
+  assert.equal(resetAfterPost.reviewedBy, null);
+  assert.equal(resetAfterPost.reviewedAt, null);
+  assert.equal(resetAfterPost.revision, 3);
+
+  // Re-verify sign-off, then edit the psy-assessment -> resets again
+  assert.equal((await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    comment: "",
+    revision: 3,
+  })).status, 200);
+
+  assert.equal((await request(base, `/psychiatry/entries/psy-assessment/${assessment.body.id}`, resident, "PATCH", {
+    values: { month: "2026-07", name: "MoCA", role: "Performed" },
+    revision: 1,
+  })).status, 200);
+
+  const [resetAfterPatch] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, signoffId));
+  assert.equal(resetAfterPatch.status, "pending");
+  assert.equal(resetAfterPatch.previousVerifiedBy, accounts.faculty0.id);
+  assert.equal(resetAfterPatch.revision, 5);
+
+  // Re-verify 2026-07 sign-off (revision 5 -> 6), then POST /entries/psy-intervention §11 + month-reset assertion
+  assert.equal((await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    revision: 5,
+  })).status, 200);
+
+  const interventionPostBody = { values: { month: "2026-07", name: "Family therapy", role: "Observed" } };
+  await evidence("psy-intervention post unauthenticated", "/psychiatry/entries/psy-intervention", undefined, interventionPostBody, 401, "POST");
+  await evidence("psy-intervention post forbidden role (wrong-owner N/A: studentId from req.user)", "/psychiatry/entries/psy-intervention", accounts.faculty0, interventionPostBody, 403, "POST");
+  const postedIntervention = await evidence("psy-intervention post resident resets verified month", "/psychiatry/entries/psy-intervention", resident, interventionPostBody, 201, "POST");
+  console.log(JSON.stringify({ case: "psy-intervention post 404", note: "N/A: collection POST has no row id" }));
+
+  const [resetAfterIntPost] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, signoffId));
+  assert.equal(resetAfterIntPost.status, "pending");
+  assert.equal(resetAfterIntPost.previousVerifiedBy, accounts.faculty0.id);
+  assert.ok(resetAfterIntPost.previousVerifiedAt);
+  assert.equal(resetAfterIntPost.reviewedBy, null);
+  assert.equal(resetAfterIntPost.reviewedAt, null);
+  assert.equal(resetAfterIntPost.revision, 7);
+
+  // Re-verify 2026-07 sign-off (revision 7 -> 8), then PATCH /entries/psy-intervention/:id §11 + month-reset assertion
+  assert.equal((await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    revision: 7,
+  })).status, 200);
+
+  const intPatchPath = `/psychiatry/entries/psy-intervention/${postedIntervention.body.id}`;
+  const intPatchBody = { values: { month: "2026-07", name: "Family therapy updated", role: "Performed" }, revision: 1 };
+  await evidence("psy-intervention patch unauthenticated", intPatchPath, undefined, intPatchBody, 401);
+  await evidence("psy-intervention patch wrong resident", intPatchPath, accounts.student20, intPatchBody, 403);
+  await evidence("psy-intervention patch owner resets verified month", intPatchPath, resident, intPatchBody, 200);
+  await evidence("psy-intervention patch nonexistent", "/psychiatry/entries/psy-intervention/999999", resident, intPatchBody, 404);
+
+  const [resetAfterIntPatch] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, signoffId));
+  assert.equal(resetAfterIntPatch.status, "pending");
+  assert.equal(resetAfterIntPatch.previousVerifiedBy, accounts.faculty0.id);
+  assert.ok(resetAfterIntPatch.previousVerifiedAt);
+  assert.equal(resetAfterIntPatch.reviewedBy, null);
+  assert.equal(resetAfterIntPatch.reviewedAt, null);
+  assert.equal(resetAfterIntPatch.revision, 9);
+
+  // Rejected sign-off without comment succeeds and is NOT reset when adding an intervention in that month (A3)
+  assert.equal((await request(base, "/psychiatry/entries/psy-intervention", resident, "POST", {
+    values: { month: "2026-06", name: "Supportive therapy", role: "Observed" },
+  })).status, 201);
+  const juneSignoff = await request(base, monthPath, resident, "POST", {
+    values: { month: "2026-06", reviewerId: String(accounts.faculty0.id) },
+  });
+  assert.equal(juneSignoff.status, 201);
+  assert.equal((await request(base, `/psychiatry/reviews/${juneSignoff.body.id}`, accounts.faculty0, "PATCH", {
+    status: "rejected",
+    revision: 1,
+  })).status, 200);
+  assert.equal((await request(base, "/psychiatry/entries/psy-assessment", resident, "POST", {
+    values: { month: "2026-06", name: "BPRS", role: "Observed" },
+  })).status, 201);
+  const [juneAfterPsyAdd] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, juneSignoff.body.id));
+  assert.equal(juneAfterPsyAdd.status, "rejected");
+
+  // PATCH psy-month to a month with no psychology activity fails with 400
+  assert.equal((await request(base, `${monthPath}/${juneSignoff.body.id}`, resident, "PATCH", {
+    values: { month: "2026-05", reviewerId: String(accounts.faculty0.id) },
+    revision: 2,
+  })).status, 400);
+
+  // PATCH /entries/psy-month/:id §11
+  const junePatchPath = `${monthPath}/${juneSignoff.body.id}`;
+  const junePatchBody = { values: { month: "2026-06", reviewerId: String(accounts.faculty20.id) }, revision: 2 };
+  await evidence("psy-month patch unauthenticated", junePatchPath, undefined, junePatchBody, 401);
+  await evidence("psy-month patch wrong resident", junePatchPath, accounts.student20, junePatchBody, 403);
+  await evidence("psy-month patch owner", junePatchPath, resident, junePatchBody, 200);
+  await evidence("psy-month patch nonexistent", `${monthPath}/999999`, resident, junePatchBody, 404);
+
+  const [juneAfterPatch] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, juneSignoff.body.id));
+  assert.equal(juneAfterPatch.status, "pending");
+  assert.equal(juneAfterPatch.reviewerId, accounts.faculty20.id);
+  assert.equal(juneAfterPatch.revision, 3);
+});
+
+test("Task 3: short case unit-chief routing, verified edit re-verification, and non-short-case lock", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const shortPath = `/students/${resident.studentId}/case-logs`;
+  const shortDetails = {
+    seenIn: "OPD" as const,
+    diagnosisCode: "6A70",
+    tags: ["Adult psychiatry"],
+    activities: ["History"],
+    referredFrom: "" as const,
+    unit: "Unit 1" as const,
+  };
+  const postBody = {
+    supervisorId: accounts.faculty20.id,
+    date: "2026-10-22",
+    patientAge: "29",
+    patientGender: "female" as const,
+    diagnosisFinal: "6A70",
+    category: SHORT_CASE_CATEGORY,
+    customFields: {
+      psychiatryConsultantId: "999",
+      psychiatryConsultantName: "Spoofed",
+      psychiatryPreviousVerifiedBy: "999",
+      psychiatryPreviousVerifiedAt: "2020-01-01T00:00:00.000Z",
+    },
+    psychiatryShortCase: shortDetails,
+  };
+
+  // POST short case §11 + missing chief 409
+  await evidence("short case post unauthenticated", shortPath, undefined, postBody, 401, "POST");
+  await evidence("short case post wrong student", shortPath, accounts.student20, postBody, 403, "POST");
+  const missingChiefShort = await evidence("short case post missing chief 409", `/students/${accounts.student1.studentId}/case-logs`, accounts.student1, {
+    ...postBody,
+    supervisorId: accounts.faculty1.id,
+  }, 409, "POST");
+  assert.equal(missingChiefShort.body.message, "No unit chief is set for Unit 1. Ask your HOD to set one.");
+
+  const createdShort = await evidence("short case post with unit chief 201", shortPath, resident, postBody, 201, "POST");
+  const shortId = createdShort.body.id;
+  console.log(JSON.stringify({ case: "short case post 404", note: "N/A: collection POST has no row id" }));
+
+  // Routed to Unit 1 chief (faculty0), named consultant snapshot saved (faculty20), client customFields ignored
+  assert.equal(createdShort.body.supervisorId, accounts.faculty0.id);
+  assert.equal(createdShort.body.customFields.psychiatryConsultantId, String(accounts.faculty20.id));
+  assert.equal(createdShort.body.customFields.psychiatryConsultantName, "Pediatrics Test faculty2");
+  assert.equal(createdShort.body.customFields.psychiatryPreviousVerifiedBy, undefined);
+  assert.equal(createdShort.body.customFields.psychiatryPreviousVerifiedAt, undefined);
+
+  // Unit 1 chief verifies the short case
+  const verifiedShort = await request(base, `/logs/case/${shortId}/review`, accounts.faculty0, "PATCH", {
+    status: "verified",
+    comments: "Short case approved",
+  });
+  assert.equal(verifiedShort.status, 200);
+  assert.equal(verifiedShort.body.status, "verified");
+
+  // PATCH verified short case §11 (switches to Unit 2, preserves consultant faculty20 when supervisorId omitted)
+  const patchVerifiedShortBody = {
+    patientAge: "30",
+    customFields: {
+      psychiatryPreviousVerifiedBy: "999",
+      psychiatryPreviousVerifiedAt: "2020-01-01T00:00:00.000Z",
+    },
+    psychiatryShortCase: { ...shortDetails, unit: "Unit 2" as const },
+  };
+  await evidence("verified short case patch unauthenticated", `${shortPath}/${shortId}`, undefined, patchVerifiedShortBody, 401);
+  await evidence("verified short case patch wrong student", `${shortPath}/${shortId}`, accounts.student20, patchVerifiedShortBody, 403);
+  const patchedShort = await evidence("verified short case patch owner", `${shortPath}/${shortId}`, resident, patchVerifiedShortBody, 200);
+  await evidence("verified short case patch nonexistent", `${shortPath}/999999`, resident, patchVerifiedShortBody, 404);
+
+  assert.equal(patchedShort.body.status, "pending");
+  assert.equal(patchedShort.body.supervisorId, accounts.faculty20.id);
+  assert.equal(patchedShort.body.reviewedBy, null);
+  assert.equal(patchedShort.body.reviewedAt, null);
+  assert.equal(patchedShort.body.facultyRemarks, null);
+  assert.equal(patchedShort.body.customFields.psychiatryConsultantId, String(accounts.faculty20.id));
+  assert.equal(patchedShort.body.customFields.psychiatryConsultantName, "Pediatrics Test faculty2");
+  assert.equal(patchedShort.body.customFields.psychiatryPreviousVerifiedBy, String(accounts.faculty0.id));
+  assert.equal(typeof verifiedShort.body.reviewedAt, "string");
+  assert.equal(patchedShort.body.customFields.psychiatryPreviousVerifiedAt, verifiedShort.body.reviewedAt);
+
+  // Non-short-case verified case log remains uneditable (400)
+  const regularCase = await request(base, `/students/${accounts.student2.studentId}/case-logs`, accounts.student2, "POST", {
+    supervisorId: accounts.faculty2.id,
+    date: "2026-10-22",
+    patientAge: "40",
+    patientGender: "male",
+    diagnosisFinal: "Synthetic non-short case",
+  });
+  assert.equal(regularCase.status, 201);
+  assert.equal((await request(base, `/logs/case/${regularCase.body.id}/review`, accounts.faculty2, "PATCH", { status: "verified" })).status, 200);
+  const regularEdit = await request(base, `/students/${accounts.student2.studentId}/case-logs/${regularCase.body.id}`, accounts.student2, "PATCH", {
+    diagnosisFinal: "Should not edit verified non-short case",
+  });
+  assert.equal(regularEdit.status, 400);
+  assert.equal(regularEdit.body.message, "Only pending or rejected logs can be edited");
+
+  // M6: returned (rejected) short case keeps reviewedBy and reviewedAt after the resident revises it
+  const { customFields: _spoofedCustomFields, ...cleanPostBody } = postBody;
+  const returnedShort = await request(base, shortPath, resident, "POST", cleanPostBody);
+  assert.equal(returnedShort.status, 201);
+  const rejectedShort = await request(base, `/logs/case/${returnedShort.body.id}/review`, accounts.faculty0, "PATCH", {
+    status: "rejected",
+    comments: "Add MSE detail",
+  });
+  assert.equal(rejectedShort.status, 200);
+  assert.equal(rejectedShort.body.reviewedBy, accounts.faculty0.id);
+  assert.equal(typeof rejectedShort.body.reviewedAt, "string");
+
+  const revisedRejectedShort = await request(base, `${shortPath}/${returnedShort.body.id}`, resident, "PATCH", {
+    patientAge: "30",
+    psychiatryShortCase: shortDetails,
+  });
+  assert.equal(revisedRejectedShort.status, 200);
+  assert.equal(revisedRejectedShort.body.status, "pending");
+  assert.equal(revisedRejectedShort.body.facultyRemarks, null);
+  assert.equal(revisedRejectedShort.body.reviewedBy, accounts.faculty0.id);
+  assert.equal(revisedRejectedShort.body.reviewedAt, rejectedShort.body.reviewedAt);
+  assert.equal(revisedRejectedShort.body.customFields.psychiatryPreviousVerifiedBy, undefined);
+  assert.equal(revisedRejectedShort.body.customFields.psychiatryPreviousVerifiedAt, undefined);
+
+  // m4: short-case PATCH without unit sets supervisorId to the named consultant and drops the chief
+  const noUnitPatch = await request(base, `${shortPath}/${returnedShort.body.id}`, resident, "PATCH", {
+    patientAge: "31",
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+    },
+  });
+  assert.equal(noUnitPatch.status, 200);
+  assert.equal(noUnitPatch.body.supervisorId, accounts.faculty20.id);
+  assert.equal(noUnitPatch.body.customFields.psychiatryUnit, undefined);
+  assert.equal(noUnitPatch.body.customFields.psychiatryConsultantId, undefined);
+  assert.equal(noUnitPatch.body.customFields.psychiatryConsultantName, undefined);
+
+  // m1: short-case PATCH adding a unit without a chief returns 409
+  const dept1ShortPath = `/students/${accounts.student1.studentId}/case-logs`;
+  const dept1Short = await request(base, dept1ShortPath, accounts.student1, "POST", {
+    supervisorId: accounts.faculty1.id,
+    date: "2026-10-22",
+    patientAge: "29",
+    patientGender: "female",
+    diagnosisFinal: "6A70",
+    category: SHORT_CASE_CATEGORY,
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+    },
+  });
+  assert.equal(dept1Short.status, 201);
+  const missingChiefShortPatch = await request(base, `${dept1ShortPath}/${dept1Short.body.id}`, accounts.student1, "PATCH", {
+    psychiatryShortCase: shortDetails,
+  });
+  assert.equal(missingChiefShortPatch.status, 409);
+  assert.equal(missingChiefShortPatch.body.message, "No unit chief is set for Unit 1. Ask your HOD to set one.");
+});
+
+test("short-case PATCH without unit when stored consultant is deactivated returns 400", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const shortPath = `/students/${resident.studentId}/case-logs`;
+  const [tempConsultant] = await db.insert(usersTable).values({
+    fullName: "Temp Short Case Consultant",
+    email: "temp-short-case-consultant@example.test",
+    role: "professor",
+    status: "approved",
+    departmentId: departmentIds[0],
+    passwordHash: "unused",
+  }).returning();
+
+  const created = await request(base, shortPath, resident, "POST", {
+    supervisorId: tempConsultant.id,
+    date: "2026-10-22",
+    patientAge: "29",
+    patientGender: "female",
+    diagnosisFinal: "6A70",
+    category: SHORT_CASE_CATEGORY,
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+      unit: "Unit 1",
+    },
+  });
+  assert.equal(created.status, 201);
+
+  await db.update(usersTable).set({ status: "rejected" }).where(eq(usersTable.id, tempConsultant.id));
+
+  const patched = await request(base, `${shortPath}/${created.body.id}`, resident, "PATCH", {
+    patientAge: "30",
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+    },
+  });
+  assert.equal(patched.status, 400);
+  assert.equal(patched.body.message, "The recorded consultant is no longer active. Choose a consultant.");
 });

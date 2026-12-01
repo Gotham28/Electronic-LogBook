@@ -57,8 +57,8 @@ type FieldKind = "text" | "textarea" | "date" | "month" | "number" | "select" | 
 export type PsychiatryField = { key: string; label: string; kind: FieldKind; choices?: readonly string[]; optional?: boolean; legacyOptional?: boolean; maxLength?: number };
 export type PsychiatryPage = {
   title: string; add: string; fields: PsychiatryField[]; columns: Array<[string, string]>;
-  monthly?: "counts" | "tally" | "referrals"; shared?: boolean; draft?: boolean; review?: boolean;
-  reviewer?: "hod"; rowDetails?: boolean;
+  monthly?: "counts" | "tally" | "referrals" | "signoff"; shared?: boolean; draft?: boolean; review?: boolean;
+  reviewer?: "hod"; rowDetails?: boolean; unitChief?: boolean; noComment?: boolean;
 };
 
 const field = (key: string, label: string, kind: FieldKind = "text", options?: Pick<PsychiatryField, "choices" | "optional" | "legacyOptional" | "maxLength">): PsychiatryField => ({ key, label, kind, ...options });
@@ -78,7 +78,7 @@ const sessionColumns: Array<[string, string]> = [["date", "Date"], ["topic", "To
 const casePresentationColumns: Array<[string, string]> = sessionColumns.map(([key, label]) => key === "topic" ? [key, "Diagnosis"] : [key, label]);
 const internColumns: Array<[string, string]> = sessionColumns.map(([key, label]) => key === "reviewerName" ? [key, "Reviewer"] : [key, label]);
 
-function monthly(title: string, add: string, mode: NonNullable<PsychiatryPage["monthly"]>, rowDetails = false): PsychiatryPage {
+function monthly(title: string, add: string, mode: "counts" | "tally" | "referrals", rowDetails = false): PsychiatryPage {
   const modeColumns: Array<[string, string]> = mode === "counts"
     ? [["visit", "Fresh / Review"], ["location", "Location"], ["tags", "Tags"]]
     : mode === "tally"
@@ -91,6 +91,7 @@ function monthly(title: string, add: string, mode: NonNullable<PsychiatryPage["m
     title, add,
     fields: mode === "referrals" ? [month, consultant] : [month, unit, consultant],
     monthly: mode, review: true,
+    ...(mode !== "referrals" ? { unitChief: true } : {}),
     ...(rowDetails ? { rowDetails: true } : {}),
     columns: [["diagnosis", "Psychiatric diagnosis"], ["medical", "Medical diagnosis"], ["count", "No."], ...modeColumns, ...detailColumns],
   };
@@ -99,7 +100,7 @@ function monthly(title: string, add: string, mode: NonNullable<PsychiatryPage["m
 export const psychiatryPages: Record<string, PsychiatryPage> = {
   opd: monthly("OPD log", "Add OPD month", "counts"),
   ward: monthly("Ward log", "Add ward month", "tally"),
-  long: { title: "Long cases", add: "Add long case", draft: true, review: true, fields: [
+  long: { title: "Long cases", add: "Add long case", draft: true, review: true, unitChief: true, fields: [
     field("age", "Age", "number"), field("sex", "Sex", "select", { choices: ["Male", "Female", "Other"] }),
     field("month", "Month and year of admission", "month"),
     field("diagnosis", "Psychiatric diagnosis", "diagnosis"), ...longCaseAdditionalDiagnosisFields,
@@ -114,6 +115,7 @@ export const psychiatryPages: Record<string, PsychiatryPage> = {
   emer: monthly("Psychiatric emergencies", "Add emergencies month", "referrals", true),
   "psy-intervention": { title: "Interventions", add: "Add intervention", fields: [month, field("name", "Name of intervention"), field("role", "Your role", "radio", { choices: ["Observed", "Performed"] })], columns: [["period", "Month"], ["name", "Name of intervention"], ["role", "Observed / Performed"]] },
   "psy-assessment": { title: "Assessments", add: "Add assessment", fields: [month, field("name", "Name of assessment"), field("role", "Your role", "radio", { choices: ["Observed", "Performed"] })], columns: [["period", "Month"], ["name", "Name of assessment"], ["role", "Observed / Performed"]] },
+  "psy-month": { title: "Clinical psychology monthly sign-off", add: "Submit month for sign-off", fields: [month, { ...consultant, label: "Verifier (faculty)" }], monthly: "signoff", review: true, noComment: true, columns: [["period", "Month"], ["reviewerName", "Verifier"], ["status", "Status"]] },
   comm: { title: "Community outreach programmes", add: "Add outreach programme", fields: [date, field("activity", "Activity"), field("location", "Location"), { ...attendees, label: "Attended by (PGs)" }], columns: [["date", "Date"], ["activity", "Activity"], ["location", "Location"], ["attendeeNames", "Attended by"]] },
   proc: { title: "Procedures", add: "Add procedure", fields: [field("name", "Procedure"), month, field("role", "Your role", "radio", { choices: PSYCHIATRY_PROCEDURE_ROLES, legacyOptional: true })], columns: [["name", "Procedure"], ["month", "Month"], ["role", "Role"]] },
   a_lecture: { title: "Lectures", add: "Add lecture", fields: [date, topic, { ...consultant, label: "Presented by (faculty)" }], columns: [["date", "Date"], ["topic", "Topic"], ["reviewerName", "Presented by"]] },
@@ -145,6 +147,10 @@ const diagnosisRow = z.object({
 }).strict();
 export type PsychiatryDiagnosisRow = z.infer<typeof diagnosisRow>;
 export const psychiatryEntrySchema = z.object({ values: psychiatryValuesSchema, rows: z.array(diagnosisRow).max(50).default([]), draft: z.boolean().default(false) }).strict();
+export const psychiatryUnitChiefSchema = z.object({
+  unit: z.enum(PSYCHIATRY_UNITS),
+  userId: z.number().int().positive(),
+}).strict();
 
 export function psychiatryFieldVisible(_field: PsychiatryField, _values: PsychiatryValues) {
   return true;
@@ -173,7 +179,8 @@ export function validatePsychiatryEntry(
   options?: { allowLegacyOptional?: boolean; existingValues?: Record<string, unknown> },
 ) {
   if (input.draft && !page.draft) return "This section does not support drafts.";
-  if (page.monthly ? input.rows.length === 0 : input.rows.length > 0) return "Check the diagnosis rows for this entry.";
+  const expectsRows = Boolean(page.monthly) && page.monthly !== "signoff";
+  if (expectsRows ? input.rows.length === 0 : input.rows.length > 0) return "Check the diagnosis rows for this entry.";
   if (input.rows.some((row) => row.location !== undefined && row.location !== "" && !normalizePsychiatryOpdLocation(row.location))) return "Select a valid location.";
   if (!page.rowDetails && input.rows.some((row) => (row.activities?.length ?? 0) > 0 || Boolean(row.outcome))) return "Row details are not supported for this section.";
   if (page.monthly === "counts" && input.rows.some((row) => !row.visit)) return "Select Fresh or Review for each OPD row.";

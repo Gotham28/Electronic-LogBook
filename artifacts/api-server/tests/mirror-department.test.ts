@@ -290,4 +290,103 @@ describe("Mirror Test Department (AGENTS.md §3, §6, §11)", () => {
     });
     assert.equal(postRes.status, 401);
   });
+
+  it("Deleting a mirror department whose faculty member is a unit chief succeeds", async () => {
+    const { usersTable, psychiatryUnitChiefsTable, psychiatryEntriesTable } = await import("./database.js");
+    const collegeId = await getTestCollegeId();
+
+    const [tempSource] = await db.insert(departmentsTable).values({
+      name: "Psychiatry Chief Source",
+      code: "TEST-CHIEF-SRC",
+      isTest: false,
+      collegeId,
+    }).returning();
+
+    const [tempMirror] = await db.insert(departmentsTable).values({
+      name: "Psychiatry Chief Source (Test)",
+      code: "TEST-CHIEF-MIRROR",
+      isTest: true,
+      configSourceDepartmentId: tempSource.id,
+      collegeId,
+    }).returning();
+
+    const [tempHod] = await db.insert(usersTable).values({
+      fullName: "Mirror Chief HOD",
+      email: "mirror-chief-hod@example.test",
+      role: "hod",
+      status: "approved",
+      departmentId: tempMirror.id,
+      passwordHash: "test-hash",
+    }).returning();
+
+    const [tempProf] = await db.insert(usersTable).values({
+      fullName: "Mirror Chief Prof",
+      email: "mirror-chief-prof@example.test",
+      role: "professor",
+      status: "approved",
+      departmentId: tempMirror.id,
+      passwordHash: "test-hash",
+    }).returning();
+
+    const [tempStudentUser] = await db.insert(usersTable).values({
+      fullName: "Mirror Chief Student",
+      email: "mirror-chief-student@example.test",
+      role: "student",
+      status: "approved",
+      departmentId: tempMirror.id,
+      passwordHash: "test-hash",
+    }).returning();
+    const [tempStudent] = await db.insert(studentsTable).values({
+      userId: tempStudentUser.id,
+      batch: "2026",
+      registrationNumber: `TEST-CHIEF-${tempStudentUser.id}`,
+      kuhsId: `UNIV-CHIEF-${tempStudentUser.id}`,
+      specialty: tempMirror.name,
+      dateOfJoining: "2026-01-01",
+    }).returning();
+
+    await db.insert(psychiatryUnitChiefsTable).values({
+      departmentId: tempMirror.id,
+      unit: "Unit 1",
+      userId: tempProf.id,
+      updatedBy: tempHod.id,
+    });
+
+    await db.insert(psychiatryEntriesTable).values({
+      departmentId: tempMirror.id,
+      studentId: tempStudent.id,
+      section: "long",
+      month: "2026-10",
+      reviewerId: tempProf.id,
+      consultantId: tempProf.id,
+      previousVerifiedBy: tempProf.id,
+      status: "pending",
+      values: { age: "30", sex: "Male", month: "2026-10", unit: "Unit 1" },
+      diagnosisRows: [],
+    });
+
+    const [adminUser] = await db.insert(usersTable).values({
+      fullName: "Mirror Delete Admin",
+      email: "mirror-delete-admin@example.test",
+      role: "admin",
+      status: "approved",
+      departmentId: null,
+      passwordHash: "test-hash",
+    }).returning();
+    const adminAccount: Account = {
+      id: adminUser.id,
+      email: adminUser.email,
+      role: "admin",
+      departmentId: 0,
+      token: jwt.sign({ id: adminUser.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+    };
+
+    const deleteRes = await request(base, `/superadmin/departments/${tempSource.id}`, adminAccount, "DELETE");
+    assert.equal(deleteRes.status, 200, JSON.stringify(deleteRes.body));
+
+    assert.equal((await db.select().from(departmentsTable).where(eq(departmentsTable.id, tempMirror.id))).length, 0);
+    assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, tempProf.id))).length, 0);
+    assert.equal((await db.select().from(psychiatryUnitChiefsTable).where(eq(psychiatryUnitChiefsTable.departmentId, tempMirror.id))).length, 0);
+    assert.equal((await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.departmentId, tempMirror.id))).length, 0);
+  });
 });
