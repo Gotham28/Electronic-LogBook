@@ -2027,3 +2027,50 @@ test("Task 3: short case unit-chief routing, verified edit re-verification, and 
   assert.equal(missingChiefShortPatch.status, 409);
   assert.equal(missingChiefShortPatch.body.message, "No unit chief is set for Unit 1. Ask your HOD to set one.");
 });
+
+test("short-case PATCH without unit when stored consultant is deactivated returns 400", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const shortPath = `/students/${resident.studentId}/case-logs`;
+  const [tempConsultant] = await db.insert(usersTable).values({
+    fullName: "Temp Short Case Consultant",
+    email: "temp-short-case-consultant@example.test",
+    role: "professor",
+    status: "approved",
+    departmentId: departmentIds[0],
+    passwordHash: "unused",
+  }).returning();
+
+  const created = await request(base, shortPath, resident, "POST", {
+    supervisorId: tempConsultant.id,
+    date: "2026-10-22",
+    patientAge: "29",
+    patientGender: "female",
+    diagnosisFinal: "6A70",
+    category: SHORT_CASE_CATEGORY,
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+      unit: "Unit 1",
+    },
+  });
+  assert.equal(created.status, 201);
+
+  await db.update(usersTable).set({ status: "rejected" }).where(eq(usersTable.id, tempConsultant.id));
+
+  const patched = await request(base, `${shortPath}/${created.body.id}`, resident, "PATCH", {
+    patientAge: "30",
+    psychiatryShortCase: {
+      seenIn: "OPD",
+      diagnosisCode: "6A70",
+      tags: ["Adult psychiatry"],
+      activities: ["History"],
+      referredFrom: "",
+    },
+  });
+  assert.equal(patched.status, 400);
+  assert.equal(patched.body.message, "The recorded consultant is no longer active. Choose a consultant.");
+});

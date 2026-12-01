@@ -1,6 +1,34 @@
 import { and, eq, or, inArray, sql } from "drizzle-orm";
-import { psychiatryEntriesTable } from "@workspace/db";
+import { SHORT_CASE_CATEGORY, SHORT_CASE_RECORD_VERSION } from "@workspace/api-zod";
+import { psychiatryEntriesTable, psychiatryUnitChiefsTable } from "@workspace/db";
 import { usersTable, studentsTable, caseLogsTable, procedureLogsTable, academicLogsTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable, supportTicketsTable } from "@workspace/db";
+
+const PSYCHIATRY_LINKED_DELETE_MESSAGE =
+  "This faculty member is linked to Psychiatry records. Deactivate the account instead, or ask the HOD to set a different unit chief first.";
+
+export class PsychiatryLinkedDeleteError extends Error {
+  readonly conflictMessage = PSYCHIATRY_LINKED_DELETE_MESSAGE;
+
+  constructor() {
+    super(PSYCHIATRY_LINKED_DELETE_MESSAGE);
+    this.name = "PsychiatryLinkedDeleteError";
+  }
+}
+
+export interface HardDeleteBlockedConflicts {
+  psychiatryEntries: number;
+  unitChiefAssignments: number;
+}
+
+export class HardDeleteBlockedError extends Error {
+  readonly conflicts: HardDeleteBlockedConflicts;
+
+  constructor(conflicts: HardDeleteBlockedConflicts) {
+    super("Hard delete blocked by Psychiatry unit chief or reviewer links");
+    this.name = "HardDeleteBlockedError";
+    this.conflicts = conflicts;
+  }
+}
 
 // Permanently deletes a student or professor and every row tied to them, inside
 // the caller's transaction. Used by the admin route (DELETE /api/superadmin/users/:id/hard).
@@ -79,6 +107,23 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
       deletedCounts.students = _stud.length;
     }
   } else {
+    const [psychiatryEntriesRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(psychiatryEntriesTable)
+      .where(or(
+        eq(psychiatryEntriesTable.reviewerId, targetUserId),
+        eq(psychiatryEntriesTable.reviewedBy, targetUserId),
+      ));
+    const [unitChiefRow] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(psychiatryUnitChiefsTable)
+      .where(eq(psychiatryUnitChiefsTable.userId, targetUserId));
+    const psychiatryEntries = Number(psychiatryEntriesRow?.count ?? 0);
+    const unitChiefAssignments = Number(unitChiefRow?.count ?? 0);
+    if (psychiatryEntries > 0 || unitChiefAssignments > 0) {
+      throw new HardDeleteBlockedError({ psychiatryEntries, unitChiefAssignments });
+    }
+
     const _cases = await tx.delete(caseLogsTable).where(or(eq(caseLogsTable.supervisorId, targetUserId), eq(caseLogsTable.reviewedBy, targetUserId))).returning({ id: caseLogsTable.id });
     deletedCounts.caseLogs = _cases.length;
 
@@ -87,10 +132,6 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
 
     const _clinical = await tx.delete(clinicalWorkLogsTable).where(or(eq(clinicalWorkLogsTable.supervisorId, targetUserId), eq(clinicalWorkLogsTable.reviewedBy, targetUserId))).returning({ id: clinicalWorkLogsTable.id });
     deletedCounts.clinicalWorkLogs = _clinical.length;
-
-    const psychiatry = await tx.delete(psychiatryEntriesTable).where(or(eq(psychiatryEntriesTable.reviewerId, targetUserId),
-      eq(psychiatryEntriesTable.reviewedBy, targetUserId))).returning({ id: psychiatryEntriesTable.id });
-    if (psychiatry.length) deletedCounts.psychiatryEntries = psychiatry.length;
 
     const _acad = await tx.delete(academicLogsTable).where(or(eq(academicLogsTable.supervisorId, targetUserId), eq(academicLogsTable.reviewedBy, targetUserId))).returning({ id: academicLogsTable.id });
     deletedCounts.academicLogs = _acad.length;

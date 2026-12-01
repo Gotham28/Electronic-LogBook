@@ -710,7 +710,10 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
 
 function reportEntryFields(row: Entry, page: PsychiatryPage): Array<[string, unknown]> {
   const fields: Array<[string, unknown]> = page.fields.map(({ key, label }) => {
-    if (key === "reviewerId") return [row.section === "psy-month" ? "Verifier" : label, row.consultantName ?? row.reviewerName];
+    if (key === "reviewerId") {
+      if (page.unitChief) return [label, row.consultantId == null ? "—" : (row.consultantName ?? "—")];
+      return [row.section === "psy-month" ? "Verifier" : label, row.consultantName ?? row.reviewerName];
+    }
     if (key === "facultyAttendees") return [label, row.facultyAttendeeNames];
     if (key === "attendees") return [label, ["comm", "a_cme"].includes(row.section) ? row.attendeeNames : row.pgAttendeeNames];
     if (key === "diagnosis" && row.section === "a_cp") return [label, row.values.diagnosis || psychiatrySessionTitle(row.values)];

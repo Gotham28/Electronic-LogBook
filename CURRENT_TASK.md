@@ -1,3 +1,3 @@
 # Current Task
 
-- Status: Idle — no active task.
+Idle. No active task.

@@ -2180,6 +2180,15 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
           }
         }
       } else if (namedConsultantId != null) {
+        if (!changes.supervisorId && Number.isSafeInteger(storedConsultantId) && storedConsultantId > 0) {
+          if (!(await validateSupervisor(storedConsultantId, guard.caller.departmentId!))) {
+            res.status(400).json({ message: "The recorded consultant is no longer active. Choose a consultant." });
+            return;
+          }
+        } else if (!changes.supervisorId && !(await validateSupervisor(namedConsultantId, guard.caller.departmentId!))) {
+          res.status(400).json({ message: "Select a consultant from your department" });
+          return;
+        }
         shortCaseSupervisorId = namedConsultantId;
       }
       if (currentLog.status === "verified") {

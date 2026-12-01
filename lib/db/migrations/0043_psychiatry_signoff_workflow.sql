@@ -17,12 +17,12 @@
 -- Data loss on rollback:
 --   The unit-chief mapping is lost. Consultant ids recorded on entries since deploy are lost,
 --   but those entries keep their reviewer. Earlier-verification fields are lost. No clinical text is lost.
---   Note on user/department deletion: deleting a user clears consultant and previous-verifier links
---   and removes their chief assignments; deleting a department removes its chief assignments.
 --
 -- Compatibility:
 --   The old build ignores the new columns and table. The new build needs 0043 applied first,
 --   so deploy order is migrate, then app.
+--   Note on user/department deletion: deleting a user clears consultant and previous-verifier links
+--   and removes their chief assignments; deleting a department removes its chief assignments.
 
 CREATE TABLE IF NOT EXISTS public.psychiatry_unit_chiefs (
   department_id integer NOT NULL REFERENCES public.departments(id) ON DELETE CASCADE,
