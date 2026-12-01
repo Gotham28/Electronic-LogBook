@@ -121,6 +121,8 @@ Open the department in [`AdminPortal.tsx`](../artifacts/mockup-sandbox/src/compo
    - Open **Department Settings → Psychiatry workspace → Enable Psychiatry workspace** ([`PsychiatrySettings.tsx`](../artifacts/mockup-sandbox/src/components/PsychiatrySettings.tsx)), which reads the current `psychiatryWorkspace` setting, verifies it matches the expected toggle value, and sends `PATCH /api/admin/department/config/settings/psychiatryWorkspace` with `{ value, expectedValue }`.
    - The setting is off by default; once enabled on the real department, the linked mirror inherits `enabledFeatures.psychiatryWorkspace = true` automatically via `resolveConfigDepartmentId`.
 
+After activating the workspace (and applying `lib/db/migrations/0043_psychiatry_signoff_workflow.sql` via `src/migrate.ts`), the HOD must set the Unit 1 and Unit 2 chiefs on the **Psychiatry reviews** page (`/psychiatry/reviews`) before residents can submit entries that name a Unit (short cases, long cases, OPD months, and ward months); in a mirror test department, the test HOD sets the unit chiefs for the mirror's own roster.
+
 ---
 
 ## 8. Separate Short-Case and Standalone Psychiatry Review Paths

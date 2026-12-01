@@ -13,12 +13,15 @@ export const psychiatryEntriesTable = pgTable("psychiatry_entries", {
   section: text("section").notNull(),
   month: text("month"),
   reviewerId: integer("reviewer_id").references(() => usersTable.id),
+  consultantId: integer("consultant_id").references(() => usersTable.id, { onDelete: "set null" }),
   status: text("status", { enum: ["draft", "pending", "verified", "rejected", "recorded"] }).notNull(),
   values: jsonb("values").$type<Record<string, string | string[] | StoredPsychiatryDiagnosis>>().notNull(),
   diagnosisRows: jsonb("diagnosis_rows").$type<StoredPsychiatryDiagnosisRow[]>().notNull().default([]),
   reviewNote: text("review_note"),
   reviewedBy: integer("reviewed_by").references(() => usersTable.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  previousVerifiedBy: integer("previous_verified_by").references(() => usersTable.id, { onDelete: "set null" }),
+  previousVerifiedAt: timestamp("previous_verified_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   revision: integer("revision").notNull().default(1),
 }, (table) => [
@@ -32,3 +35,11 @@ export const psychiatryAttendeesTable = pgTable("psychiatry_attendees", {
   entryId: integer("entry_id").notNull().references(() => psychiatryEntriesTable.id, { onDelete: "cascade" }),
   userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
 }, (table) => [primaryKey({ columns: [table.entryId, table.userId] }), index("psychiatry_attendees_user_idx").on(table.userId, table.entryId)]);
+
+export const psychiatryUnitChiefsTable = pgTable("psychiatry_unit_chiefs", {
+  departmentId: integer("department_id").notNull().references(() => departmentsTable.id, { onDelete: "cascade" }),
+  unit: text("unit").notNull(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  updatedBy: integer("updated_by").references(() => usersTable.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.departmentId, table.unit] })]);

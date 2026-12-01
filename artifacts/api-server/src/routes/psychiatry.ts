@@ -1,10 +1,11 @@
 import { Router, type Request, type Response } from "express";
 import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, psychiatryAttendeesTable, psychiatryEntriesTable, studentsTable, usersTable } from "@workspace/db";
-import { normalizePsychiatryOpdLocation, resolvePsychiatryDiagnosis, psychiatryEntrySchema, psychiatryFieldVisible, psychiatryPages, psychiatrySessionTitle, validatePsychiatryChipList, validatePsychiatryEntry } from "@workspace/api-zod";
+import { db, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, studentsTable, usersTable } from "@workspace/db";
+import { normalizePsychiatryOpdLocation, resolvePsychiatryDiagnosis, psychiatryEntrySchema, psychiatryFieldVisible, psychiatryPages, psychiatrySessionTitle, psychiatryUnitChiefSchema, validatePsychiatryChipList, validatePsychiatryEntry } from "@workspace/api-zod";
 import { requireAuth, requireDepartment, requireRole } from "../middlewares/auth.js";
 import { getDepartmentFeatures } from "../lib/department-features.js";
+import { noUnitChiefMessage, resolveUnitChief } from "../lib/psychiatry-unit-chiefs.js";
 import { idSchema } from "../lib/validation.js";
 
 type Entry = typeof psychiatryEntriesTable.$inferSelect;
@@ -13,6 +14,7 @@ const sections = Object.keys(psychiatryPages);
 const sharedSections = sections.filter((section) => psychiatryPages[section].shared);
 const studentOnly = requireRole(["student"]);
 const reviewerOnly = requireRole(["professor", "hod"]);
+const hodOnly = requireRole(["hod"]);
 
 router.use(requireAuth, requireDepartment, requireRole(["student", "professor", "hod"]), async (req, res, next) => {
   const { features } = await getDepartmentFeatures(req.user!.departmentId!);
@@ -48,10 +50,11 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number)
     .from(psychiatryAttendeesTable).innerJoin(usersTable, eq(psychiatryAttendeesTable.userId, usersTable.id)).where(and(
       inArray(psychiatryAttendeesTable.entryId, rows.map((row) => row.id)), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"),
     ));
-  const reviewerIds = [...new Set(rows.flatMap((row) => row.reviewerId === null ? [] : [row.reviewerId]))];
-  const reviewers = reviewerIds.length ? await db.select({ id: usersTable.id, name: usersTable.fullName, role: usersTable.role }).from(usersTable)
-    .where(and(inArray(usersTable.id, reviewerIds), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"))) : [];
-  const reviewerInfo = new Map(reviewers.map((reviewer) => [reviewer.id, reviewer]));
+  const staffIds = [...new Set(rows.flatMap((row) =>
+    [row.reviewerId, row.consultantId, row.previousVerifiedBy].filter((id): id is number => id !== null)))];
+  const staff = staffIds.length ? await db.select({ id: usersTable.id, name: usersTable.fullName, role: usersTable.role }).from(usersTable)
+    .where(and(inArray(usersTable.id, staffIds), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"))) : [];
+  const staffInfo = new Map(staff.map((member) => [member.id, member]));
   const residents = studentId === undefined ? await db.select({ id: studentsTable.id, name: usersTable.fullName }).from(studentsTable)
     .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id)).where(and(eq(usersTable.departmentId, departmentId),
       eq(usersTable.status, "approved"), inArray(studentsTable.id, [...new Set(rows.map((row) => row.studentId))]))) : [];
@@ -66,7 +69,7 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number)
     const { recordNumber: _legacyPatientId, ...values } = entry.values;
     const own = studentId === ownerId;
     const attendees = attendeesByEntry.get(entry.id) ?? [];
-    const reviewer = reviewerInfo.get(entry.reviewerId ?? 0);
+    const reviewer = staffInfo.get(entry.reviewerId ?? 0);
     if (studentId !== undefined && !own) {
       const { date, journal } = entry.values;
       const topic = psychiatrySessionTitle(entry.values);
@@ -78,12 +81,16 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number)
     }
     const facultyAttendees = attendees.filter(({ role }) => role === "professor" || role === "hod");
     const pgAttendees = attendees.filter(({ role }) => role === "student");
+    const consultant = entry.consultantId !== null ? staffInfo.get(entry.consultantId) : undefined;
+    const previousVerifier = entry.previousVerifiedBy !== null ? staffInfo.get(entry.previousVerifiedBy) : undefined;
     return {
       ...entry,
       values,
       own,
       reviewerName: reviewer?.name,
       reviewerRole: reviewer?.role,
+      consultantName: consultant?.name,
+      previousVerifiedByName: previousVerifier?.name,
       residentName: residentNames.get(ownerId),
       attendeeNames: attendees.map(({ name }) => name),
       facultyAttendeeNames: facultyAttendees.map(({ name }) => name),
@@ -112,6 +119,81 @@ router.get("/roster", studentOnly, async (req, res) => {
     .where(and(eq(usersTable.departmentId, req.user!.departmentId!), eq(usersTable.status, "approved"), inArray(usersTable.role, ["student", "professor", "hod"])))
     .orderBy(usersTable.fullName);
   res.json(rows);
+});
+
+router.get("/unit-chiefs", async (req, res) => {
+  const departmentId = req.user!.departmentId!;
+  const rows = await db
+    .select({
+      unit: psychiatryUnitChiefsTable.unit,
+      userId: psychiatryUnitChiefsTable.userId,
+      name: usersTable.fullName,
+    })
+    .from(psychiatryUnitChiefsTable)
+    .innerJoin(usersTable, eq(psychiatryUnitChiefsTable.userId, usersTable.id))
+    .where(and(
+      eq(psychiatryUnitChiefsTable.departmentId, departmentId),
+      eq(usersTable.departmentId, departmentId),
+      eq(usersTable.status, "approved"),
+      inArray(usersTable.role, ["professor", "hod"]),
+    ))
+    .orderBy(psychiatryUnitChiefsTable.unit);
+  res.json(rows);
+});
+
+router.get("/faculty", hodOnly, async (req, res) => {
+  const rows = await db
+    .select({ id: usersTable.id, name: usersTable.fullName, role: usersTable.role })
+    .from(usersTable)
+    .where(and(
+      eq(usersTable.departmentId, req.user!.departmentId!),
+      eq(usersTable.status, "approved"),
+      inArray(usersTable.role, ["professor", "hod"]),
+    ))
+    .orderBy(usersTable.fullName, usersTable.id);
+  res.json(rows);
+});
+
+router.patch("/unit-chiefs", hodOnly, async (req, res) => {
+  const input = psychiatryUnitChiefSchema.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ message: "Invalid unit chief selection" });
+    return;
+  }
+  const caller = req.user!;
+  const departmentId = caller.departmentId!;
+  const [target] = await db
+    .select({ id: usersTable.id, fullName: usersTable.fullName })
+    .from(usersTable)
+    .where(and(
+      eq(usersTable.id, input.data.userId),
+      eq(usersTable.departmentId, departmentId),
+      eq(usersTable.status, "approved"),
+      inArray(usersTable.role, ["professor", "hod"]),
+    ))
+    .limit(1);
+  if (!target) {
+    res.status(400).json({ message: "Select an approved faculty member from your department" });
+    return;
+  }
+  await db
+    .insert(psychiatryUnitChiefsTable)
+    .values({
+      departmentId,
+      unit: input.data.unit,
+      userId: target.id,
+      updatedBy: caller.id,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: [psychiatryUnitChiefsTable.departmentId, psychiatryUnitChiefsTable.unit],
+      set: {
+        userId: target.id,
+        updatedBy: caller.id,
+        updatedAt: new Date(),
+      },
+    });
+  res.json({ unit: input.data.unit, userId: target.id, name: target.fullName });
 });
 
 router.get("/entries", studentOnly, async (req, res) => {
@@ -146,6 +228,41 @@ router.get("/sessions/:section/:entryId", studentOnly, async (req, res) => {
 
 const submission = psychiatryEntrySchema.extend({ revision: z.number().int().positive().optional() });
 
+async function hasPsychologyActivityForMonth(departmentId: number, studentId: number, month: string) {
+  const [activity] = await db
+    .select({ id: psychiatryEntriesTable.id })
+    .from(psychiatryEntriesTable)
+    .where(and(
+      eq(psychiatryEntriesTable.departmentId, departmentId),
+      eq(psychiatryEntriesTable.studentId, studentId),
+      inArray(psychiatryEntriesTable.section, ["psy-intervention", "psy-assessment"]),
+      sql`${psychiatryEntriesTable.values}->>'month' = ${month}`,
+    ))
+    .limit(1);
+  return Boolean(activity);
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function resetVerifiedPsychologySignoffs(tx: Tx, departmentId: number, studentId: number, months: string[]) {
+  if (!months.length) return;
+  await tx.update(psychiatryEntriesTable).set({
+    status: "pending",
+    previousVerifiedBy: sql`${psychiatryEntriesTable.reviewedBy}`,
+    previousVerifiedAt: sql`${psychiatryEntriesTable.reviewedAt}`,
+    reviewNote: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    revision: sql`${psychiatryEntriesTable.revision} + 1`,
+  }).where(and(
+    eq(psychiatryEntriesTable.departmentId, departmentId),
+    eq(psychiatryEntriesTable.studentId, studentId),
+    eq(psychiatryEntriesTable.section, "psy-month"),
+    inArray(psychiatryEntriesTable.month, months),
+    eq(psychiatryEntriesTable.status, "verified"),
+  ));
+}
+
 async function writeEntry(req: Request, res: Response) {
   const section = String(req.params.section ?? "");
   const input = submission.safeParse(req.body);
@@ -161,7 +278,10 @@ async function writeEntry(req: Request, res: Response) {
   const student = await studentFor(caller.id);
   if (!student) { res.status(403).json({ message: "An active resident profile is required" }); return; }
   let reviewerId: number | null = null;
-  if (page.reviewer === "hod") {
+  let consultantId: number | null = null;
+  if (page.unitChief) {
+    consultantId = input.data.values.reviewerId ? Number(input.data.values.reviewerId) : null;
+  } else if (page.reviewer === "hod") {
     if (!entryId) {
       reviewerId = await resolveHodReviewerId(departmentId);
       if (!reviewerId) {
@@ -174,7 +294,8 @@ async function writeEntry(req: Request, res: Response) {
   const pgAttendeeIds = Array.isArray(input.data.values.attendees) ? input.data.values.attendees.map(Number) : [];
   const facultyAttendeeIds = Array.isArray(input.data.values.facultyAttendees) ? input.data.values.facultyAttendees.map(Number) : [];
   const attendeeIds = [...new Set([...pgAttendeeIds, ...facultyAttendeeIds])];
-  const userIds = [...new Set(reviewerId ? [...attendeeIds, reviewerId] : attendeeIds)];
+  const facultyToCheck = [...(reviewerId ? [reviewerId] : []), ...(consultantId ? [consultantId] : [])];
+  const userIds = [...new Set([...attendeeIds, ...facultyToCheck])];
   if (userIds.length) {
     const roster = await db.select({ id: usersTable.id, role: usersTable.role }).from(usersTable).where(and(
       inArray(usersTable.id, userIds), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"),
@@ -183,7 +304,10 @@ async function writeEntry(req: Request, res: Response) {
     const rolesById = new Map(roster.map((user) => [user.id, user.role]));
     if (
       roster.length !== userIds.length ||
-      (reviewerId && rolesById.get(reviewerId) !== "professor" && rolesById.get(reviewerId) !== "hod") ||
+      facultyToCheck.some((id) => {
+        const role = rolesById.get(id);
+        return role !== "professor" && role !== "hod";
+      }) ||
       facultyAttendeeIds.some((id) => {
         const role = rolesById.get(id);
         return role !== "professor" && role !== "hod";
@@ -226,16 +350,20 @@ async function writeEntry(req: Request, res: Response) {
             }),
     };
   });
-  const baseRecord = { departmentId, studentId: student.id, section, status, values, diagnosisRows,
+  const baseRecord = { departmentId, studentId: student.id, section, status, values, diagnosisRows, consultantId,
     month: page.monthly ? String(values.month) : null } as const;
 
   if (entryId?.success) {
     const [row] = await db.select({ id: psychiatryEntriesTable.id, studentId: psychiatryEntriesTable.studentId, status: psychiatryEntriesTable.status,
-      revision: psychiatryEntriesTable.revision, departmentId: psychiatryEntriesTable.departmentId, values: psychiatryEntriesTable.values }).from(psychiatryEntriesTable).where(and(
+      revision: psychiatryEntriesTable.revision, departmentId: psychiatryEntriesTable.departmentId, values: psychiatryEntriesTable.values,
+      reviewedBy: psychiatryEntriesTable.reviewedBy, reviewedAt: psychiatryEntriesTable.reviewedAt }).from(psychiatryEntriesTable).where(and(
       eq(psychiatryEntriesTable.id, entryId.data), eq(psychiatryEntriesTable.section, section))).limit(1);
     if (!row) { res.status(404).json({ message: "Entry not found" }); return; }
     if (row.studentId !== student.id || row.departmentId !== departmentId) { res.status(403).json({ message: "Entry is outside your access scope" }); return; }
-    if (row.status === "verified" || row.revision !== input.data.revision) { res.status(409).json({ message: "This entry changed or was already verified" }); return; }
+    if (row.status === "verified" && (!page.review || input.data.draft)) {
+      res.status(400).json({ message: "Editing a verified entry cannot be saved as a draft" }); return;
+    }
+    if (row.revision !== input.data.revision) { res.status(409).json({ message: "This entry changed. Reload it and try again." }); return; }
     const legacyIssue = validatePsychiatryEntry(page, input.data, { existingValues: row.values });
     if (legacyIssue) { res.status(400).json({ message: legacyIssue }); return; }
     if (page.reviewer === "hod") {
@@ -243,6 +371,18 @@ async function writeEntry(req: Request, res: Response) {
       if (!reviewerId) {
         res.status(409).json({ message: "No approved HOD for your department" }); return;
       }
+    } else if (page.unitChief) {
+      if (input.data.draft) {
+        reviewerId = null;
+      } else {
+        reviewerId = await resolveUnitChief(departmentId, String(input.data.values.unit));
+        if (!reviewerId) {
+          res.status(409).json({ message: noUnitChiefMessage(String(input.data.values.unit)) }); return;
+        }
+      }
+    }
+    if (section === "psy-month" && !(await hasPsychologyActivityForMonth(departmentId, student.id, String(values.month)))) {
+      res.status(400).json({ message: "Add an intervention or assessment for this month first" }); return;
     }
     const updated = await db.transaction(async (tx) => {
       const retainedValues: Entry["values"] = { ...values };
@@ -251,21 +391,48 @@ async function writeEntry(req: Request, res: Response) {
       }
       if (section === "a_cp" && row.values.topic !== undefined) retainedValues.topic = row.values.topic;
       if ((section === "psy-intervention" || section === "psy-assessment") && row.values.date !== undefined) retainedValues.date = row.values.date;
-      const [result] = await tx.update(psychiatryEntriesTable).set({ ...baseRecord, reviewerId, values: retainedValues, revision: row.revision + 1,
-        reviewNote: null, reviewedBy: null, reviewedAt: null }).where(and(eq(psychiatryEntriesTable.id, row.id),
+      const [result] = await tx.update(psychiatryEntriesTable).set({
+        ...baseRecord,
+        reviewerId,
+        values: retainedValues,
+        revision: row.revision + 1,
+        reviewNote: null,
+        reviewedBy: null,
+        reviewedAt: null,
+        ...(row.status === "verified" ? { previousVerifiedBy: row.reviewedBy, previousVerifiedAt: row.reviewedAt } : {}),
+      }).where(and(eq(psychiatryEntriesTable.id, row.id),
         scopedToDepartment(departmentId), eq(psychiatryEntriesTable.studentId, student.id), eq(psychiatryEntriesTable.revision, row.revision))).returning({ id: psychiatryEntriesTable.id });
       if (!result) return false;
       await tx.delete(psychiatryAttendeesTable).where(eq(psychiatryAttendeesTable.entryId, row.id));
       if (attendeeIds.length) await tx.insert(psychiatryAttendeesTable).values(attendeeIds.map((userId) => ({ userId, entryId: row.id })));
+      if (section === "psy-intervention" || section === "psy-assessment") {
+        const affectedMonths = [...new Set([
+          typeof row.values.month === "string" ? row.values.month : null,
+          typeof retainedValues.month === "string" ? retainedValues.month : null,
+        ].filter((m): m is string => Boolean(m)))];
+        await resetVerifiedPsychologySignoffs(tx, departmentId, student.id, affectedMonths);
+      }
       return true;
     });
     res.status(updated ? 200 : 409).json(updated ? { id: row.id } : { message: "This entry changed. Reload it and try again." });
     return;
   }
+  if (page.unitChief && !input.data.draft) {
+    reviewerId = await resolveUnitChief(departmentId, String(input.data.values.unit));
+    if (!reviewerId) {
+      res.status(409).json({ message: noUnitChiefMessage(String(input.data.values.unit)) }); return;
+    }
+  }
+  if (section === "psy-month" && !(await hasPsychologyActivityForMonth(departmentId, student.id, String(values.month)))) {
+    res.status(400).json({ message: "Add an intervention or assessment for this month first" }); return;
+  }
   const id = await db.transaction(async (tx) => {
     const [created] = await tx.insert(psychiatryEntriesTable).values({ ...baseRecord, reviewerId }).onConflictDoNothing()
       .returning({ id: psychiatryEntriesTable.id });
     if (created && attendeeIds.length) await tx.insert(psychiatryAttendeesTable).values(attendeeIds.map((userId) => ({ userId, entryId: created.id })));
+    if (created && (section === "psy-intervention" || section === "psy-assessment") && typeof values.month === "string" && values.month) {
+      await resetVerifiedPsychologySignoffs(tx, departmentId, student.id, [values.month]);
+    }
     return created?.id;
   });
   res.status(id ? 201 : 409).json(id ? { id } : { message: "A log for this month already exists. Open it to make changes." });
@@ -288,7 +455,7 @@ router.patch("/reviews/:entryId", reviewerOnly, async (req, res) => {
   const id = idSchema.safeParse(req.params.entryId);
   const input = review.safeParse(req.body);
   if (!id.success || !input.success) { res.status(400).json({ message: "Invalid review" }); return; }
-  const [row] = await db.select({ reviewerId: psychiatryEntriesTable.reviewerId, status: psychiatryEntriesTable.status, revision: psychiatryEntriesTable.revision,
+  const [row] = await db.select({ section: psychiatryEntriesTable.section, reviewerId: psychiatryEntriesTable.reviewerId, status: psychiatryEntriesTable.status, revision: psychiatryEntriesTable.revision,
     departmentId: psychiatryEntriesTable.departmentId, ownerDepartment: usersTable.departmentId, ownerStatus: usersTable.status })
     .from(psychiatryEntriesTable).innerJoin(studentsTable, eq(studentsTable.id, psychiatryEntriesTable.studentId))
     .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId)).where(eq(psychiatryEntriesTable.id, id.data)).limit(1);
@@ -296,6 +463,9 @@ router.patch("/reviews/:entryId", reviewerOnly, async (req, res) => {
   if (row.departmentId !== caller.departmentId || row.ownerDepartment !== caller.departmentId || row.ownerStatus !== "approved" ||
     (caller.role === "professor" && row.reviewerId !== caller.id)) {
     res.status(403).json({ message: "Entry is outside your assigned reviews" }); return;
+  }
+  if (psychiatryPages[row.section]?.noComment && input.data.comment) {
+    res.status(400).json({ message: "Comments are not allowed for this section" }); return;
   }
   if (row.status !== "pending" || row.revision !== input.data.revision) { res.status(409).json({ message: "This entry changed or was already reviewed" }); return; }
   const [updated] = await db.update(psychiatryEntriesTable).set({ status: input.data.status, reviewNote: input.data.comment || null,

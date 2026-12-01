@@ -13,7 +13,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 42);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -172,7 +172,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 41);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 42);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -181,4 +181,56 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     await database.query("UPDATE elogbook_migrations SET checksum = $1 WHERE name = '0038_posting_attachments.sql'", [originalChecksum]);
     await assert.rejects(applyMigrations(connection), /checksum differs: 0038/);
   } finally { await database.close(); }
+});
+
+test("migration 0043 creates psychiatry_unit_chiefs PK (SQLSTATE 23505 on duplicate) and nullable psychiatry_entries columns", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+    assert.equal(
+      (await database.query<{ table_name: string | null }>("SELECT to_regclass('psychiatry_unit_chiefs') AS table_name")).rows[0].table_name,
+      "psychiatry_unit_chiefs",
+    );
+
+    const newColumns = await database.query<{ column_name: string; is_nullable: string }>(
+      "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'psychiatry_entries' AND column_name IN ('consultant_id', 'previous_verified_by', 'previous_verified_at') ORDER BY column_name",
+    );
+    assert.deepEqual(newColumns.rows, [
+      { column_name: "consultant_id", is_nullable: "YES" },
+      { column_name: "previous_verified_at", is_nullable: "YES" },
+      { column_name: "previous_verified_by", is_nullable: "YES" },
+    ]);
+
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Psychiatry Test', 'TEST-0043', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [hod] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test HOD', 'hod0043@example.test', 'hod', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [prof1] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test Prof 1', 'prof1-0043@example.test', 'professor', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [prof2] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test Prof 2', 'prof2-0043@example.test', 'professor', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+
+    await database.query(
+      "INSERT INTO psychiatry_unit_chiefs (department_id, unit, user_id, updated_by) VALUES ($1, 'Unit 1', $2, $3)",
+      [dept.id, prof1.id, hod.id],
+    );
+    await assert.rejects(
+      database.query(
+        "INSERT INTO psychiatry_unit_chiefs (department_id, unit, user_id, updated_by) VALUES ($1, 'Unit 1', $2, $3)",
+        [dept.id, prof2.id, hod.id],
+      ),
+      (error: any) => error?.code === "23505",
+    );
+  } finally {
+    await database.close();
+  }
 });

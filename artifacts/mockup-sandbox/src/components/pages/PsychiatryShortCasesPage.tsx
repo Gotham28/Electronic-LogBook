@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
   PSYCHIATRY_UNITS, SHORT_CASE_ACTIVITIES, SHORT_CASE_CATEGORY, SHORT_CASE_REFERRALS, SHORT_CASE_SETTINGS, SHORT_CASE_TAGS,
@@ -10,7 +10,7 @@ import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
+import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { localDateValue } from "@/lib/quarterly-appraisal";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
@@ -132,7 +132,7 @@ function formFor(entry?: CaseEntry): Form {
     referredFrom: SHORT_CASE_REFERRALS.find((option) => option === values.psychiatryReferredFrom) ?? "",
     unit: PSYCHIATRY_UNITS.find((option) => option === values.psychiatryUnit) ?? "",
     age: entry.patientAge, sex: entry.patientGender,
-    consultant: String(entry.supervisorId ?? ""), learningPoint: entry.learningPoints ?? "",
+    consultant: values.psychiatryConsultantId ?? String(entry.supervisorId ?? ""), learningPoint: entry.learningPoints ?? "",
   };
 }
 
@@ -142,13 +142,23 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
   const [faculty, setFaculty] = useState<Array<{ id: number; name?: string; fullName?: string }> | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    let active = true;
-    apiGet<NonNullable<typeof faculty>>(`/api/departments/${departmentId}/professors`)
-      .then((result) => { if (active) setFaculty(result); })
-      .catch(() => { if (active) setError("Unable to load consultants. Reload the page to try again."); });
-    return () => { active = false; };
+  const facultyController = useRef<AbortController | null>(null);
+  const loadFaculty = useCallback(async () => {
+    facultyController.current?.abort();
+    const controller = new AbortController();
+    facultyController.current = controller;
+    setError("");
+    try {
+      const result = await apiGet<NonNullable<typeof faculty>>(`/api/departments/${departmentId}/professors`, { signal: controller.signal });
+      if (!controller.signal.aborted) setFaculty(result);
+    } catch {
+      if (!controller.signal.aborted) setError("Unable to load consultants. Try again.");
+    }
   }, [departmentId]);
+  useEffect(() => {
+    void loadFaculty();
+    return () => facultyController.current?.abort();
+  }, [loadFaculty]);
 
   function update<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -181,8 +191,8 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       else await apiPost(endpoint, payload);
       onSave();
       navigate(SHORT_CASES_PATH);
-    } catch {
-      setError("Unable to save the short case. Your changes are still in the form.");
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.message : "Unable to save the short case. Your changes are still in the form.");
       setSaving(false);
     }
   }
@@ -192,8 +202,9 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       <div><p className="text-xs font-semibold uppercase tracking-wide text-teal-800">New entry</p><h1 className="text-3xl font-bold">{entry ? "Edit short case" : "Add short case"}</h1></div>
       <Button variant="outline" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>
     </div>
+    {entry?.status === "verified" && <p role="status" className="mt-4 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Editing a verified entry sends it back for verification.</p>}
     <form onSubmit={save} className="mt-6 w-full max-w-2xl space-y-4 rounded-2xl border border-teal-200 bg-white p-5 shadow-sm">
-      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><span>{error}</span>{!faculty && <Button type="button" variant="outline" size="sm" onClick={() => void loadFaculty()}>Retry</Button>}</div>}
       {entry?.facultyRemarks && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{entry.facultyRemarks}</p>}
       <Chips label="Seen in" options={SHORT_CASE_SETTINGS} selected={[form.seenIn]} onToggle={(value) => update("seenIn", value)} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -224,9 +235,12 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       )}
       <Field label="Management / learning outcome"><Textarea className="rounded-[10px] border-[#d9e6e2]" maxLength={4000} value={form.learningPoint} onChange={(event) => update("learningPoint", event.target.value)} /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Unit"><select required className={selectStyle} value={form.unit} onChange={(event) => update("unit", event.target.value as Form["unit"])}>
-          <option value="">Select a unit</option>{PSYCHIATRY_UNITS.map((name) => <option key={name} value={name}>{name}</option>)}
-        </select></Field>
+        <div className="space-y-1">
+          <Field label="Unit"><select required className={selectStyle} value={form.unit} onChange={(event) => update("unit", event.target.value as Form["unit"])}>
+            <option value="">Select a unit</option>{PSYCHIATRY_UNITS.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select></Field>
+          <p className="text-xs text-slate-600">Verified by the unit chief.</p>
+        </div>
         <Field label="Consultant"><select required className={selectStyle} value={form.consultant} onChange={(event) => update("consultant", event.target.value)}>
           <option value="">{faculty ? "Select a consultant" : "Loading consultants…"}</option>
           {faculty?.map((person) => <option value={person.id} key={person.id}>{person.name ?? person.fullName}</option>)}
@@ -243,26 +257,30 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
   const departmentId = user?.departmentId;
   const [entries, setEntries] = useState<CaseEntry[] | null>(null);
   const [error, setError] = useState("");
-  const load = useCallback(async (signal: AbortSignal) => {
+  const loadController = useRef<AbortController | null>(null);
+  const load = useCallback(async () => {
     if (!studentId || mode === "add") return;
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    setError("");
     try {
-      const data = await apiGet<{ caseLogs: CaseEntry[] }>(`/api/students/${studentId}/logs`, { signal });
-      if (!signal.aborted) setEntries(data.caseLogs.filter(isPsychiatryShortCase));
+      const data = await apiGet<{ caseLogs: CaseEntry[] }>(`/api/students/${studentId}/logs`, { signal: controller.signal });
+      if (!controller.signal.aborted) setEntries(data.caseLogs.filter(isPsychiatryShortCase));
     } catch {
-      if (!signal.aborted) setError("Unable to load your short cases. Reload the page to try again.");
+      if (!controller.signal.aborted) setError("Unable to load your short cases. Try again.");
     }
   }, [studentId, mode]);
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => loadController.current?.abort();
   }, [load]);
 
   if (!studentId || !departmentId || user?.isDemoMode) return <p role="alert">An active resident account is required.</p>;
   const entry = entries?.find((row) => row.id === entryId);
   return <section className="text-slate-900">
-    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} onSave={onSave} /> : error ? <p role="alert" className="text-rose-800">{error}</p> : mode === "edit" ? (
-      entries === null ? <p role="status">Loading short case…</p> : entry && entry.status !== "verified" ?
+    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} onSave={onSave} /> : error ? <div className="space-y-3"><p role="alert" className="text-rose-800">{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load()}>Retry</Button></div> : mode === "edit" ? (
+      entries === null ? <p role="status">Loading short case…</p> : entry ?
         <ShortCaseForm key={entry.id} entry={entry} studentId={studentId} departmentId={departmentId} onSave={onSave} /> :
         <p role="alert">This short case is unavailable for editing. <Link className="underline" href={SHORT_CASES_PATH}>Return to Short cases</Link></p>
     ) : <>
@@ -278,7 +296,7 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
               <td className="whitespace-nowrap p-3">{row.date}</td><td className="p-3">{row.customFields.psychiatrySeenIn}</td>
               <td className="p-3">{row.diagnosisFinal}</td><td className="p-3">{formatChipList(row.customFields.psychiatryTags)}</td><td className="p-3">{formatChipList(row.customFields.psychiatryActivities)}</td>
               <td className="p-3"><span className="rounded-full bg-teal-50 px-2 py-1">{statusLabels[row.status]}</span></td>
-              <td className="p-3">{row.status !== "verified" && <Link className="text-teal-800 underline" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>{row.status === "rejected" ? "Revise" : "Edit"}</Link>}</td>
+              <td className="p-3"><Link className="text-teal-800 underline" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>{row.status === "rejected" ? "Revise" : "Edit"}</Link></td>
             </tr>)}</tbody>
           </table>}
       </div>

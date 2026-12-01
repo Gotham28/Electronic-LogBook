@@ -1,8 +1,8 @@
 import { before, after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts as a, departmentIds, password } from "./support.js";
-import { engine, db, usersTable, studentsTable, caseLogsTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, conferencesTable, awardsTable } from "./database.js";
-import { eq } from "drizzle-orm";
+import { engine, db, usersTable, studentsTable, caseLogsTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, conferencesTable, awardsTable, psychiatryEntriesTable, psychiatryUnitChiefsTable } from "./database.js";
+import { and, eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
@@ -239,4 +239,50 @@ test("admin hard-delete: professor who supervised or reviewed a conference", asy
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.deletedRecords.conferences, 1);
   assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty21.id))).length, 0);
+});
+
+// Port 4: professor who is a unit chief, named consultant_id, and previous_verified_by on psychiatry_entries
+test("admin hard-delete: professor who is unit chief, consultant_id, and previous_verified_by succeeds and clears links", async () => {
+  await db.insert(psychiatryUnitChiefsTable).values([
+    { departmentId: departmentIds[0], unit: "Unit 1", userId: a.faculty0.id, updatedBy: a.faculty20.id },
+    { departmentId: departmentIds[0], unit: "Unit 2", userId: a.faculty20.id, updatedBy: a.hod0.id },
+  ]);
+
+  const [entry] = await db.insert(psychiatryEntriesTable).values({
+    departmentId: departmentIds[0],
+    studentId: a.student20.studentId!,
+    section: "long",
+    month: "2026-10",
+    reviewerId: a.faculty0.id,
+    consultantId: a.faculty20.id,
+    previousVerifiedBy: a.faculty20.id,
+    previousVerifiedAt: new Date("2026-10-15T10:00:00.000Z"),
+    status: "pending",
+    values: { age: "28", sex: "Female", month: "2026-10", unit: "Unit 1" },
+    diagnosisRows: [],
+  }).returning();
+
+  const res = await call(`/superadmin/users/${a.faculty20.id}/hard`, "admin", "DELETE");
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.deletedRecords.users, 1);
+
+  const [entryAfter] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, entry.id));
+  assert.ok(entryAfter, "psychiatry_entries row assigned to another reviewer must survive");
+  assert.equal(entryAfter.consultantId, null);
+  assert.equal(entryAfter.previousVerifiedBy, null);
+
+  const unit2Chief = await db.select().from(psychiatryUnitChiefsTable).where(and(
+    eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]),
+    eq(psychiatryUnitChiefsTable.unit, "Unit 2"),
+  ));
+  assert.equal(unit2Chief.length, 0, "deleted professor's unit chief assignment must be removed");
+
+  const [unit1Chief] = await db.select().from(psychiatryUnitChiefsTable).where(and(
+    eq(psychiatryUnitChiefsTable.departmentId, departmentIds[0]),
+    eq(psychiatryUnitChiefsTable.unit, "Unit 1"),
+  ));
+  assert.ok(unit1Chief, "other unit chief assignment must survive");
+  assert.equal(unit1Chief.updatedBy, null, "updated_by referencing deleted professor must be nulled");
+
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.id, a.faculty20.id))).length, 0);
 });

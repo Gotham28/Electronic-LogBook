@@ -20,13 +20,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
+import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
 type Entry = {
   id: number; section: string; values: Record<string, string | string[] | Diagnosis>; diagnosisRows: StoredRow[]; month?: string;
   status: "draft" | "pending" | "verified" | "rejected" | "recorded"; reviewNote?: string; own?: boolean;
-  reviewerId?: number; reviewerName?: string; reviewerRole?: string; attendeeNames?: string[]; attendeeIds?: number[];
+  reviewerId?: number; reviewerName?: string; reviewerRole?: string;
+  consultantId?: number | null; consultantName?: string;
+  previousVerifiedBy?: number | null; previousVerifiedByName?: string; previousVerifiedAt?: string | null;
+  attendeeNames?: string[]; attendeeIds?: number[];
   facultyAttendeeNames?: string[]; pgAttendeeNames?: string[]; facultyAttendeeIds?: number[]; pgAttendeeIds?: number[];
   revision: number; residentName?: string;
 };
@@ -48,7 +52,9 @@ const visitCountOptions = Array.from({ length: 51 }, (_, index) => String(index)
 type MonthlyFormRow = { key: number; value: PsychiatryDiagnosisRow; fresh: number; review: number };
 const reviewLabels = { draft: "Draft", pending: "Pending", verified: "Verified", rejected: "Returned", recorded: "Recorded" };
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-const monthlyEntryLink = (row: Entry) => `${entryLink(row.section)}/${row.id}${row.own && row.status !== "verified" ? "/edit" : ""}`;
+const canEditEntry = (row: Entry, page = psychiatryPages[row.section]) =>
+  Boolean(row.own && (row.status !== "verified" || page?.review));
+const monthlyEntryLink = (row: Entry) => `${entryLink(row.section)}/${row.id}${canEditEntry(row) ? "/edit" : ""}`;
 
 function Heading({ title, help, action }: { title: string; help?: string; action?: ReactNode }) {
   return <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div>
@@ -87,7 +93,7 @@ function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"];
       {columns.map(([key, title]) => <th className="px-4 py-3" key={key} scope="col">{title}</th>)}{actions && <th scope="col" className="sr-only">Actions</th>}
     </tr></thead><tbody>
       {!rows.length ? <tr><td colSpan={columns.length + Number(Boolean(actions))} className="px-4 py-5 text-slate-600">Nothing here yet.</td></tr> : rows.map((row, index) => <tr key={row.id ?? index} className="border-t border-slate-100 align-top">
-        {columns.map(([key]) => <td key={key} className="px-4 py-3">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} shared={Boolean(row.shared)} /> : display(row[key])}</td>)}
+        {columns.map(([key]) => <td key={key} className="px-4 py-3">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</td>)}
         {actions && <td className="px-4 py-3">{row.id !== undefined && actions(row.id)}</td>}
       </tr>)}
     </tbody></table>
@@ -99,7 +105,7 @@ function entryRow(entry: Entry, page: PsychiatryPage) {
   const reviewerName = page.reviewer === "hod" && entry.reviewerName
     ? `${entry.status === "verified" ? "Verified by" : "To be verified by"} ${entry.reviewerName}`
     : entry.reviewerName;
-  return { ...entry.values, ...(title !== undefined ? { topic: title } : {}), id: entry.id, status: entry.status, shared: page.shared, reviewerName,
+  return { ...entry.values, ...(title !== undefined ? { topic: title } : {}), id: entry.id, status: entry.status, monthly: Boolean(page.monthly), shared: page.shared, reviewerName,
     attendeeCount: entry.attendeeNames?.length, attendeeNames: entry.attendeeNames,
     role: page.shared ? entry.own ? entry.values.role ?? (entry.section === "a_intern" ? "Conducted" : "Presented") : entry.own === false ? "Attended" : undefined : entry.values.role,
     period: entry.values.month || ([entry.values.admittedAt, entry.values.dischargedAt].filter(Boolean).join(" – ") || entry.values.date || undefined),
@@ -120,14 +126,15 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
     return () => controller.abort();
   }, [departmentWide, page.shared, section]);
 
-  const monthCards = page.monthly ? records.filter((entry) => !monthFilter || monthFilter === entry.month).map((entry) => {
+  const hasMonthlyRows = Boolean(page.monthly) && page.monthly !== "signoff";
+  const monthCards = hasMonthlyRows ? records.filter((entry) => !monthFilter || monthFilter === entry.month).map((entry) => {
     const rows = entry.diagnosisRows;
     const sum = (visit?: string) => rows.filter((row) => !visit || row.visit === visit).reduce((total, row) => total + (row.count ?? 0), 0);
     return <article className={`${box} space-y-4`} key={entry.id}>
       <header className="flex flex-wrap items-center justify-between gap-2"><div>
         <h2 className="font-bold text-slate-900">{entry.month && monthLabel(entry.month)}</h2>
         <p className="text-sm text-slate-600">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : page.monthly === "tally" ? `${sum()} cases` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
-      </div><div className="flex items-center gap-3"><Flag status={entry.status} monthly /><Link className="inline-flex min-h-11 items-center text-sm text-teal-800 underline" href={monthlyEntryLink(entry)}>{entry.own && entry.status !== "verified" ? "Edit" : "View"}</Link></div></header>
+      </div><div className="flex items-center gap-3"><Flag status={entry.status} monthly /><Link className="inline-flex min-h-11 items-center text-sm text-teal-800 underline" href={monthlyEntryLink(entry)}>{canEditEntry(entry, page) ? "Edit" : "View"}</Link></div></header>
       {entry.reviewNote && <p className="rounded-lg bg-amber-50 p-3 text-sm">{entry.reviewNote}</p>}
       <Table columns={page.columns} rows={formatMonthlyTableRows(rows)} />
     </article>;
@@ -138,8 +145,8 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   const presented = section === "a_cme" ? owned.filter((entry) => entry.values.role !== "Attended").length : owned.length;
   const attended = section === "a_cme" ? activeRecords.length - presented : activeRecords.length - owned.length;
   return <div className="space-y-4">
-    <Heading title={page.title} help={page.monthly ? page.title : undefined} action={<Button className="bg-teal-700 text-white hover:bg-teal-800" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
-    {page.monthly && records.length > 0 && <label className="block max-w-xs space-y-1"><span className="text-sm font-medium">Find a month</span>
+    <Heading title={page.title} help={hasMonthlyRows ? page.title : undefined} action={<Button className="bg-teal-700 text-white hover:bg-teal-800" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
+    {hasMonthlyRows && records.length > 0 && <label className="block max-w-xs space-y-1"><span className="text-sm font-medium">Find a month</span>
       <select className={selectStyle} value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)}>
         <option value="">All months</option>
         {records.flatMap(({ month }) => month ? [month] : []).sort().reverse().map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
@@ -151,7 +158,7 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
       <Button variant={departmentWide ? "outline" : "default"} onClick={() => setDepartmentWide(false)}>My logbook</Button>
       <Button variant={departmentWide ? "default" : "outline"} onClick={() => { if (!departmentWide) { setError(""); setDepartmentRecords(null); setDepartmentWide(true); } }}>All department sessions</Button>
     </div>}
-    {page.monthly ? (monthCards?.length ? monthCards : <p className={box}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert">{error}</p> : departmentWide && !departmentRecords ?
+    {hasMonthlyRows ? (monthCards?.length ? monthCards : <p className={box}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert">{error}</p> : departmentWide && !departmentRecords ?
       <p role="status">Loading department sessions…</p> : <Table columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
         actions={(id) => <Link className="text-teal-800 underline" href={`${entryLink(section)}/${id}`}>{page.shared && records.some((row) => row.id === id && !row.own) ? "Open attended session" : "Open"}</Link>} />}
   </div>;
@@ -318,7 +325,7 @@ function sameMonthlyRowKey(a: PsychiatryDiagnosisRow, b: PsychiatryDiagnosisRow,
 }
 
 function monthlyRowsForForm(page: PsychiatryPage, entry?: Entry): MonthlyFormRow[] {
-  if (!page.monthly) return [];
+  if (!page.monthly || page.monthly === "signoff") return [];
   if (!entry?.diagnosisRows.length) return [{ key: 0, value: blankMonthlyRow(page), fresh: 1, review: 0 }];
   const rows: MonthlyFormRow[] = [];
   entry.diagnosisRows.forEach(({ diagnosis, additionalDiagnoses, ...saved }, key) => {
@@ -352,7 +359,7 @@ function initialValues(page: PsychiatryPage, entry?: Entry): PsychiatryValues {
       ? (field.key === "facultyAttendees"
         ? (entry?.facultyAttendeeIds ?? [])
         : (entry?.pgAttendeeIds ?? entry?.attendeeIds ?? [])).map(String)
-      : field.kind === "faculty" ? String(entry?.reviewerId ?? "") :
+      : field.kind === "faculty" ? String((page.unitChief ? entry?.consultantId : undefined) ?? entry?.reviewerId ?? "") :
         current && typeof current === "object" && !Array.isArray(current) ? current.code : current ?? fallback;
     return [field.key, value];
   }));
@@ -372,13 +379,24 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
   const [error, setError] = useState("");
   const existingMonth = page.monthly && existing.find((row) => row.id !== entry?.id && row.month === values.month);
   const needsRoster = page.fields.some(({ kind }) => kind === "faculty" || kind === "attendees");
-  useEffect(() => {
+  const rosterController = useRef<AbortController | null>(null);
+  const loadRoster = useCallback(async () => {
     if (!needsRoster) return;
+    rosterController.current?.abort();
     const controller = new AbortController();
-    apiGet<Roster>(`${endpoint}/roster`, { signal: controller.signal }).then((result) => { if (!controller.signal.aborted) setRoster(result); })
-      .catch(() => { if (!controller.signal.aborted) setError("Unable to load your department roster."); });
-    return () => controller.abort();
+    rosterController.current = controller;
+    setError("");
+    try {
+      const result = await apiGet<Roster>(`${endpoint}/roster`, { signal: controller.signal });
+      if (!controller.signal.aborted) setRoster(result);
+    } catch {
+      if (!controller.signal.aborted) setError("Unable to load your department roster.");
+    }
   }, [needsRoster]);
+  useEffect(() => {
+    void loadRoster();
+    return () => rosterController.current?.abort();
+  }, [loadRoster]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -447,9 +465,10 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
   }
 
   return <><Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={<Button variant="outline" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>} />
+    {entry?.status === "verified" && <p role="status" className="mb-4 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Editing a verified entry sends it back for verification.</p>}
     <form className={`${box} max-w-2xl space-y-4`} onSubmit={save}>
-      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-800">{error}</p>}
-      {existingMonth && <p role="status" className="rounded-lg bg-amber-50 p-3">A log already exists for this month. <Link className="font-medium underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? "View signed month" : "Open existing month"}</Link></p>}
+      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-rose-800"><span>{error}</span>{needsRoster && !roster && <Button type="button" variant="outline" size="sm" onClick={() => void loadRoster()}>Retry</Button>}</div>}
+      {existingMonth && <p role="status" className="rounded-lg bg-amber-50 p-3">A log already exists for this month. <Link className="font-medium underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? (canEditEntry(existingMonth, page) ? "Edit signed month" : "View signed month") : "Open existing month"}</Link></p>}
       {entry?.reviewNote && <p className="rounded-lg bg-amber-50 p-3">{entry.reviewNote}</p>}
       {section === "long" && entry && !entry.values.month && (entry.values.admittedAt || entry.values.dischargedAt) && (
         <dl className="grid gap-3 rounded-lg border border-teal-100 bg-teal-50/40 p-3 sm:grid-cols-2">
@@ -483,14 +502,14 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
             <Button type="button" variant="outline" className="mt-3" onClick={() => setShownDiagnosisFields((current) => [...current, nextDiagnosisField.key])}>Add another psychiatric diagnosis</Button>}
         </div>;
       })}
-      {page.monthly && <div className="space-y-3">
+      {page.monthly && page.monthly !== "signoff" && <div className="space-y-3">
         {rows.map((item) => <div key={item.key} className="space-y-2">
           <MonthlyDiagnosis item={item} mode={page.monthly!} rowDetails={Boolean(page.rowDetails)} onChange={(next) => setRows((current) => current.map((row) => row.key === item.key ? next : row))} />
           {rows.length > 1 && <Button type="button" variant="ghost" onClick={() => setRows((current) => current.filter((row) => row.key !== item.key))}>Remove diagnosis</Button>}
         </div>)}
         <Button type="button" variant="outline" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
       </div>}
-      <div className="flex gap-2">{page.draft && <Button type="submit" value="draft" variant="outline" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
+      <div className="flex gap-2">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
         <Button type="submit" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
     </form>
   </>;
@@ -501,13 +520,23 @@ function hodReviewerLabel(entry: Pick<Entry, "status" | "reviewerRole">) {
   return entry.reviewerRole === "hod" ? "Verified by the Head of Department" : "Verified by";
 }
 
+function unitChiefReviewerLabel(entry: Pick<Entry, "status">) {
+  return entry.status === "verified" ? "Verified by unit chief" : "To be verified by unit chief";
+}
+
 function formatShortCaseChips(raw?: string) {
   return raw ? raw.split(",").map((item) => psychiatryActivityLabel(item.trim())).filter(Boolean).join(", ") : "";
 }
 
 function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: PsychiatryPage; inReview?: boolean }) {
   const map = entryRow(entry, page);
-  const canEdit = entry.own && entry.status !== "verified";
+  const canEdit = canEditEntry(entry, page);
+  const previousVerifiedSummary = [
+    entry.previousVerifiedByName,
+    entry.previousVerifiedAt && Number.isFinite(Date.parse(entry.previousVerifiedAt))
+      ? new Date(entry.previousVerifiedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
+      : undefined,
+  ].filter(Boolean).join(" · ");
   return <><Heading title={psychiatrySessionTitle(entry.values) ?? page.title}
     action={inReview ? undefined : <div className="flex gap-2"><Button variant="outline" asChild><Link href={entryLink(parentSection(entry.section))}>Back</Link></Button>
       {canEdit && <Button asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
@@ -516,7 +545,7 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
       <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
       <dl className="grid gap-3 sm:grid-cols-2">
         {page.fields.map(({ key, label }) => {
-          const value = key === "reviewerId" ? entry.reviewerName
+          const value = key === "reviewerId" ? (entry.consultantName ?? entry.reviewerName)
             : key === "facultyAttendees" ? entry.facultyAttendeeNames
             : key === "attendees" ? (["comm", "a_cme"].includes(entry.section) ? entry.attendeeNames : entry.pgAttendeeNames)
             : map[key as keyof typeof map];
@@ -527,6 +556,14 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
           <div><dt className="text-xs font-semibold uppercase text-slate-600">
             {hodReviewerLabel(entry)}
           </dt><dd className="whitespace-pre-wrap break-words">{display(entry.reviewerName)}</dd></div>
+        )}
+        {entry.consultantName && entry.reviewerName && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">
+            {unitChiefReviewerLabel(entry)}
+          </dt><dd className="whitespace-pre-wrap break-words">{display(entry.reviewerName)}</dd></div>
+        )}
+        {previousVerifiedSummary && (
+          <div><dt className="text-xs font-semibold uppercase text-slate-600">Previously verified</dt><dd className="whitespace-pre-wrap break-words">{previousVerifiedSummary}</dd></div>
         )}
         {entry.own === false && entry.pgAttendeeNames === undefined && entry.attendeeNames && entry.attendeeNames.length > 0 && (
           <div><dt className="text-xs font-semibold uppercase text-slate-600">Attended by</dt><dd className="whitespace-pre-wrap break-words">{display(entry.attendeeNames)}</dd></div>
@@ -638,7 +675,7 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
         {shortCases.length === 0 && <p>No short cases to print.</p>}
         {shortCases.map((row) => <article className={`${box} break-inside-avoid space-y-2`} key={row.id}>
           <h3 className="font-semibold">{row.diagnosisFinal}</h3><p>{row.date} · {row.status}</p>
-          <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.supervisorName],
+          <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.customFields?.psychiatryConsultantName ?? row.supervisorName],
             ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", formatShortCaseChips(row.customFields?.psychiatryTags)], ["Activities", formatShortCaseChips(row.customFields?.psychiatryActivities)],
             ["Medical diagnosis", row.customFields?.psychiatryMedicalDiagnosis], ["Management plan (earlier entry)", row.managementPlan], ["Management / learning outcome", row.learningPoints]]} />
         </article>)}
@@ -673,7 +710,7 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
 
 function reportEntryFields(row: Entry, page: PsychiatryPage): Array<[string, unknown]> {
   const fields: Array<[string, unknown]> = page.fields.map(({ key, label }) => {
-    if (key === "reviewerId") return [label, row.reviewerName];
+    if (key === "reviewerId") return [row.section === "psy-month" ? "Verifier" : label, row.consultantName ?? row.reviewerName];
     if (key === "facultyAttendees") return [label, row.facultyAttendeeNames];
     if (key === "attendees") return [label, ["comm", "a_cme"].includes(row.section) ? row.attendeeNames : row.pgAttendeeNames];
     if (key === "diagnosis" && row.section === "a_cp") return [label, row.values.diagnosis || psychiatrySessionTitle(row.values)];
@@ -757,7 +794,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
     const { records, data } = bundle;
     if (section === "home") return <HomePage records={records} data={data} />;
     if (section === "summary") return <Summary records={records} data={data} studentId={studentId} />;
-    if (section === "psy") return <><Heading title="Clinical psychology" /><div className="space-y-6">{["psy-intervention", "psy-assessment"].map((key) => <WorkList key={key} section={key} page={psychiatryPages[key]} records={records.filter((entry) => entry.section === key)} />)}</div></>;
+    if (section === "psy") return <><Heading title="Clinical psychology" /><div className="space-y-6">{(["psy-intervention", "psy-assessment", "psy-month"] as const).map((key) => <WorkList key={key} section={key} page={key === "psy-month" ? { ...psychiatryPages[key], title: "Monthly sign-off" } : psychiatryPages[key]} records={records.filter((entry) => entry.section === key)} />)}</div></>;
     const page = psychiatryPages[section];
     if (!Object.hasOwn(psychiatryPages, section) || !page) return <p role="alert">This Psychiatry page was not found. <Link href={entryLink("home")} className="underline">Go to Home</Link></p>;
     const list = records.filter((entry) => entry.section === section);
@@ -766,7 +803,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
       const record = list.find((entry) => entry.id === Number(action));
       if (!record && page.shared && /^\d+$/.test(action)) return <DepartmentSession key={location} section={section} id={Number(action)} page={page} />;
       if (!record) return <p role="alert">This entry is unavailable. <Link className="underline" href={entryLink(parentSection(section))}>Back</Link></p>;
-      if (extra === "edit" && record.own && record.status !== "verified") return <EntryForm key={location} section={section} page={page} entry={record} existing={list} onSaved={saved} />;
+      if (extra === "edit" && canEditEntry(record, page)) return <EntryForm key={location} section={section} page={page} entry={record} existing={list} onSaved={saved} />;
       return <EntryDetails entry={record} page={page} />;
     }
     return <div className="space-y-5">{section === "thesis" && <ThesisPageView hiddenMilestones={["dataCollectionStartDate", "dataCollectionEndDate"]} />}<WorkList key={section} section={section} page={page} records={list} /></div>;
@@ -818,6 +855,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
 }
 
 export function PsychiatryReviewPage() {
+  const user = useCurrentUser();
   const [rows, setRows] = useState<Entry[] | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
   const [error, setError] = useState("");
@@ -826,33 +864,47 @@ export function PsychiatryReviewPage() {
   const [history, setHistory] = useState(false);
   const reviewTrigger = useRef<HTMLButtonElement | null>(null);
   const queue = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
+  const reviewsController = useRef<AbortController | null>(null);
+  const loadReviews = useCallback(async () => {
+    reviewsController.current?.abort();
     const controller = new AbortController();
-    apiGet<Entry[]>(`${endpoint}/reviews${history ? "?view=history" : ""}`, { signal: controller.signal }).then((result) => { if (!controller.signal.aborted) setRows(result); })
-      .catch(() => { if (!controller.signal.aborted) setError("Unable to load Psychiatry reviews."); });
-    return () => controller.abort();
+    reviewsController.current = controller;
+    setError("");
+    setRows(null);
+    try {
+      const result = await apiGet<Entry[]>(`${endpoint}/reviews${history ? "?view=history" : ""}`, { signal: controller.signal });
+      if (!controller.signal.aborted) setRows(result);
+    } catch {
+      if (!controller.signal.aborted) setError("Unable to load Psychiatry reviews.");
+    }
   }, [history]);
+  useEffect(() => {
+    void loadReviews();
+    return () => reviewsController.current?.abort();
+  }, [loadReviews]);
+  const reviewPage = selected && psychiatryPages[selected.section];
   async function review(status: "verified" | "rejected") {
     if (!selected || busy) return;
     setBusy(true);
     setError("");
     try {
-      await apiPatch(`${endpoint}/reviews/${selected.id}`, { status, comment, revision: selected.revision });
+      await apiPatch(`${endpoint}/reviews/${selected.id}`, { status, ...(reviewPage?.noComment ? {} : { comment }), revision: selected.revision });
       setRows((current) => current?.filter((row) => row.id !== selected.id) ?? []);
       setSelected(null);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to review this entry."); }
     finally { setBusy(false); }
   }
-  const reviewPage = selected && psychiatryPages[selected.section];
   const openReview = (row: Entry, trigger: HTMLButtonElement) => {
     reviewTrigger.current = trigger;
     setError("");
     setComment("");
     setSelected(row);
   };
-  return <div className="space-y-4" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" />{error && !selected && <p role="alert" className="text-rose-800">{error}</p>}
+  return <div className="space-y-4" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" />
+    {user?.role === "hod" && <UnitChiefsPanel />}
+    {error && !selected && <div role="alert" className="flex flex-wrap items-center gap-3 text-rose-800"><span>{error}</span>{!rows && <Button type="button" variant="outline" size="sm" onClick={() => void loadReviews()}>Retry</Button>}</div>}
     <div className="flex gap-2">{[[false, "Pending"], [true, "History"]].map(([view, title]) => <Button key={String(view)} variant={history === view ? "default" : "outline"} disabled={busy} onClick={() => {
-      if (history !== view) { setHistory(Boolean(view)); setRows(null); setSelected(null); setError(""); }
+      if (history !== view) { setHistory(Boolean(view)); setSelected(null); }
     }}>{title}</Button>)}</div>
     {!rows && !error && <p role="status">Loading reviews…</p>}
     {rows?.length === 0 && <p className={box}>{history ? "No review history yet." : "No pending reviews."}</p>}
@@ -874,7 +926,7 @@ export function PsychiatryReviewPage() {
         {selected && reviewPage && <div className="min-w-0 overflow-y-auto"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
         {reviewPage && (history ? <Button variant="outline" onClick={() => setSelected(null)}>Close</Button> : <div className="space-y-3 border-t pt-3">
           {error && <p role="alert" className="text-rose-800">{error}</p>}
-          <label className="block space-y-2">Review comments<Textarea maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>
+          {!reviewPage.noComment && <label className="block space-y-2">Review comments<Textarea maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
             <Button disabled={busy} variant="outline" onClick={() => void review("rejected")}>Return</Button>
