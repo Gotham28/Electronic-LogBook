@@ -28,7 +28,7 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { isoToIstDateTimeInput, istDateTimeInputToIso } from "@/lib/maintenanceTime";
 import { useDepartment } from "@/lib/department-context";
 import { DepartmentSettings } from "@/components/DepartmentSettings";
-import { apiGet, apiPost, apiDelete } from "@/lib/apiClient";
+import { apiGet, apiPost, apiDelete, updateStudentDateOfJoining } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { ProfessorPortal } from "@/components/ProfessorPortal";
@@ -168,6 +168,116 @@ function formatDigestSnapshotDate(generatedAt: string): string {
   } catch {
     return generatedAt;
   }
+}
+
+function JoiningDateEditor({
+  studentId,
+  value,
+  onSaved,
+}: {
+  studentId: number;
+  value: string | undefined;
+  onSaved: () => void | Promise<void>;
+}) {
+  const initialValue = typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "";
+  const [editing, setEditing] = React.useState(false);
+  const [draft, setDraft] = React.useState(initialValue);
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+
+  const startEditing = () => {
+    setDraft(initialValue);
+    setSaveError(null);
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setSaveError(null);
+    setDraft(initialValue);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving || !draft) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await updateStudentDateOfJoining(studentId, draft);
+      await onSaved();
+      setEditing(false);
+    } catch (err: unknown) {
+      const message =
+        err && typeof err === "object" && "message" in err && typeof err.message === "string"
+          ? err.message.trim()
+          : "";
+      setSaveError(message || "Could not update the date of joining");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink whitespace-nowrap">{formatLogbookDate(value)}</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-label="Edit date of joining"
+          onClick={startEditing}
+          className="min-h-[44px] md:min-h-8"
+        >
+          Edit
+        </Button>
+      </div>
+    );
+  }
+
+  const maxDate = isoToIstDateTimeInput(new Date()).slice(0, 10);
+
+  return (
+    <form noValidate onSubmit={handleSave} className="space-y-2">
+      <Input
+        type="date"
+        aria-label="Date of joining"
+        max={maxDate}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        disabled={saving}
+        className="h-11 w-full min-w-[145px] rounded-lg px-2.5 py-1 text-sm md:h-8 md:w-auto md:text-xs"
+      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="submit"
+          size="sm"
+          disabled={saving || !draft}
+          className="min-h-[44px] md:min-h-8"
+        >
+          Save
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={saving}
+          onClick={cancelEditing}
+          className="min-h-[44px] md:min-h-8"
+        >
+          Cancel
+        </Button>
+      </div>
+      {saveError && (
+        <p
+          role="alert"
+          className="rounded-md border border-status-border bg-status px-2.5 py-1.5 text-xs font-medium text-status-foreground"
+        >
+          {saveError}
+        </p>
+      )}
+    </form>
+  );
 }
 
 const paths: Record<string, string> = {
@@ -618,6 +728,10 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                               </div>
                               <Badge variant={s.status === "approved" ? "default" : "secondary"} className="shrink-0 capitalize text-xs">{s.status}</Badge>
                             </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
+                              <span>Joined</span>
+                              <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={fetchRoster} />
+                            </div>
                             <div className="flex items-center gap-3">
                               {s.completion !== null && s.completion !== undefined && (
                                 <CompletionRing value={s.completion} />
@@ -645,6 +759,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                           <TableHead>Full Name</TableHead>
                           <TableHead>Email</TableHead>
                           <TableHead>Batch</TableHead>
+                          <TableHead>Joining date</TableHead>
                           <TableHead>Progress</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead className="text-right">Action</TableHead>
@@ -658,13 +773,16 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
                             <TableCell className="text-xs text-helper">{s.email}</TableCell>
                             <TableCell>{s.batch ?? "—"}</TableCell>
                             <TableCell>
+                              <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={fetchRoster} />
+                            </TableCell>
+                            <TableCell>
                               <div className="flex items-center gap-3">
                                 {s.completion !== null && s.completion !== undefined && (
                                   <CompletionRing value={s.completion} />
                                 )}
                                 <div className="text-[11px] leading-5 text-helper">
                                   {!config?.enabledFeatures?.hideCaseLogs && <p>{config?.requiredCases !== null && config?.requiredCases !== undefined ? `${s.verified?.cases ?? 0}/${s.targets?.cases ?? 0} cases` : `${s.verified?.cases ?? 0} cases verified`}</p>}
-                                  {!config?.enabledFeatures?.hideProcedureLogs && <p>{"procedureCredit" in s ? (s.procedureCredit ? `${s.procedureCredit.creditedTowardTotal}/${s.procedureCredit.requiredTotal} procedure credits � ${s.procedureCredit.remainingTotal} remaining` : "Procedure targets not configured") : config?.requiredProcedures !== null && config?.requiredProcedures !== undefined ? `${s.verified?.procedures ?? 0}/${s.targets?.procedures ?? 0} procedures` : `${s.verified?.procedures ?? 0} procedures verified`}</p>}
+                                  {!config?.enabledFeatures?.hideProcedureLogs && <p>{"procedureCredit" in s ? (s.procedureCredit ? `${s.procedureCredit.creditedTowardTotal}/${s.procedureCredit.requiredTotal} procedure credits · ${s.procedureCredit.remainingTotal} remaining` : "Procedure targets not configured") : config?.requiredProcedures !== null && config?.requiredProcedures !== undefined ? `${s.verified?.procedures ?? 0}/${s.targets?.procedures ?? 0} procedures` : `${s.verified?.procedures ?? 0} procedures verified`}</p>}
                                   {config?.enabledFeatures?.clinicalWorks && <p>{s.targets?.clinicalWork ? `${s.verified?.clinicalWork ?? 0}/${s.targets.clinicalWork} clinical work` : `${s.verified?.clinicalWork ?? 0} clinical work verified`}</p>}
                                   <p>{config?.requiredAcademic !== null && config?.requiredAcademic !== undefined ? `${s.verified?.academics ?? 0}/${s.targets?.academics ?? 0} academics` : `${s.verified?.academics ?? 0} academics verified`}</p>
                                 </div>

@@ -13,7 +13,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 42);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -42,6 +42,20 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     assert.equal((await database.query<any>("SELECT to_regclass('name_change_email_outbox') AS table_name")).rows[0].table_name, "name_change_email_outbox");
     assert.equal((await database.query<any>("SELECT count(*) AS count FROM pg_indexes WHERE indexname = 'audit_profile_name_history_idx'")).rows[0].count, 1);
     assert.equal((await database.query<any>("SELECT count(*) AS count FROM pg_indexes WHERE indexname = 'appraisals_student_quarter_year_unique'")).rows[0].count, 1);
+    const activePlans = await database.query<any>(
+      "SELECT code, department_id, amount_paise, currency, duration_months, active FROM subscription_plans WHERE active = true",
+    );
+    assert.equal(activePlans.rows.length, 1);
+    assert.equal(activePlans.rows[0].code, "pg-1yr");
+    assert.equal(activePlans.rows[0].department_id, null);
+    assert.equal(activePlans.rows[0].amount_paise, 50000);
+    assert.equal(activePlans.rows[0].currency, "INR");
+    assert.equal(activePlans.rows[0].duration_months, 12);
+    const oldPlan = await database.query<any>(
+      "SELECT code, active FROM subscription_plans WHERE code = 'pg-3yr'",
+    );
+    assert.equal(oldPlan.rows.length, 1);
+    assert.equal(oldPlan.rows[0].active, false);
     await database.query("UPDATE elogbook_migrations SET checksum = 'tampered' WHERE name = '0002_departments_assignments.sql'");
     await assert.rejects(applyMigrations(migrationConnection(database)), /checksum differs/);
   } finally { await database.close(); }
@@ -172,7 +186,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 42);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -232,5 +246,114 @@ test("migration 0043 creates psychiatry_unit_chiefs PK (SQLSTATE 23505 on duplic
     );
   } finally {
     await database.close();
+  }
+});
+
+test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactivates pg-3yr", async () => {
+  const migration44 = "0044_annual_subscription_plan.sql";
+  const annualPlanSql = await readFile(
+    new URL("../../../lib/db/migrations/0044_annual_subscription_plan.sql", import.meta.url),
+    "utf8",
+  );
+  const cases = [
+    {
+      name: "inactive pg-1yr with otherwise valid values",
+      attachToDepartment: false,
+      planName: "Postgraduate Annual Subscription",
+      amountPaise: 50000,
+      currency: "INR",
+      durationMonths: 12,
+      active: false,
+    },
+    {
+      name: "active pg-1yr with wrong values",
+      attachToDepartment: false,
+      planName: "Old name",
+      amountPaise: 99900,
+      currency: "USD",
+      durationMonths: 36,
+      active: true,
+    },
+    {
+      name: "inactive department-scoped pg-1yr with wrong values",
+      attachToDepartment: true,
+      planName: "Old department plan",
+      amountPaise: 75000,
+      currency: "USD",
+      durationMonths: 24,
+      active: false,
+    },
+  ];
+
+  for (const testCase of cases) {
+    const database = new PGlite();
+    const connection = migrationConnection(database);
+    try {
+      await applyMigrations({
+        query: async (statement, values) => {
+          if (
+            statement === annualPlanSql ||
+            (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration44)
+          ) {
+            return { rows: [] };
+          }
+          return connection.query(statement, values);
+        },
+      });
+
+      let departmentId: number | null = null;
+      if (testCase.attachToDepartment) {
+        const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+        const { rows: [dept] } = await database.query<{ id: number }>(
+          "INSERT INTO departments (name, code, college_id) VALUES ('Plan Test Dept', 'TEST-0044', $1) RETURNING id",
+          [college.id],
+        );
+        departmentId = dept.id;
+      }
+
+      await database.query(
+        `INSERT INTO subscription_plans (department_id, code, name, amount_paise, currency, duration_months, active)
+         VALUES ($1, 'pg-1yr', $2, $3, $4, $5, $6)`,
+        [departmentId, testCase.planName, testCase.amountPaise, testCase.currency, testCase.durationMonths, testCase.active],
+      );
+
+      const seededOldPlan = await database.query<{ code: string; active: boolean }>(
+        "SELECT code, active FROM subscription_plans WHERE code = 'pg-3yr'",
+      );
+      assert.equal(seededOldPlan.rows.length, 1, testCase.name);
+      assert.equal(seededOldPlan.rows[0].active, true, testCase.name);
+
+      await applyMigrations(connection);
+
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43, testCase.name);
+
+      const activePlans = await database.query<{
+        code: string;
+        department_id: number | null;
+        amount_paise: number;
+        currency: string;
+        duration_months: number;
+        name: string;
+        active: boolean;
+      }>(
+        "SELECT code, department_id, amount_paise, currency, duration_months, name, active FROM subscription_plans WHERE active = true",
+      );
+      assert.equal(activePlans.rows.length, 1, testCase.name);
+      assert.equal(activePlans.rows[0].code, "pg-1yr", testCase.name);
+      assert.equal(activePlans.rows[0].department_id, null, testCase.name);
+      assert.equal(activePlans.rows[0].amount_paise, 50000, testCase.name);
+      assert.equal(activePlans.rows[0].currency, "INR", testCase.name);
+      assert.equal(activePlans.rows[0].duration_months, 12, testCase.name);
+      assert.equal(activePlans.rows[0].name, "Postgraduate Annual Subscription", testCase.name);
+      assert.equal(activePlans.rows[0].active, true, testCase.name);
+
+      const oldPlanAfter = await database.query<{ code: string; active: boolean }>(
+        "SELECT code, active FROM subscription_plans WHERE code = 'pg-3yr'",
+      );
+      assert.equal(oldPlanAfter.rows.length, 1, testCase.name);
+      assert.equal(oldPlanAfter.rows[0].active, false, testCase.name);
+    } finally {
+      await database.close();
+    }
   }
 });
