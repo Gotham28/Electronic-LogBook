@@ -549,7 +549,9 @@ router.post("/:studentId/postings", validate(z.object({ ward: nameSchema, startD
     const studentId = parseInt(String(req.params.studentId), 10);
     const { ward, postingName, startDate, endDate, supervisorId } = req.body;
     // Free-text postings name no catalog ward and need no supervisor; without one, they are verified.
-    const freeTextPostings = !!(await getDepartmentFeatures(req.user!.departmentId!)).features.freeTextPostingUnit;
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    const freeTextPostings = !!features.freeTextPostingUnit;
+    const allowOtherPosting = features.postingOtherOption === true;
     
     if (!freeTextPostings && !supervisorId) {
       res.status(400).json({ message: "Supervisor is required" }); return;
@@ -558,7 +560,7 @@ router.post("/:studentId/postings", validate(z.object({ ward: nameSchema, startD
     const configSourceId = await resolveConfigDepartmentId(req.user!.departmentId!);
     const [option] = await db.select({ id: departmentCatalogTable.id }).from(departmentCatalogTable).where(and(
       eq(departmentCatalogTable.departmentId, configSourceId), eq(departmentCatalogTable.kind, "posting"), eq(departmentCatalogTable.value, ward))).limit(1);
-    if (!freeTextPostings && !option) {
+    if (!freeTextPostings && !option && !allowOtherPosting) {
       res.status(400).json({ message: "Select a posting from your department" }); return;
     }
     if (supervisorId && !(await validateSupervisor(Number(supervisorId), req.user!.departmentId!))) {
@@ -2374,7 +2376,9 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
     const postingId = parseInt(String(req.params.postingId), 10);
-    const freeTextPostings = !!(await getDepartmentFeatures(req.user!.departmentId!)).features.freeTextPostingUnit;
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    const freeTextPostings = !!features.freeTextPostingUnit;
+    const allowOtherPosting = features.postingOtherOption === true;
     // A verified posting stays editable only when it was verified automatically (no supervisor
     // named). One a faculty member verified is locked, as it is in every other department.
     const autoVerified = (log: any) => freeTextPostings && log.status === "verified" && log.supervisorId === null;
@@ -2392,7 +2396,7 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
       const configSourceId = await resolveConfigDepartmentId(guard.caller.departmentId!);
       const [option] = await db.select({ id: departmentCatalogTable.id }).from(departmentCatalogTable).where(and(
         eq(departmentCatalogTable.departmentId, configSourceId), eq(departmentCatalogTable.kind, "posting"), eq(departmentCatalogTable.value, req.body.ward))).limit(1);
-      if (!freeTextPostings && !option) { res.status(400).json({ message: "Select a posting from your department" }); return; }
+      if (!freeTextPostings && !option && !allowOtherPosting && req.body.ward !== guard.log!.ward) { res.status(400).json({ message: "Select a posting from your department" }); return; }
     }
 
     if (req.body.supervisorId) {
