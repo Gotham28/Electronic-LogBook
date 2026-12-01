@@ -40,6 +40,8 @@ import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 
+const OTHER_POSTING = "__other_posting__";
+
 export function PostingsPage() {
   const { postings: postingOptions, config, postingSchedule, label, academicLogbook } = useDepartment();
   const postingLabelTitle = label("postings.unitTitle");
@@ -50,6 +52,7 @@ export function PostingsPage() {
   useLogCreateIntent(["posting"], () => {
     setEditId(null);
     setWard("");
+    setOtherWard("");
     setStartDate(todayForInput());
     setEndDate(todayForInput());
     setSupervisorId("");
@@ -72,12 +75,16 @@ export function PostingsPage() {
 
   // Form State
   const [ward, setWard] = React.useState<PostingName>("");
+  const [otherWard, setOtherWard] = React.useState("");
   const [startDate, setStartDate] = React.useState(todayForInput());
   const [endDate, setEndDate] = React.useState(todayForInput());
   const [supervisorId, setSupervisorId] = React.useState("");
   const [editId, setEditId] = React.useState<number | null>(null);
 
   const isFreeTextWard = Boolean(config?.enabledFeatures?.freeTextPostingUnit);
+  const allowOtherPosting = !isFreeTextWard && config?.enabledFeatures?.postingOtherOption === true;
+  const catalogValues = new Set(postingOptions.map((o) => o.value));
+  const isOtherSelected = ward === OTHER_POSTING;
   const showCatalogSuggestions = isFreeTextWard && config?.enabledFeatures?.suggestLogbookCatalogOptions === true;
   // Free-text postings still offer an optional supervisor and show the Supervisor and Status columns when this is on.
   const freeTextPostingSupervisor = Boolean(config?.enabledFeatures?.freeTextPostingSupervisor);
@@ -111,7 +118,8 @@ export function PostingsPage() {
     e.preventDefault();
     if (!user?.studentProfileId) return;
 
-    if (!ward || !startDate || !endDate || (!isFreeTextWard && !supervisorId)) {
+    const finalWard = isOtherSelected ? otherWard.trim() : ward;
+    if (!finalWard || !startDate || !endDate || (!isFreeTextWard && !supervisorId)) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -119,10 +127,10 @@ export function PostingsPage() {
     try {
       const finalSupervisorId = isFreeTextWard ? (supervisorId && supervisorId !== "none" ? supervisorId : undefined) : supervisorId;
       if (editId) {
-        await apiPatch(`/api/students/${user.studentProfileId}/postings/${editId}`, { ward, startDate, endDate, supervisorId: finalSupervisorId });
+        await apiPatch(`/api/students/${user.studentProfileId}/postings/${editId}`, { ward: finalWard, startDate, endDate, supervisorId: finalSupervisorId });
         toast.success("Posting updated successfully");
       } else {
-        await apiPost(`/api/students/${user.studentProfileId}/postings`, { ward, startDate, endDate, supervisorId: finalSupervisorId });
+        await apiPost(`/api/students/${user.studentProfileId}/postings`, { ward: finalWard, startDate, endDate, supervisorId: finalSupervisorId });
         toast.success("Posting added successfully");
       }
       setOpen(false);
@@ -145,7 +153,7 @@ export function PostingsPage() {
         </div>
         <Dialog open={open} onOpenChange={(val) => {
           setOpen(val);
-          if (!val) { setWard(""); setStartDate(todayForInput()); setEndDate(todayForInput()); setSupervisorId(""); setEditId(null); }
+          if (!val) { setWard(""); setOtherWard(""); setStartDate(todayForInput()); setEndDate(todayForInput()); setSupervisorId(""); setEditId(null); }
         }}>
           <DialogTrigger asChild>
             <Button>
@@ -185,8 +193,21 @@ export function PostingsPage() {
                         {postingOptions.map((opt) => (
                           <SelectItem key={opt.id} value={opt.value}>{opt.name}</SelectItem>
                         ))}
+                        {(allowOtherPosting || isOtherSelected) && (
+                          <SelectItem value={OTHER_POSTING}>Other</SelectItem>
+                        )}
                       </SelectContent>
                     </Select>
+                    {isOtherSelected && (
+                      <Input
+                        value={otherWard}
+                        onChange={(e) => setOtherWard(e.target.value)}
+                        required
+                        maxLength={160}
+                        placeholder={`Enter ${postingLabelLower} name`}
+                        aria-label={`Other ${postingLabelLower} name`}
+                      />
+                    )}
                   </>
                 )}
               </div>
@@ -284,7 +305,13 @@ export function PostingsPage() {
                       {(item.status === "pending" || (!item.supervisorId || item.status === "verified")) ? (
                         <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {
                           setEditId(item.id);
-                          setWard(item.ward);
+                          if (!isFreeTextWard && postingOptions.length > 0 && !catalogValues.has(item.ward)) {
+                            setWard(OTHER_POSTING);
+                            setOtherWard(item.ward);
+                          } else {
+                            setWard(item.ward);
+                            setOtherWard("");
+                          }
                           setStartDate(item.startDate);
                           setEndDate(item.endDate);
                           setSupervisorId(String(item.supervisorId));

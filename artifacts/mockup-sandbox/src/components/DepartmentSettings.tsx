@@ -200,6 +200,51 @@ function PostingAttachmentSetting() {
   );
 }
 
+function PostingOtherOptionSetting() {
+  const { config, readOnlyConfig, refresh } = useDepartment();
+  const enabled = config?.enabledFeatures?.postingOtherOption ?? null;
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  if (config?.enabledFeatures?.freeTextPostingUnit) return null;
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      await apiPatch("/api/admin/department/config/settings/postingOtherOption", {
+        value: enabled !== true,
+        expectedValue: enabled,
+      });
+      if (await refresh()) toast.success(enabled ? '"Other" posting option disabled' : '"Other" posting option enabled');
+      else setError("The setting was saved. Reload this page to see it.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the posting option setting.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="border-b border-slate-200 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h4 className="text-sm font-semibold text-slate-900">"Other" posting option</h4>
+          <p className="text-sm text-slate-600">
+            {enabled ? "Residents can choose Other and type a posting name that is not in this list." : "Residents choose only from this list."}
+          </p>
+        </div>
+        {!readOnlyConfig && (
+          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => void save()}>
+            {saving ? "Saving…" : enabled ? "Disable Other" : "Enable Other"}
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
+    </div>
+  );
+}
+
 export function DepartmentSettings() {
   const data = useDepartment();
   const features = data.config?.enabledFeatures ?? {};
@@ -524,6 +569,7 @@ export function DepartmentSettings() {
           </div>
 
           {activeSection.kind === "posting" && !isDemoMode() && <PostingAttachmentSetting />}
+          {activeSection.kind === "posting" && !isDemoMode() && <PostingOtherOptionSetting />}
 
           {isAdding && (
             <div data-tour="hod-requirements-add-form" className="rounded-xl border border-line-soft bg-mist p-4 mb-2">
