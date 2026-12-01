@@ -89,7 +89,8 @@ function formatMonthlyTableRows(rows: StoredRow[]) {
 
 function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"]; rows: Array<{ id?: number; [key: string]: unknown }>; actions?: (id: number) => ReactNode }) {
   return <div className="overflow-x-auto rounded-xl border border-[#d3e7e2] bg-white">
-    <table className="w-full text-left text-sm"><thead className="bg-teal-50/80 text-xs uppercase tracking-wide text-teal-950"><tr>
+    <div className="space-y-3 p-3 md:hidden print:hidden">{!rows.length ? <p className="p-3 text-sm text-slate-600">Nothing here yet.</p> : rows.map((row, index) => <article key={row.id ?? index} className="rounded-xl border border-teal-100 p-4"><dl className="space-y-3">{columns.map(([key, title]) => <div key={key} className="min-w-0"><dt className="text-xs font-semibold text-slate-600">{title}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</dd></div>)}</dl>{actions && row.id !== undefined && <div className="mt-4 border-t border-teal-100 pt-3">{actions(row.id)}</div>}</article>)}</div>
+    <table className="hidden w-full text-left text-sm md:table print:table"><thead className="bg-teal-50/80 text-xs uppercase tracking-wide text-teal-950"><tr>
       {columns.map(([key, title]) => <th className="px-4 py-3" key={key} scope="col">{title}</th>)}{actions && <th scope="col" className="sr-only">Actions</th>}
     </tr></thead><tbody>
       {!rows.length ? <tr><td colSpan={columns.length + Number(Boolean(actions))} className="px-4 py-5 text-slate-600">Nothing here yet.</td></tr> : rows.map((row, index) => <tr key={row.id ?? index} className="border-t border-slate-100 align-top">
@@ -815,7 +816,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
   const returned = bundle?.records.filter((row) => row.own && row.status === "rejected") ?? [];
   const returnedShort = bundle?.data.caseLogs.filter((row) => isPsychiatryShortCase(row) && row.status === "rejected") ?? [];
   const notificationCount = returned.length + returnedShort.length;
-  return <div className="min-h-screen bg-[#edf8f4] text-slate-900" style={{ backgroundImage: "linear-gradient(#cde5df 1px, transparent 1px), linear-gradient(90deg, #cde5df 1px, transparent 1px)", backgroundSize: "28px 28px" }}>
+  return <div className="mobile-psychiatry min-h-screen bg-[#edf8f4] text-slate-900" style={{ backgroundImage: "linear-gradient(#cde5df 1px, transparent 1px), linear-gradient(90deg, #cde5df 1px, transparent 1px)", backgroundSize: "28px 28px" }}>
     {menu && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" aria-hidden="true" onClick={() => setMenu(false)} />}
     <aside className={`${menu ? "flex" : "hidden"} fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-teal-100 bg-white lg:flex print:hidden`}>
       <div className="flex items-center gap-3 border-b border-teal-100 p-5"><span className="rounded-xl bg-teal-600 p-2.5 text-white"><ClipboardList className="size-5" /></span>
@@ -853,6 +854,12 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
         </div>
       </header>
       <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{content()}</main>
+      {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-teal-100 bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
+        <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
+        <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>
+        <Link href={Object.hasOwn(psychiatryPages, section) ? `${entryLink(section)}/new` : `${SHORT_CASES_PATH}/new`} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-9 place-items-center rounded-xl bg-teal-700 text-white"><ClipboardList className="size-5" /></span>Add</Link>
+        <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Menu className="size-5" />More</button>
+      </nav>}
     </div>
   </div>;
 }

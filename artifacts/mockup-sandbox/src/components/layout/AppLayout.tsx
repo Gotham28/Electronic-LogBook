@@ -752,11 +752,12 @@ export function AppLayout({
                 <SidebarTrigger data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />
                 <div className="hidden h-7 w-px bg-sage sm:block" />
                 <div className="min-w-0">
-                  <p className="truncate font-display text-base font-bold text-ink">
-                    Department of {department.name}
+                  <p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
+                    <span className="hidden md:inline">Department of {department.name}</span>
+                    <span className="md:hidden">{location === "/progress" ? "Your progress" : visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
                   </p>
                   <p className="truncate text-[11px] font-medium text-helper">
-                    {activeRole} workspace
+                    <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
                   </p>
                 </div>
               </div>

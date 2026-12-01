@@ -31,12 +31,13 @@ import { isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDepartment } from "@/lib/department-context";
 import { openArogya } from "@/lib/arogya-context";
+import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
 
 type ProgressGap = { label: string; verified: number; target: number };
 type ProgressGapsState = { userId: number; gaps: ProgressGap[] } | { userId: number; error: string };
 
-export function Dashboard() {
+export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "progress" } = {}) {
   const { config: departmentConfig, clinicalWorkCategories, clinicalWorkSubtypes, label } = useDepartment();
   const deptConfig = departmentConfig;
   const features = deptConfig?.enabledFeatures ?? {};
@@ -187,7 +188,15 @@ export function Dashboard() {
   const procedureGaps = hasSubCategories ? allGaps.filter((g) => g.label.includes(":")) : allGaps;
 
   return (
-    <div className="section-spacing pb-12">
+    <div className={`mobile-dashboard mobile-dashboard-${mobileView} section-spacing pb-12`}>
+      <div className="mobile-dashboard-heading md:hidden print:hidden">
+        <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
+        <div className="mt-1 flex items-start justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
+          <Button asChild variant="ghost" size="sm" className="shrink-0 text-forest"><Link href={mobileView === "progress" ? "/" : "/profile"}>{mobileView === "progress" ? "Home" : "My profile"}<ArrowRight className="h-4 w-4" /></Link></Button>
+        </div>
+        {mobileView === "home" && <Button className="mobile-dashboard-add mt-4 w-full justify-between rounded-xl" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}>Add to your logbook<ArrowRight className="h-4 w-4" /></Button>}
+      </div>
       {rejectedCount > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up">
           <div className="flex items-center gap-3">
@@ -209,7 +218,7 @@ export function Dashboard() {
         </div>
       )}
       {!configured.length && <p className="rounded-xl bg-mist p-4 text-sm text-forest">Your HOD has not configured completion targets yet.</p>}
-      <Card className="overflow-hidden border-card-edge bg-card layer-2 animate-float-up">
+      <Card data-mobile-section="identity" className="overflow-hidden border-card-edge bg-card layer-2 animate-float-up">
         <div className="h-1.5 hero-rule" />
         <CardContent className="p-4 sm:p-6 md:p-8">
           <div className="grid items-stretch gap-7 xl:grid-cols-[.8fr_1.2fr]">
@@ -248,7 +257,7 @@ export function Dashboard() {
       <Card data-tour="dashboard-progress" className="overflow-hidden border-card-edge bg-card layer-2">
         <CardContent className="p-4 sm:p-6 md:p-8">
           <div className="grid gap-8 lg:grid-cols-[1fr_.9fr] lg:items-center">
-            <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-6">
+            <div className="mobile-progress-overview flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-6">
               {hasAnyNumericTargets && completion !== null && <ProgressDonut value={completion} />}
               <div>
                 <p className="page-eyebrow">Dashboard insights</p>
@@ -269,7 +278,7 @@ export function Dashboard() {
               </div>
             </div>
             {hasAnyNumericTargets && (
-              <div className="space-y-4 rounded-[22px] border border-line-soft bg-white/80 p-5">
+              <div className="mobile-progress-breakdown space-y-4 rounded-[22px] border border-line-soft bg-white/80 p-5">
                 {configured.map((item) => {
                   const percent = item.required > 0 ? Math.min(Math.round(item.verified / item.required * 100), 100) : 0;
                   const accent = getCategoryAccent(item.href.slice(1));
@@ -297,7 +306,7 @@ export function Dashboard() {
           const accent = getCategoryAccent(item.href.slice(1));
           return (
             <Link key={item.label} href={item.href}>
-              <Card data-tour={`dashboard-${item.href.slice(1)}`} className={`h-full cursor-pointer border-card-edge ${accent.cardTint} shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_8%,transparent)] ${isDemoMode() ? "demo-lift-card" : ""}`}>
+              <Card data-tour={`dashboard-${item.href.slice(1)}`} className={`mobile-category-card h-full cursor-pointer border-card-edge ${accent.cardTint} shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_8%,transparent)] ${isDemoMode() ? "demo-lift-card" : ""}`}>
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between gap-4">
                     <div className={`flex h-11 w-11 items-center justify-center rounded-2xl ${accent.iconBg} shadow-sm`}><Icon className="h-5 w-5" /></div>
@@ -581,7 +590,7 @@ function ProgressDonut({ value }: { value: number }) {
   const animatedValue = useDemoAnimatedValue(value);
   const safeValue = Math.max(0, Math.min(Math.round(animatedValue), 100));
   return (
-    <div className="relative grid h-32 w-32 shrink-0 place-items-center rounded-full p-3 shadow-[0_18px_45px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)]" aria-label={`Overall progress ${safeValue}%`}>
+    <div className="mobile-progress-donut relative grid h-32 w-32 shrink-0 place-items-center rounded-full p-3 shadow-[0_18px_45px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)]" aria-label={`Overall progress ${safeValue}%`}>
       <ProgressRing value={safeValue} strokeWidth={9.375} />
       <div className="grid h-full w-full place-items-center relative rounded-full bg-white text-center shadow-inner">
         <div><p className="text-2xl font-semibold text-ink">{safeValue}%</p><p className="text-[8px] font-bold uppercase tracking-[.14em] text-helper">Complete</p></div>

@@ -57,7 +57,7 @@ const DialogHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    data-slot="dialog-footer"
+    data-slot="dialog-header"
     className={cn(
       "flex flex-col space-y-1.5 pr-8 text-left",
       className
@@ -72,6 +72,7 @@ const DialogFooter = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
+    data-slot="dialog-footer"
     className={cn(
       "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-0 sm:space-x-2",
       className

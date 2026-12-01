@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ResponsiveModal,
+  ResponsiveModalClose,
   ResponsiveModalContent,
   ResponsiveModalDescription,
   ResponsiveModalFooter,
@@ -20,6 +21,7 @@ import {
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileRecordFilters, useMobileRecordFilters } from "@/components/MobileRecordFilters";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -96,6 +98,8 @@ export function ProcedureLogsPage() {
   const initialGroup = hideUhid ? PROCEDURE_REQUIREMENTS[0]?.group ?? "" : "";
   const [open, setOpen] = React.useState(false);
   const [logs, setLogs] = React.useState<any[]>([]);
+  const mobileFilters = useMobileRecordFilters();
+  const mobileLogs = mobileFilters.filter(logs, (log) => [log.procedureName, log.date, log.diagnosis, log.patientUhid].join(" "));
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const createInitialForm = React.useCallback(() => ({
@@ -527,7 +531,7 @@ export function ProcedureLogsPage() {
           <h2 className="page-title mt-1">Procedure log</h2>
           <p className="mt-2 text-sm text-helper">Procedure exposure, with competency verified only by the reviewing faculty member.</p>
         </div>
-        <ResponsiveModal open={open} onOpenChange={(val) => { 
+        <ResponsiveModal presentation="form" open={open} unsavedKey={JSON.stringify(form)} onOpenChange={(val) => {
           setOpen(val); 
           if (!val) {
             publishArogyaContext(null);
@@ -787,7 +791,7 @@ export function ProcedureLogsPage() {
                 </Select>
               </Field>
               <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
+                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}>Cancel</Button></ResponsiveModalClose>
                 <Button 
                   type="submit" 
                   disabled={
@@ -906,18 +910,19 @@ export function ProcedureLogsPage() {
 
       <Card>
         <CardHeader className="border-b border-line-soft"><CardTitle className="text-lg">Procedure entries sent</CardTitle></CardHeader>
+        <MobileRecordFilters filters={mobileFilters} searchLabel="Search procedures" />
         <CardContent className="p-0">
           {loading ? (
             <div className="flex h-48 flex-col items-center justify-center space-y-4">
               <Loader2 className="h-8 w-8 animate-spin text-forest" />
               <p className="text-sm font-medium text-helper">Loading procedures...</p>
             </div>
-          ) : logs.length === 0 ? (
+          ) : mobileLogs.length === 0 ? (
             <Empty className="py-14">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Stethoscope className="h-6 w-6" /></EmptyMedia>
-                <EmptyTitle>No procedures logged yet</EmptyTitle>
-                <EmptyDescription>Record emergency or invasive procedures to start building your competency history.</EmptyDescription>
+                <EmptyTitle>{logs.length ? "No matching procedures" : "No procedures logged yet"}</EmptyTitle>
+                <EmptyDescription>{logs.length ? "Change your search or clear the filters above." : "Record your procedure exposure to start building your competency history."}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button onClick={() => setOpen(true)}>Log procedure</Button>
@@ -926,7 +931,7 @@ export function ProcedureLogsPage() {
           ) : (
             <>
               <div className="space-y-3 p-3 md:hidden">
-                {logs.map((log) => (
+                {mobileLogs.map((log) => (
                   <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -953,7 +958,7 @@ export function ProcedureLogsPage() {
                       </details>
                     )}
                     {log.status !== "pending" && log.facultyRemarks && (
-                      <p className={`truncate rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                      <p className={`whitespace-pre-wrap break-words rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
                         {log.facultyRemarks}
                       </p>
                     )}

@@ -492,10 +492,10 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   const callerIsHod = data?.faculty?.role === "hod";
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="mobile-portal space-y-6 pb-12">
       {/* Top Banner: Professor Profile — hidden when embedded in HOD portal */}
       {!embedded && (
-        <div className="rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
               Faculty &amp; Evaluator Portal
@@ -520,7 +520,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
       <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
         {/* Inner tab bar — hidden when embedded in HOD portal (HOD sidebar handles navigation) */}
         {!embedded && (
-          <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-line-soft bg-white p-1 shadow-sm sm:w-auto">
+          <TabsList className="hidden md:inline-flex h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl border border-line-soft bg-white p-1 shadow-sm sm:w-auto">
             <TabsTrigger value="dashboard" className="gap-2 text-xs font-semibold">
               <LayoutDashboard className="h-4 w-4" /> Dashboard
             </TabsTrigger>
@@ -570,7 +570,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
             return (
               <>
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="mobile-stats-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   <Card className="border-line-soft bg-white shadow-xs">
                     <CardContent className="p-5">
                       <p className="text-xs font-semibold uppercase tracking-wide text-helper">Pending Reviews</p>
@@ -905,7 +905,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                       />
                     </div>
 
-                    <div className="sticky bottom-[calc(60px+env(safe-area-inset-bottom))] z-20 -mx-4 grid grid-cols-2 gap-3 border-t border-line-soft bg-white/95 p-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:pt-2">
+                    <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 -mx-4 grid grid-cols-2 gap-3 border-t border-line-soft bg-white/95 p-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:pt-2">
                       <Button
                         onClick={handleReject}
                         disabled={isSubmitting}

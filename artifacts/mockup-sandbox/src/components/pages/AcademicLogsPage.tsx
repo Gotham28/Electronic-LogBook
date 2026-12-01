@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ResponsiveModal,
+  ResponsiveModalClose,
   ResponsiveModalContent,
   ResponsiveModalDescription,
   ResponsiveModalFooter,
@@ -20,6 +21,7 @@ import {
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { MobileRecordFilters, useMobileRecordFilters } from "@/components/MobileRecordFilters";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -50,6 +52,7 @@ type AcademicLog = {
 
 export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
   const isMobile = useIsMobile();
+  const mobileFilters = useMobileRecordFilters();
   const { academics: configuredAcademicOptions, config, academicLogbook } = useDepartment();
   const [selectedYear, setSelectedYear] = React.useState("all");
   const category = logbookCategory(academicLogbook, categoryId);
@@ -137,6 +140,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
     }),
   });
   const visibleLogs = filterAcademicLogs(logs, academicLogbook, categoryId, selectedYear);
+  const mobileLogs = mobileFilters.filter(visibleLogs, (log) => [log.topic, log.type, log.activityType, log.faculty, log.date].join(" "));
 
 
 
@@ -262,7 +266,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
             ? "Record lectures, practicals, daily activities, teaching, postings, research, assessment marks, attendance and appraisal."
             : "Presentations, journal clubs, seminars, symposia, mortality meetings and conferences."}</p>
         </div>
-        <ResponsiveModal open={open} onOpenChange={(val) => { 
+        <ResponsiveModal presentation="form" open={open} unsavedKey={JSON.stringify(form)} onOpenChange={(val) => {
           if (isSubmitting) return;
           setOpen(val);
           if (!val) {
@@ -367,7 +371,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                 </Select>
               </Field>
               <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <Button type="button" variant="outline" onClick={() => { setOpen(false); publishArogyaContext(null); }} disabled={isSubmitting}>Cancel</Button>
+                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}>Cancel</Button></ResponsiveModalClose>
                 <Button 
                   type="submit" 
                   className={editLogStatus === "rejected" ? "bg-destructive hover:bg-deep text-white" : ""}
@@ -443,18 +447,19 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
 
       <Card>
         <CardHeader className="border-b border-line-soft"><CardTitle className="flex items-center gap-2 text-lg"><GraduationCap className="h-5 w-5 text-forest" /> Academic activity record</CardTitle></CardHeader>
+        <MobileRecordFilters filters={mobileFilters} searchLabel="Search academic activities" />
         <CardContent className="p-0">
           {loading ? (
             <div className="flex h-48 flex-col items-center justify-center space-y-4">
               <Loader2 className="h-8 w-8 animate-spin text-forest" />
               <p className="text-sm font-medium text-helper">Loading academic activities...</p>
             </div>
-          ) : visibleLogs.length === 0 ? (
+          ) : mobileLogs.length === 0 ? (
             <Empty className="py-14">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><GraduationCap className="h-6 w-6" /></EmptyMedia>
-                <EmptyTitle>{error ? "Activity records are unavailable" : "No entries recorded"}</EmptyTitle>
-                <EmptyDescription>{error ? "Use Try Again above to reload your records." : "Add a log entry to record your training activity for faculty review."}</EmptyDescription>
+                <EmptyTitle>{error ? "Activity records are unavailable" : visibleLogs.length ? "No matching activities" : "No entries recorded"}</EmptyTitle>
+                <EmptyDescription>{error ? "Use Try Again above to reload your records." : visibleLogs.length ? "Change your search or clear the filters above." : "Add a log entry to record your training activity for faculty review."}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button onClick={() => openNewLog()}>{academicLogbook ? "Add log entry" : "Log academic activity"}</Button>
@@ -463,7 +468,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
           ) : (
             <>
               <div className="space-y-3 p-3 md:hidden">
-                {visibleLogs.map((log) => (
+                {mobileLogs.map((log) => (
                   <div key={log.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
