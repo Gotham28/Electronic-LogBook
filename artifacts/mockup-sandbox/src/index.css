@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./mobile-ui.css";
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -381,7 +382,7 @@
 }
 
 /* ── Phones (under 640px). Laptop and print layouts are unchanged. ─────────────── */
-@media screen and (max-width: 639px) {
+@media screen and (max-width: 767px) {
   :root {
     --mobile-gutter: 1rem;
     --mobile-type-caption: 0.75rem;

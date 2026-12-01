@@ -33,6 +33,7 @@ import { DEMO_DEPARTMENT_CHANGED_EVENT, getDemoDepartmentProfile } from "@/lib/d
 import { apiGet, apiPost, fetchMeWithToken } from "@/lib/apiClient";
 import { DepartmentProvider, useDepartment } from "@/lib/department-context";
 import { startSessionKeepalive } from "@/lib/session-keepalive";
+import { useMobileViewport } from "@/hooks/use-mobile-viewport";
 
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
@@ -143,6 +144,7 @@ function getPreviewPath(): string | null {
 }
 
 function App() {
+  useMobileViewport();
   const [location, setLocation] = useLocation();
   const previewPath = getPreviewPath();
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser());
@@ -459,8 +461,9 @@ function App() {
       )}
       {activeRole === "Student" && (
         <Switch>
-          <Route path="/" component={Dashboard} />
-          <Route path="/dashboard" component={Dashboard} />
+          <Route path="/">{() => <Dashboard />}</Route>
+          <Route path="/dashboard">{() => <Dashboard />}</Route>
+          <Route path="/progress">{() => <Dashboard mobileView="progress" />}</Route>
           <Route path="/cases">{() => <FeatureGate hiddenBy="hideCaseLogs"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/cases/legacy">{() => <FeatureGate requires="psychiatryWorkspace"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/procedures">{() => <FeatureGate hiddenBy="hideProcedureLogs"><ProcedureLogsPage /></FeatureGate>}</Route>
@@ -475,7 +478,7 @@ function App() {
           <Route path="/thesis" component={ThesisPage} />
           <Route path="/certifications" component={CertificationsPage} />
           <Route path="/awards" component={AwardsPage} />
-          <Route component={Dashboard} />
+          <Route>{() => <Dashboard />}</Route>
         </Switch>
       )}
       </Route>

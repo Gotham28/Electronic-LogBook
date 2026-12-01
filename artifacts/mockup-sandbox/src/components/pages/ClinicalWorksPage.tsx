@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   ResponsiveModal,
+  ResponsiveModalClose,
   ResponsiveModalContent,
   ResponsiveModalDescription,
   ResponsiveModalFooter,
@@ -214,7 +215,7 @@ export function ClinicalWorksPage() {
           <h2 className="page-title mt-1">Clinical work</h2>
           <p className="mt-2 max-w-2xl text-sm text-helper">Log each study or procedure you performed and send it to a faculty member for verification.</p>
         </div>
-        <ResponsiveModal open={open} onOpenChange={closeDialog}>
+        <ResponsiveModal presentation="form" open={open} unsavedKey={JSON.stringify(form)} onOpenChange={closeDialog}>
           <ResponsiveModalTrigger asChild>
             <Button disabled={clinicalWorkCategories.length === 0}><PlusCircle className="h-4 w-4" /> Log clinical work</Button>
           </ResponsiveModalTrigger>
@@ -317,7 +318,7 @@ export function ClinicalWorksPage() {
                 </>
               )}
               <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <Button type="button" variant="outline" onClick={() => closeDialog(false)} disabled={submitting}>Cancel</Button>
+                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={submitting}>Cancel</Button></ResponsiveModalClose>
                 <Button 
                   type="submit" 
                   className={editStatus === "rejected" ? "bg-destructive hover:bg-deep text-white" : ""}

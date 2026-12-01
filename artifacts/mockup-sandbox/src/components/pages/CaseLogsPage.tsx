@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   ResponsiveModal,
+  ResponsiveModalClose,
   ResponsiveModalContent,
   ResponsiveModalDescription,
   ResponsiveModalFooter,
@@ -41,6 +42,7 @@ import { useDepartment } from "@/lib/department-context";
 import { LogCustomFieldInputs, LogCustomFieldValues } from "@/components/LogCustomFields";
 import { logCustomFieldVisible } from "@/lib/log-custom-fields";
 import { getCaseMedicalSummary } from "@/lib/case-medical-summary";
+import { MobileRecordFilters, useMobileRecordFilters } from "@/components/MobileRecordFilters";
 
 type CaseLog = {
   number: number;
@@ -85,6 +87,7 @@ const emptyForm = {
 
 export function CaseLogsPage() {
   const isMobile = useIsMobile();
+  const mobileFilters = useMobileRecordFilters();
   const [showAllCategories, setShowAllCategories] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [isModalOpen, setIsModalOpen] = React.useState(false);
@@ -306,7 +309,7 @@ export function CaseLogsPage() {
   }
 
   const search = searchTerm.toLowerCase();
-  const filteredLogs = caseLogs.filter((log) => {
+  const filteredLogs = mobileFilters.filter(caseLogs, () => "").filter((log) => {
     const catName = caseCategories?.find((c: any) => c.value === log.category)?.name || log.category || "";
     const summary = microbiologyCaseFields ? (log.investigations || log.managementPlan || "") : medicalSummaryCaseFields ? getCaseMedicalSummary(log) : log.chiefComplaints;
     const searchFields = hideUhid
@@ -431,7 +434,7 @@ export function CaseLogsPage() {
             Structured histories, examinations, investigations, management and learning reflections for every presented case.
           </p>
         </div>
-        <ResponsiveModal open={isModalOpen} onOpenChange={(val) => { 
+        <ResponsiveModal presentation="form" open={isModalOpen} unsavedKey={JSON.stringify({ form, customFields })} onOpenChange={(val) => {
           setIsModalOpen(val); 
           if (!val) {
             publishArogyaContext(null);
@@ -575,7 +578,7 @@ export function CaseLogsPage() {
               </Field>
               </div>
               <ResponsiveModalFooter data-tour="caselog-submit-actions" className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)} disabled={isSubmitting}>Save draft</Button>
+                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}><span className="md:hidden">Cancel</span><span className="hidden md:inline">Save draft</span></Button></ResponsiveModalClose>
                 <Button 
                   type="submit" 
                   className={editLogStatus === "rejected" ? "bg-destructive hover:bg-deep text-white" : ""}
@@ -655,6 +658,7 @@ export function CaseLogsPage() {
             {hasTarget ? `${verifiedCaseCount}/${totalRequired ?? deptConfig?.requiredCases ?? 0} verified · ${caseHistoryCount} submitted` : `${verifiedCaseCount} verified · ${caseHistoryCount} submitted`}
           </Badge>
         </CardHeader>
+        <MobileRecordFilters filters={mobileFilters} />
         <CardContent className="p-0">
           {loading ? (
             <div className="flex h-48 flex-col items-center justify-center space-y-4">
@@ -697,7 +701,7 @@ export function CaseLogsPage() {
                         <div className="shrink-0">{statusBadge(log.status)}</div>
                       </div>
                       {log.status !== "pending" && log.facultyRemarks && (
-                        <p className={`truncate rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
+                        <p className={`whitespace-pre-wrap break-words rounded-lg px-2.5 py-1.5 text-xs ${log.status === "rejected" ? "bg-status text-status-foreground font-medium" : "bg-mist/50 text-soft-ink"}`}>
                           {log.facultyRemarks}
                         </p>
                       )}

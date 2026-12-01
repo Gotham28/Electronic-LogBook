@@ -562,7 +562,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
   }
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="mobile-portal space-y-6 pb-12">
       {analyticsError && (
         <div role="alert" className="flex items-center justify-between gap-4 rounded-md border border-status-border bg-status px-4 py-3">
           <p className="text-sm font-medium text-status-foreground">{analyticsError}</p>
@@ -570,7 +570,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
         </div>
       )}
 
-      <div data-tour="hod-overview" className="rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div data-tour="hod-overview" className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
             Head of Department Dashboard
@@ -662,7 +662,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
           ) : (
             <>
               {isDemoMode() && analyticsData && <DemoLogStatsChart logStats={analyticsData.logStats} />}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mobile-stats-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard label="Approved students" value={roster?.students.filter((student) => student.status === "approved").length ?? 0} />
                 {(() => {
                   const withProgress = roster?.students.filter((s) => s.completion !== null && s.completion !== undefined) || [];
