@@ -148,6 +148,98 @@ router.post("/students/:id/approve", async (req, res) => {
   }
 });
 
+// PATCH /api/admin/students/:id/date-of-joining
+// Update a student's date of joining within the HOD's own department
+router.patch(
+  "/students/:id/date-of-joining",
+  validate(z.object({ dateOfJoining: dateSchema }).strict()),
+  async (req, res) => {
+    try {
+      const userId = Number(req.params.id);
+      const { dateOfJoining } = req.body as { dateOfJoining: string };
+      const departmentId = req.user?.departmentId;
+
+      // :id is usersTable.id; resolve the student profile via studentsTable.userId.
+      const [target] = await db
+        .select({
+          id: usersTable.id,
+          departmentId: usersTable.departmentId,
+          profileId: studentsTable.id,
+          dateOfJoining: studentsTable.dateOfJoining,
+        })
+        .from(usersTable)
+        .innerJoin(studentsTable, eq(studentsTable.userId, usersTable.id))
+        .where(and(eq(usersTable.id, userId), eq(usersTable.role, "student")))
+        .limit(1);
+
+      // Nonexistent id, non-student id, and other-department all return the same status and body (SEC-36, B2).
+      if (!target || !departmentId || target.departmentId !== departmentId) {
+        res.status(403).json({ message: "Cannot edit a student outside your department" });
+        return;
+      }
+
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      if (dateOfJoining > today) {
+        res.status(400).json({ message: "Date of joining cannot be in the future" });
+        return;
+      }
+
+      if (dateOfJoining === target.dateOfJoining) {
+        res.json({ id: userId, dateOfJoining });
+        return;
+      }
+
+      const hodDepartmentId = departmentId;
+      const updated = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(studentsTable)
+          .set({ dateOfJoining })
+          .where(
+            and(
+              eq(studentsTable.id, target.profileId),
+              eq(studentsTable.userId, userId),
+              sql`EXISTS (SELECT 1 FROM ${usersTable} WHERE ${usersTable.id} = ${studentsTable.userId} AND ${usersTable.role} = 'student' AND ${usersTable.departmentId} = ${hodDepartmentId})`,
+            ),
+          )
+          .returning({ id: studentsTable.id });
+
+        if (!row) {
+          return false;
+        }
+
+        await tx.insert(auditTable).values({
+          tableName: "students",
+          recordId: String(target.profileId),
+          action: "UPDATE",
+          performedById: req.user!.id,
+          beforeState: {
+            eventType: "date_of_joining_change",
+            userId,
+            dateOfJoining: target.dateOfJoining,
+          },
+          afterState: {
+            eventType: "date_of_joining_change",
+            userId,
+            dateOfJoining,
+          },
+        });
+
+        return true;
+      });
+
+      if (!updated) {
+        res.status(403).json({ message: "Cannot edit a student outside your department" });
+        return;
+      }
+
+      res.json({ id: userId, dateOfJoining });
+    } catch (error) {
+      req.log.error({ userId: req.params.id, status: 500 }, "Error updating date of joining");
+      res.status(500).json({ message: "Internal server error" });
+    }
+  }
+);
+
 // POST /api/admin/students/:id/reject
 // Reject (delete) a pending student account
 router.post("/students/:id/reject", async (req, res) => {
@@ -816,6 +908,7 @@ router.get("/roster", async (req, res) => {
         status: usersTable.status,
         registrationNumber: studentsTable.registrationNumber,
         batch: studentsTable.batch,
+        dateOfJoining: studentsTable.dateOfJoining,
         createdAt: usersTable.createdAt,
       })
       .from(usersTable)

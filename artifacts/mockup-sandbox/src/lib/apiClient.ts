@@ -554,6 +554,10 @@ export function undoMochiAction(auditId: string): Promise<MochiActionResult> {
   return apiPost<MochiActionResult>(`/api/arogya/actions/${encodeURIComponent(auditId)}/undo`, {});
 }
 
+export function updateStudentDateOfJoining(userId: number, dateOfJoining: string) {
+  return apiPatch<{ id: number; dateOfJoining: string }>(`/api/admin/students/${userId}/date-of-joining`, { dateOfJoining });
+}
+
 export function submitSupportTicket(data: SubmitSupportTicketPayload): Promise<{ referenceCode: string }> {
   return apiPost<{ referenceCode: string }>("/api/support/tickets", data);
 }
