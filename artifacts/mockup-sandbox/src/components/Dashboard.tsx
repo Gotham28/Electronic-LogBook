@@ -1,4 +1,5 @@
 import { ProgressRing } from "@/components/ui/progress";
+import { ArogyaCharacter } from "@/components/arogya/ArogyaCharacter";
 import * as React from "react";
 import { Link } from "wouter";
 import {
@@ -192,8 +193,24 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
       <div className="mobile-dashboard-heading md:hidden print:hidden">
         <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
         <div className="mt-1 flex items-start justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
-          <Button asChild variant="ghost" size="sm" className="shrink-0 text-forest"><Link href={mobileView === "progress" ? "/" : "/profile"}>{mobileView === "progress" ? "Home" : "My profile"}<ArrowRight className="h-4 w-4" /></Link></Button>
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button asChild variant="ghost" size="sm" className="text-forest"><Link href={mobileView === "progress" ? "/" : "/profile"}>{mobileView === "progress" ? "Home" : "My profile"}<ArrowRight className="h-4 w-4" /></Link></Button>
+            {!isDemoMode() && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                data-dashboard-mochi
+                aria-label="Open Mochi assistant"
+                aria-haspopup="dialog"
+                className="size-11 shrink-0 rounded-full bg-white"
+                onClick={() => openArogya()}
+              >
+                <ArogyaCharacter state="resting" initialState="resting" size={28} closeUp decorative />
+              </Button>
+            )}
+          </div>
         </div>
         {mobileView === "home" && <Button className="mobile-dashboard-add mt-4 w-full justify-between rounded-xl" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}>Add to your logbook<ArrowRight className="h-4 w-4" /></Button>}
       </div>
@@ -412,13 +429,13 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
 
       {progressGaps && ("error" in progressGaps || progressGaps.gaps.length > 0) && (
         <Card className="overflow-hidden border-slate-200/80 bg-white/95 shadow-sm layer-1 animate-float-up">
-          <CardHeader className="flex flex-row items-center justify-between gap-4 border-b border-slate-100/90 bg-slate-50/60 px-4 sm:px-6 py-3.5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-700 shadow-sm border border-teal-100/60">
+          <CardHeader className="flex flex-col items-stretch gap-3 border-b border-slate-100/90 bg-slate-50/60 px-4 py-3.5 sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-teal-100/60 bg-teal-50 text-teal-700 shadow-sm">
                 <Target className="h-4 w-4" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <CardTitle className="text-sm font-semibold text-slate-900">
                     Training targets to work on
                   </CardTitle>
@@ -438,7 +455,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 shrink-0 gap-1.5 border-teal-200 bg-white text-xs font-semibold text-teal-800 shadow-sm hover:bg-teal-50 hover:text-teal-900"
+                className="h-11 w-full shrink-0 gap-1.5 border-teal-200 bg-white text-xs font-semibold text-teal-800 shadow-sm hover:bg-teal-50 hover:text-teal-900 md:h-8 md:w-auto"
                 onClick={() => {
                   void apiPost("/api/arogya/usage", { eventType: "nudge_click" }).catch(() => {});
                   openArogya("What are my current training targets and progress deficits?");
@@ -489,7 +506,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
                 {procedureGaps.length > 0 && (
                   <div className="space-y-2.5">
                     {categoryGaps.length > 0 && (
-                      <div className="flex items-center justify-between pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
                           Specific Procedure Requirements ({procedureGaps.length})
                         </span>
@@ -547,7 +564,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs text-slate-500 hover:text-teal-700 hover:bg-slate-50 gap-1 font-medium"
+                          className="min-h-11 max-w-full gap-1 whitespace-normal text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-teal-700 md:min-h-7"
                           onClick={() => setIsTargetsExpanded(true)}
                         >
                           + {procedureGaps.length - (categoryGaps.length > 0 ? 3 : 5)} more procedure requirements <ChevronDown className="h-3.5 w-3.5" />

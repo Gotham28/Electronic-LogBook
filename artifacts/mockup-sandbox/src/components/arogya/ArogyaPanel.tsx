@@ -352,6 +352,13 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
         aria-describedby="arogya-panel-description"
         data-tour="arogya-panel"
         data-demo-assistant-state={characterState}
+        onCloseAutoFocus={(event) => {
+          const shortcut = document.querySelector<HTMLButtonElement>("[data-dashboard-mochi]");
+          if (shortcut?.getClientRects().length) {
+            event.preventDefault();
+            shortcut.focus();
+          }
+        }}
         onEscapeKeyDown={(event) => {
           if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
             event.preventDefault();
