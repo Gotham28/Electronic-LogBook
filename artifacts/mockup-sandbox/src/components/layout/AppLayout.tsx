@@ -766,6 +766,7 @@ export function AppLayout({
                 {activeRole === "Student" && (
                   <Button
                     data-tour-id="print-logbook"
+                    aria-label="Print logbook"
                     variant="outline"
                     size="sm"
                     onClick={() => window.open('/print', '_blank')}
