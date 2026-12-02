@@ -937,7 +937,7 @@ export function PsychiatryReviewPage() {
         {reviewPage && (history ? <Button variant="outline" onClick={() => setSelected(null)}>Close</Button> : <div className="space-y-3 border-t pt-3">
           {error && <p role="alert" className="text-rose-800">{error}</p>}
           {!reviewPage.noComment && <label className="block space-y-2">Review comments<Textarea maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
-          <div className="flex flex-wrap gap-2">
+          <div className="psychiatry-review-actions flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
             <Button disabled={busy} variant="outline" onClick={() => void review("rejected")}>Return</Button>
           </div>
