@@ -240,6 +240,9 @@
   [data-slot="dialog-content"][data-mobile-form] {
     position: fixed;
     inset: var(--mobile-viewport-top, 0px) 0 auto;
+    /* Reset the desktop dialog's Tailwind centering after CSS optimization. */
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
     transform: none;
     display: flex;
     flex-direction: column;
@@ -359,5 +362,49 @@
   }
   body:has(.mobile-review-actions) button[data-tour="arogya-launcher"] {
     bottom: calc(136px + env(safe-area-inset-bottom));
+  }
+
+  /* Leave room for the bottom navigation and its border above the viewport edge. */
+  html:not([data-mobile-keyboard]) body:has(.mobile-bottom-nav):not(:has([role="dialog"][data-state="open"]))
+    .cookie-consent-banner {
+    bottom: calc(4rem + 2px + env(safe-area-inset-bottom));
+  }
+}
+
+@media screen and (max-width: 767px),
+  screen and (max-height: 480px) and (orientation: landscape) and (pointer: coarse) {
+  .cookie-consent-banner {
+    padding: 0.75rem;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .cookie-consent-banner > div {
+    gap: 0.75rem;
+  }
+  .cookie-consent-banner p {
+    line-height: 1.4;
+  }
+  .cookie-consent-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .cookie-consent-actions > button {
+    min-height: 44px;
+    padding: 0.5rem;
+  }
+}
+
+@media screen and (min-width: 768px) and (max-height: 480px) and (orientation: landscape) and (pointer: coarse) {
+  [data-slot="sidebar-inset"] > header [data-slot="sidebar-trigger"],
+  [data-slot="sidebar-inset"] > header [data-tour-id="print-logbook"],
+  [data-slot="sidebar-inset"] > header [data-tour-id="notifications"],
+  .mobile-psychiatry > div > header > div > :is(a, button),
+  .psychiatry-review-actions > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  [data-slot="sidebar-inset"] > header [data-tour-id="notifications"] {
+    display: inline-grid;
+    place-items: center;
   }
 }
