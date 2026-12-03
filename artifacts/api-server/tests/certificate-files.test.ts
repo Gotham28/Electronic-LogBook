@@ -172,13 +172,13 @@ test("size limits, real type detection, editability and replacement", async () =
   const certId = await newCert(studentId);
   const path = filePath(studentId, certId);
 
-  const maxImageBytes = 5 * 1024 * 1024;
+  const maxImageBytes = 1024 * 1024;
   const maxImage = await putFile(path, a.student0, JPEG(maxImageBytes));
-  assert.equal(maxImage.status, 200, "image at 5 MB is accepted");
+  assert.equal(maxImage.status, 200, "image at 1 MB is accepted");
   assert.equal(maxImage.body.certificateFileSize, maxImageBytes);
   const storedMaxImageKey = await keyOf(certId);
   const imageOverLimit = await putFile(path, a.student0, JPEG(maxImageBytes + 1));
-  assert.equal(imageOverLimit.status, 413, "image over 5 MB is rejected");
+  assert.equal(imageOverLimit.status, 413, "image over 1 MB is rejected");
   assert.equal(await keyOf(certId), storedMaxImageKey, "oversize upload leaves the existing file unchanged");
   assert.equal((await putFile(path, a.student0, PDF(Math.round(2.1 * 1024 * 1024)))).status, 413, "PDF over 2 MB");
   const html = await putFile(path, a.student0, Buffer.from("<html><script>alert(1)</script></html>"), { "Content-Type": "application/pdf" });
@@ -342,27 +342,27 @@ test("per-student quota: refuses uploads past 50 MB with 413, allows other stude
 
     // 3. Replacing a file while at/near the cap is measured net of the old file.
     const mb = 1024 * 1024;
-    await db.update(certificationsTable).set({ certificateFileSize: 48 * mb }).where(eq(certificationsTable.id, fullCertId));
+    await db.update(certificationsTable).set({ certificateFileSize: 49 * mb }).where(eq(certificationsTable.id, fullCertId));
     const replaceCertId = await newCert(cappedStudentId);
     seededIds.push(replaceCertId);
-    // Seed 1 MB on replaceCertId -> total 49 MB (1 MB remaining headroom; old + headroom = 2 MB).
-    const initialUpload = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(mb));
-    console.log(`Per-student replace setup (49 MB / 50 MB) -> ${initialUpload.status}`);
+    // Seed 0.5 MB PDF on replaceCertId -> total 49.5 MB (0.5 MB remaining headroom; old + headroom = 1 MB).
+    const initialUpload = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, PDF(512 * 1024));
+    console.log(`Per-student replace setup (49.5 MB / 50 MB) -> ${initialUpload.status}`);
     assert.equal(initialUpload.status, 200);
 
-    // Replace 1 MB file with 2 MB file (equals old 1 MB + 1 MB headroom -> 50 MB exact) -> 200.
-    const replaceAtHeadroom = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb));
+    // Replace 0.5 MB PDF with 1 MB PDF (equals old 0.5 MB + 0.5 MB headroom -> 50 MB exact) -> 200.
+    const replaceAtHeadroom = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, PDF(mb));
     console.log(`Per-student replace within net headroom 200 -> ${replaceAtHeadroom.status}`);
     assert.equal(replaceAtHeadroom.status, 200);
 
-    // Now at exact 50 MB cap (0 headroom). Replacing 2 MB with 2 MB -> 200.
-    const replaceSameSizeAtCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb));
+    // Now at exact 50 MB cap (0 headroom). Replacing 1 MB PDF with 1 MB PDF -> 200.
+    const replaceSameSizeAtCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, PDF(mb));
     console.log(`Per-student replace equal size at cap 200 -> ${replaceSameSizeAtCap.status}`);
     assert.equal(replaceSameSizeAtCap.status, 200);
 
-    // Replacing 2 MB with 2 MB + 1 byte exceeds the 50 MB cap net of the old file -> 413, nothing new stored.
+    // Replacing 1 MB PDF with 1 MB + 1 byte PDF (still <= 2 MB per-file PDF cap) exceeds the 50 MB cap net of the old file -> 413, nothing new stored.
     const objectsBeforeOverReplace = objects.size;
-    const replaceOverCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, JPEG(2 * mb + 1));
+    const replaceOverCap = await putFile(filePath(cappedStudentId, replaceCertId), a.student20, PDF(mb + 1));
     console.log(`Per-student replace over cap 413 -> ${replaceOverCap.status} ${replaceOverCap.body?.message}`);
     assert.equal(replaceOverCap.status, 413);
     assert.equal(replaceOverCap.body?.message, "You have reached your certificate storage limit");

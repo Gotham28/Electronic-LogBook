@@ -1104,7 +1104,7 @@ router.post("/:studentId/certifications", validate(z.object({ title: nameSchema,
 });
 
 // ── Certificate files (private R2 object, proxied through this API) ──────────
-const CERT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const CERT_IMAGE_MAX_BYTES = 1024 * 1024;
 const CERT_PDF_MAX_BYTES = 2 * 1024 * 1024;
 const CERT_STORAGE_LIMIT_BYTES = 8 * 1024 * 1024 * 1024; // 80% of the 10 GB R2 free allowance
 const CERT_STUDENT_STORAGE_LIMIT_BYTES = 50 * 1024 * 1024; // per-student cap, 50 MB, developer decision 2026-11-29
@@ -1151,7 +1151,7 @@ router.put("/:studentId/certifications/:certId/file", requireAuth, express.raw({
       .from(certificationsTable)
       .where(eq(certificationsTable.studentId, studentId));
     const studentTotal = Number(rawStudentTotal) - (guard.log!.certificateFileSize ?? 0);
-    // Two simultaneous uploads by one student can overshoot the cap by at most one file (<= 5 MB); no lock is added by design.
+    // Two simultaneous uploads by one student can overshoot the cap by at most one file (<= 2 MB); no lock is added by design.
     if (studentTotal + bytes.length > CERT_STUDENT_STORAGE_LIMIT_BYTES) {
       res.status(413).json({ message: "You have reached your certificate storage limit" });
       return;
