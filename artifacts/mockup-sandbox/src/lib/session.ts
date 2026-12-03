@@ -2,6 +2,7 @@ const TOKEN_KEY = 'elogbook-token';
 export const SESSION_EXPIRED_EVENT = 'elogbook:session-expired';
 export const SESSION_USER_CHANGED_EVENT = 'elogbook:user-changed';
 export const SUBSCRIPTION_EXPIRED_EVENT = 'elogbook:subscription-expired';
+export const SESSION_CLEARED_EVENT = 'elogbook:session-cleared';
 
 export interface UserSession {
   id: number;
@@ -88,9 +89,10 @@ export function clearSession(): void {
   const keysToRemove: string[] = [];
   for (let i = 0; i < window.sessionStorage.length; i++) {
     const key = window.sessionStorage.key(i);
-    if (key && (key.startsWith('seen_assessments_') || key.startsWith('dismissed_rejected_'))) {
+    if (key && (key.startsWith('seen_assessments_') || key.startsWith('dismissed_rejected_') || key.startsWith('elogbook-demo-'))) {
       keysToRemove.push(key);
     }
   }
   keysToRemove.forEach(k => window.sessionStorage.removeItem(k));
+  window.dispatchEvent(new CustomEvent(SESSION_CLEARED_EVENT));
 }

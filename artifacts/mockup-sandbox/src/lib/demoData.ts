@@ -1,4 +1,7 @@
-import { demoData, getDemoDepartmentProfile, getDemoResident, getActiveDemoProfile } from './demoDepartments';
+import { demoData, getDemoDepartmentProfile, getDemoResident, getActiveDemoProfile, ensureDemoDepartmentsLoaded, persistDemoWorkspace } from './demoDepartments';
+import { getCurrentUser } from './session';
+import { handleDemoSettings, DEMO_NOT_HANDLED } from './demoSettings';
+import { handleDemoResources } from './demoResources';
 import { playDemoSound } from './demoSounds';
 import {
   isBuiltInProcedureField,
@@ -7,6 +10,9 @@ import {
   procedureFieldDefinitionsSchema,
   validateDynamicProcedureLogFields,
 } from './procedure-log-fields';
+
+let nextLogId = Date.now();
+const nextDemoId = () => ++nextLogId;
 
 export const DEMO_MOVIE_ASK_QUESTION = "How am I doing on my procedure and case targets?";
 
@@ -62,12 +68,12 @@ function buildReviewQueue() {
     const resident = getDemoResident(student.id);
     const common = { studentId: student.id, studentName: student.fullName, registrationNumber: student.registrationNumber, department: student.department };
     return [
-      ...resident.logs.cases.filter((item) => item.status === "pending").map((item) => ({
+      ...resident.logs.cases.filter((item) => item.status === "pending" && (user?.role === "hod" || item.supervisorId === user?.id)).map((item) => ({
         ...common, id: "case-" + item.id, dbId: item.id, logType: "case", type: "Case Log",
-        title: item.diagnosisProvisional, date: item.date, patientInfo: "Sample record",
-        detail: item.chiefComplaints, diagnosis: item.diagnosisProvisional, status: item.status,
+        title: item.diagnosisFinal || item.diagnosisProvisional, date: item.date, patientInfo: "Sample record",
+        detail: item.chiefComplaints, diagnosis: item.diagnosisFinal || item.diagnosisProvisional, status: item.status, customFields: item.customFields ?? {},
       })),
-      ...resident.logs.procedures.filter((item) => item.status === "pending").map((item) => ({
+      ...resident.logs.procedures.filter((item) => item.status === "pending" && (user?.role === "hod" || item.supervisorId === user?.id)).map((item) => ({
         ...common, id: "procedure-" + item.id, dbId: item.id, logType: "procedure", type: "Procedure",
         title: item.procedureName, date: item.date,
         patientInfo: item.patientAge || item.age || "Sample record",
@@ -80,17 +86,21 @@ function buildReviewQueue() {
         customFields: item.customFields ?? {},
         detail: item.procedureGroup, status: item.status,
       })),
-      ...resident.logs.academics.filter((item) => item.status === "pending").map((item) => ({
+      ...resident.logs.academics.filter((item) => item.status === "pending" && (user?.role === "hod" || item.supervisorId === user?.id)).map((item) => ({
         ...common, id: "academic-" + item.id, dbId: item.id, logType: "academic", type: "Academic",
         title: item.activityType + ": " + item.topic, date: item.date, detail: item.presentationType, status: item.status,
       })),
-      ...resident.logs.clinicalWorks.filter((item) => item.status === "pending").map((item) => ({
+      ...resident.logs.clinicalWorks.filter((item) => item.status === "pending" && (user?.role === "hod" || item.supervisorId === user?.id)).map((item) => ({
         ...common, id: "clinical_work-" + item.id, dbId: item.id, logType: "clinical_work", type: "Clinical Work",
         title: item.categoryName, date: item.date, patientInfo: "Sample record", detail: item.clinicalFindings, status: item.status,
       })),
+      ...resident.conferences.filter((item) => item.status === "pending" && (user?.role === "hod" || item.supervisorId === user?.id)).map((item) => ({
+        ...common, id: "conference-" + item.id, dbId: item.id, logType: "conference", type: "Conference",
+        title: item.conferenceName, date: item.date, detail: item.role, status: item.status,
+      })),
     ];
   });
-  const assignedMentees = demoData.students.map((student: any) => {
+  const assignedMentees = demoData.students.filter((student: any) => user?.role === "hod" || student.mentorId === user?.id).map((student: any) => {
     const logs = getDemoResident(student.id).logs;
     return {
       id: student.id,
@@ -108,14 +118,25 @@ function buildReviewQueue() {
     };
   });
   return {
-    faculty: { name: demoData.professors[0]?.name, role: user?.role === "hod" ? "hod" : "professor" },
+    faculty: { name: user?.name, role: user?.role === "hod" ? "hod" : "professor" },
     pendingReviews,
     assignedMentees,
   };
 }
 
-export async function handleDemoRequest(method: string, path: string, body?: any) {
+async function executeDemoRequest(method: string, path: string, body?: any) {
   const routePath = path.split("?")[0];
+  if ((method === "POST" || method === "PATCH") && path.includes("/case-logs") && body?.psychiatryShortCase) {
+    const detail = body.psychiatryShortCase;
+    const chief = getActiveDemoProfile().extras.unitChiefs?.find((item: any) => item.unit === detail.unit);
+    const consultantId = Number(body.supervisorId);
+    body = { ...body, supervisorId: chief?.userId ?? consultantId, customFields: { ...body.customFields,
+      psychiatrySeenIn: detail.seenIn, psychiatryDiagnosisCode: detail.diagnosisCode,
+      psychiatryAdditionalDiagnosisCodes: JSON.stringify(detail.additionalDiagnosisCodes ?? []), psychiatryMedicalDiagnosis: detail.medicalDiagnosis ?? "",
+      psychiatryTags: (detail.tags ?? []).join(", "), psychiatryActivities: (detail.activities ?? []).join(", "),
+      psychiatryReferredFrom: detail.referredFrom ?? "", psychiatryUnit: detail.unit,
+      psychiatryConsultantId: String(consultantId), psychiatryConsultantName: demoData.professors.find((person) => person.id === consultantId)?.name ?? "" } };
+  }
   if (method === "POST" && routePath === "/api/admin/professors") {
     const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
     const fullName = typeof body?.fullName === "string" ? body.fullName.trim() : "";
@@ -124,7 +145,6 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     if (!fullName || !email) throw new Error("Enter a name and an email address.");
 
     const profile = getDemoDepartmentProfile(user.departmentId);
-    await new Promise((resolve) => setTimeout(resolve, 400));
     const professors = profile.data.professors;
     if (professors.some((faculty) => faculty.email?.toLowerCase() === email)) {
       throw new Error("Email already registered in this demo department.");
@@ -134,7 +154,6 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     return { professor, emailAccepted: false };
   }
 
-  await new Promise(r => setTimeout(r, 400)); // Mock network delay for realism
 
   const demoUser = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
   if (routePath === "/api/profile" && method === "GET") {
@@ -323,7 +342,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     if (path.includes("/api/arogya/ask") && body) {
       const q = (body.question || "").toLowerCase();
       if (q.includes("procedure") || q.includes("case") || q.includes("progress") || q.includes("target")) {
-        const student = demoData.students[0];
+        const student = demoData.students.find((resident: any) => resident.id === getCurrentUser()?.studentProfileId) ?? demoData.students[0];
         const cases = student.targets.cases;
         const procs = student.targets.procedures;
         let reply = "";
@@ -339,7 +358,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     }
 
     if (path.includes("/api/arogya/progress-coach")) {
-      const student = demoData.students[0];
+      const student = demoData.students.find((resident: any) => resident.id === getCurrentUser()?.studentProfileId) ?? demoData.students[0];
       const tips: string[] = [];
       if (typeof student.overallCompletion === "number") {
         tips.push(`You are at ${student.overallCompletion}% overall completion for your logbook targets.`);
@@ -412,6 +431,8 @@ export async function handleDemoRequest(method: string, path: string, body?: any
         .find(Boolean);
       if (item) {
         item.status = body.status === "rejected" ? "rejected" : "verified";
+        item.reviewedBy = getCurrentUser()?.id;
+        item.reviewedAt = new Date().toISOString();
         item.reviewComments = body.comments || "";
         item.facultyRemarks = body.comments || null;
         if (reviewMatch[1] === "procedure" && body.facultyVerifiedLevel !== undefined) {
@@ -485,7 +506,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
         ? body.requiredLogFields.filter((id: string) => !dynamicEnabled || activeIdSet.has(id))
         : (dynamicEnabled ? activeFields.filter((f) => f.isRequired).map((f) => f.id) : []);
       const created = {
-        id: Date.now(),
+        id: nextDemoId(),
         name: String(body.name || "").trim(),
         group: String(body.group || "").trim(),
         required: Number(body.required) || 0,
@@ -517,7 +538,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     if (path.includes("/clinical-works") && body) {
       const resident = getDemoResident(requestedStudentId(path));
       const newClinicalWork = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: resident.logs.clinicalWorks.length + 1,
         date: body.date,
         category: body.category,
@@ -548,6 +569,8 @@ export async function handleDemoRequest(method: string, path: string, body?: any
           patientUhid: body.patientUhid,
           age: body.patientAge || existing.age,
           gender: body.patientGender || existing.gender,
+          patientAge: body.patientAge || existing.patientAge,
+          patientGender: body.patientGender || existing.patientGender,
           category: body.category ?? existing.category,
           chiefComplaints: body.chiefComplaints || "",
           history: body.history || "",
@@ -558,6 +581,10 @@ export async function handleDemoRequest(method: string, path: string, body?: any
           diagnosis: body.diagnosisFinal || body.diagnosisProvisional || existing.diagnosis,
           differentialDiagnosis: body.differentialDiagnosis || "",
           management: body.managementPlan || "",
+          managementPlan: body.managementPlan || "", learningPoints: body.learningPoints || "",
+          supervisorId: Number(body.supervisorId || existing.supervisorId),
+          supervisorName: demoData.professors.find((person) => person.id === Number(body.supervisorId || existing.supervisorId))?.name ?? "",
+          customFields: body.customFields ?? existing.customFields ?? {},
           status: "pending",
           facultyRemarks: null,
         });
@@ -569,22 +596,28 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     if (path.includes("/case-logs") && body) {
       const resident = getDemoResident(requestedStudentId(path));
       const newCaseLog = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: demoData.logs.cases.length + 1,
         date: body.date,
         patientUhid: body.patientUhid,
         age: body.patientAge || "Unknown",
         gender: body.patientGender || "Unknown",
+        patientAge: body.patientAge || "Unknown",
+        patientGender: body.patientGender || "Unknown",
         category: body.category || "",
         chiefComplaints: body.chiefComplaints || "",
         history: body.history || "",
         examination: body.examination || "",
         investigations: body.investigations || "",
+        supervisorId: Number(body.supervisorId),
+        supervisorName: demoData.professors.find((person) => person.id === Number(body.supervisorId))?.name ?? "",
+        customFields: body.customFields ?? {},
         diagnosisProvisional: body.diagnosisProvisional || "",
         diagnosisFinal: body.diagnosisFinal || "",
         diagnosis: body.diagnosisFinal || body.diagnosisProvisional || "",
         differentialDiagnosis: body.differentialDiagnosis || "",
         management: body.managementPlan || "",
+        managementPlan: body.managementPlan || "", outcome: body.outcome || "", learningPoints: body.learningPoints || "",
         status: "pending"
       };
       resident.logs.cases.unshift(newCaseLog as any);
@@ -636,6 +669,8 @@ export async function handleDemoRequest(method: string, path: string, body?: any
           if (err) throw new Error(err);
         }
         Object.assign(existing, merged, {
+          supervisorId: Number(body.supervisorId || existing.supervisorId),
+          customFields: body.customFields ?? existing.customFields ?? {},
           status: "pending",
           facultyRemarks: null,
           facultyVerifiedLevel: null,
@@ -662,7 +697,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
         if (err) throw new Error(err);
       }
       const newProcedureLog = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: resident.logs.procedures.length + 1,
         date: body.date,
         group: body.procedureGroup,
@@ -690,7 +725,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
       const resident = getDemoResident(requestedStudentId(path));
       const facultyObj = demoData.professors.find(p => p.id === Number(body.supervisorId));
       const newAcademicLog = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: demoData.logs.academics.length + 1,
         date: body.date,
         type: body.activityType,
@@ -709,7 +744,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
       const resident = getDemoResident(requestedStudentId(path));
       const facultyObj = demoData.professors.find(p => p.id === Number(body.supervisorId));
       const newPosting = {
-        id: Date.now(),
+        id: nextDemoId(),
         ward: body.ward,
         unit: body.ward,
         startDate: body.startDate,
@@ -725,7 +760,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
 
     if (path.includes("/assessments") && body) {
       const newAssessment = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: demoData.assessments.length + 1,
         examName: body.examName,
         type: body.type,
@@ -813,7 +848,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
       const totalDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)) + 1;
       
       const newLeave = {
-        id: Date.now(),
+        id: nextDemoId(),
         number: demoData.leaveRecords.length + 1,
         appliedOn: new Date().toISOString(),
         createdAt: new Date().toISOString(),
@@ -849,7 +884,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     if (path.includes("/certifications") && body) {
       if (!(demoData as any).certifications) (demoData as any).certifications = [];
       const newCert = {
-        id: Date.now(),
+        id: nextDemoId(),
         title: body.title,
         provider: body.provider,
         issueDate: body.issueDate,
@@ -860,7 +895,7 @@ export async function handleDemoRequest(method: string, path: string, body?: any
       return { success: true, id: newCert.id };
     }
 
-    return { success: true, id: Date.now() };
+    throw new Error("This action is not available in the demo.");
   }
 
   if (method === "DELETE") {
@@ -891,6 +926,40 @@ export async function handleDemoRequest(method: string, path: string, body?: any
     }
   }
 
-  return { success: true };
+  throw new Error("This action is not available in the demo.");
 }
 
+
+/** A shared, disposable workspace for the demo's resident, faculty, and HOD roles. */
+export async function handleDemoRequest(method: string, path: string, body?: any) {
+  const requestedSession = getCurrentUser();
+  if (!requestedSession?.isDemoMode) throw new Error("This demo session has ended.");
+  await ensureDemoDepartmentsLoaded();
+  const user = getCurrentUser();
+  if (!user?.isDemoMode || user.id !== requestedSession.id || user.departmentId !== requestedSession.departmentId) throw new Error("The demo role or department changed. Please try again.");
+  const route = path.split("?")[0];
+  const changing = method !== "GET";
+  if (route.startsWith("/api/admin/") && user.role !== "hod") throw new Error("Switch to the demo HOD to manage this department.");
+  const studentMatch = route.match(/^\/api\/students\/(\d+)/);
+  if (studentMatch) {
+    const studentId = Number(studentMatch[1]);
+    if (!getActiveDemoProfile().residents.some((resident) => resident.student.id === studentId)) throw new Error("Demo resident not found.");
+    if (user.role === "student" && studentId !== user.studentProfileId) throw new Error("Switch to that demo resident to view their records.");
+    if (changing && user.role !== "student" && !/\/(assessments|review)(?:\/|$)/.test(route)) throw new Error("Switch to the demo resident to submit this record.");
+  }
+  const departmentMatch = route.match(/^\/api\/departments\/(\d+)/);
+  if (departmentMatch && Number(departmentMatch[1]) !== user.departmentId) throw new Error("Switch to that demo department first.");
+  const review = route.match(/^\/api\/logs\/(case|procedure|academic|clinical_work|clinical-work|conference)\/(\d+)\/review$/);
+  if (review) {
+    const key = review[1] === "case" ? "cases" : review[1] === "procedure" ? "procedures" : review[1] === "academic" ? "academics" : "clinicalWorks";
+    const item = getActiveDemoProfile().residents.flatMap((resident) => review[1] === "conference" ? resident.conferences : resident.logs[key]).find((log) => log.id === Number(review[2]));
+    if (!item || user.role === "student" || (user.role === "professor" && item.supervisorId !== user.id)) throw new Error("This demo entry is not assigned to you.");
+    if (!["verified", "rejected"].includes(body?.status)) throw new Error("Choose a review decision.");
+  }
+  let result = handleDemoSettings(method, route, body);
+  if (result === DEMO_NOT_HANDLED) result = handleDemoResources(method, path, body);
+  if (result === DEMO_NOT_HANDLED) result = await executeDemoRequest(method, path, body);
+  if (changing && getCurrentUser()?.isDemoMode) persistDemoWorkspace();
+  // React views get independent snapshots, rather than references that mutate underneath them.
+  return structuredClone(result);
+}

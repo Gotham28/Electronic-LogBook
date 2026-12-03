@@ -1,4 +1,4 @@
-import { getActiveDemoDepartmentId } from "./demoDepartments";
+import { getActiveDemoDepartmentId, getDemoDepartmentProfile, getSelectedDemoResident, ensureDemoDepartmentsLoaded } from "./demoDepartments";
 import { clearMaintenanceNoticeSession, saveToken } from "./session";
 
 export type DemoRole = "student" | "faculty" | "hod";
@@ -7,19 +7,27 @@ export const DEMO_SESSION_CHANGED_EVENT = "arogya-demo-session-changed";
 export const DEMO_MOVIE_CHANGED_EVENT = "arogya-demo-movie-changed";
 export const DEMO_MOVIE_REPLAY_EVENT = "arogya-demo-movie-replay";
 
+export async function beginDemoSession(): Promise<void> {
+  await ensureDemoDepartmentsLoaded(true);
+  window.sessionStorage.removeItem("elogbook-demo-resident");
+  startDemoSession("student");
+}
+
 export function startDemoSession(role: DemoRole, options?: { skipLoginSummary?: boolean }): void {
   const roleMap: Record<string, string> = { "student": "student", "faculty": "professor", "hod": "hod" };
   const emailMap: Record<string, string> = { "student": "resident1.demo@example.com", "faculty": "vivek.menon.demo@example.com", "hod": "priya.sharma.demo@example.com" };
-  const nameMap: Record<string, string> = { "student": "Demo Resident 01", "faculty": "Dr. Vivek Menon", "hod": "Dr. Priya Sharma" };
+  const resident = getSelectedDemoResident();
+  const nameMap: Record<string, string> = { "student": resident.student.fullName, "faculty": "Dr. Vivek Menon", "hod": "Dr. Priya Sharma" };
   
   const user = {
-    id: 999,
+    id: role === "student" ? resident.student.userId : role === "faculty" ? 2 : 3,
     name: nameMap[role] || "Demo User",
     fullName: nameMap[role] || "Demo User",
-    email: emailMap[role] || "demo@example.com",
+    email: role === "student" ? resident.student.email : emailMap[role],
     role: roleMap[role] || "student",
     departmentId: getActiveDemoDepartmentId(),
-    studentProfileId: role === "student" ? 1 : undefined,
+    departmentName: getDemoDepartmentProfile(getActiveDemoDepartmentId()).label,
+    studentProfileId: role === "student" ? resident.student.id : undefined,
     token: "demo-token",
     isDemoMode: true
   };

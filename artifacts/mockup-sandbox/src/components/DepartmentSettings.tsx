@@ -248,7 +248,7 @@ function PostingOtherOptionSetting() {
 export function DepartmentSettings() {
   const data = useDepartment();
   const features = data.config?.enabledFeatures ?? {};
-  const hasPsychiatrySettings = !isDemoMode() && (data.department.code.trim().toUpperCase() === "PSY" ||
+  const hasPsychiatrySettings = (data.department.code.trim().toUpperCase() === "PSY" ||
     /^(?:department of )?psychiatry(?: \(test\))?$/i.test(data.department.name.trim()));
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
   

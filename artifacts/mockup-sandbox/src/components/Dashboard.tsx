@@ -78,23 +78,6 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     setProgressGapsState(null);
     if (!userId) return;
 
-    if (isDemoMode()) {
-      setProgressGapsState({
-        userId,
-        gaps: [
-          { label: "Cases", verified: 10, target: 150 },
-          { label: "Procedures", verified: 0, target: 50 },
-          { label: "Academic Activities", verified: 0, target: 10 },
-          { label: "Emergency Procedures: CPR Pediatrics", verified: 1, target: 5 },
-          { label: "Emergency Procedures: Endotracheal intubation (NEONATAL/PED)", verified: 0, target: 25 },
-          { label: "Psychomotor skills: Behavioral Disorders Screening", verified: 0, target: 2 },
-          { label: "Invasive procedures: Bone marrow aspiration", verified: 1, target: 2 },
-          { label: "Neonatal procedures: Surfactant administration INSU/LISA/MIST", verified: 3, target: 20 },
-        ],
-      });
-      return;
-    }
-
     let active = true;
     void apiGet<{ gaps: ProgressGap[] }>("/api/arogya/progress-gaps").then(({ gaps }) => {
       if (!Array.isArray(gaps)) throw new Error("Invalid progress response");
@@ -103,7 +86,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
       if (active) setProgressGapsState({ userId, error: "Progress targets could not be loaded." });
     });
     return () => { active = false; };
-  }, [user?.id, progressRetry]);
+  }, [user?.id, progressRetry, departmentConfig]);
 
   if (isLoading) {
     return (

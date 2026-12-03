@@ -2,6 +2,7 @@ import * as React from "react";
 import { apiGet } from "./apiClient";
 import { clearSession } from "./session";
 import { isDemoMode } from "./session";
+import { DEMO_WORKSPACE_CHANGED_EVENT } from "./demoDepartments";
 import { Button } from "@/components/ui/button";
 import type { AcademicLogbookProfile } from "./academic-logbook";
 import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition } from "./procedure-log-fields";
@@ -85,6 +86,11 @@ export function DepartmentProvider({ departmentId, children }: { departmentId: n
   React.useEffect(() => {
     if (!isDemoMode()) setData(null);
     void refresh();
+  }, [refresh]);
+  React.useEffect(() => {
+    const reloadDemo = () => { if (isDemoMode()) void refresh(); };
+    window.addEventListener(DEMO_WORKSPACE_CHANGED_EVENT, reloadDemo);
+    return () => window.removeEventListener(DEMO_WORKSPACE_CHANGED_EVENT, reloadDemo);
   }, [refresh]);
   const labels = data?.labels;
   const mandatoryCertifications = Boolean(data?.config?.enabledFeatures?.useThesisAndMandatoryCertificationsLabel);
