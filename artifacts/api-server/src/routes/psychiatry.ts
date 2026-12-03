@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { rejectExpiredResidentWrite } from "../middlewares/subscription-expiry.js";
 import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, studentsTable, usersTable } from "@workspace/db";
@@ -277,6 +278,7 @@ async function writeEntry(req: Request, res: Response) {
   const departmentId = caller.departmentId!;
   const student = await studentFor(caller.id);
   if (!student) { res.status(403).json({ message: "An active resident profile is required" }); return; }
+  if (!entryId && rejectExpiredResidentWrite(req, res)) return;
   let reviewerId: number | null = null;
   let consultantId: number | null = null;
   if (page.unitChief) {
@@ -360,6 +362,7 @@ async function writeEntry(req: Request, res: Response) {
       eq(psychiatryEntriesTable.id, entryId.data), eq(psychiatryEntriesTable.section, section))).limit(1);
     if (!row) { res.status(404).json({ message: "Entry not found" }); return; }
     if (row.studentId !== student.id || row.departmentId !== departmentId) { res.status(403).json({ message: "Entry is outside your access scope" }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     if (row.status === "verified" && (!page.review || input.data.draft)) {
       res.status(400).json({ message: "Editing a verified entry cannot be saved as a draft" }); return;
     }

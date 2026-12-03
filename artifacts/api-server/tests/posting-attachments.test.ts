@@ -2,7 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { accounts, departmentIds, request, setup, type Account } from "./support.js";
-import { db, engine, departmentConfigsTable, postingAttachmentCleanupTable, postingsTable } from "./database.js";
+import { db, engine, departmentConfigsTable, postingAttachmentCleanupTable, postingsTable, usersTable } from "./database.js";
 import { setFileStorageForTests, type FileStorage } from "../src/lib/file-storage.js";
 import { cleanUpPostingAttachments, postingAttachmentKey } from "../src/lib/posting-attachment-storage.js";
 
@@ -63,6 +63,35 @@ async function upload(path: string, account: Account | undefined, bytes = pdf, n
 async function download(path: string, account?: Account) {
   return fetch(runtime.base + "/api" + path, { headers: account ? { Authorization: `Bearer ${account.token}` } : {} });
 }
+
+test("expired residents can download attachments and cannot upload or delete on either student alias", async () => {
+  const owner = accounts.student0;
+  const posting = await createPosting();
+  const path = pathFor(posting);
+  const saved = await upload(path, owner);
+  assert.equal(saved.status, 201);
+  await db.update(usersTable).set({ accessExpiresAt: new Date(0) }).where(eq(usersTable.id, owner.id));
+  try {
+    for (const alias of [path, path.replace("/students/", "/student/")]) {
+      const url = `${alias}/${saved.body.id}`;
+      for (const actor of [owner, accounts.faculty0, accounts.hod0]) {
+        const file = await download(url, actor);
+        assert.equal(file.status, 200);
+        assert.deepEqual(Buffer.from(await file.arrayBuffer()), pdf);
+      }
+      const create = await upload(alias, owner);
+      assert.equal(create.status, 402);
+      assert.deepEqual(create.body, { code: "subscription_expired" });
+      const remove = await request(runtime.base, url, owner, "DELETE");
+      assert.equal(remove.status, 402);
+      assert.deepEqual(remove.body, { code: "subscription_expired" });
+      assert.equal((await request(runtime.base, `${alias}/${noSuchFile}`, owner, "DELETE")).status, 404);
+    }
+  } finally {
+    await db.update(usersTable).set({ accessExpiresAt: null }).where(eq(usersTable.id, owner.id));
+    await request(runtime.base, `${path}/${saved.body.id}`, owner, "DELETE");
+  }
+});
 
 test("posting attachments require authentication, actual ownership and the assigned reviewer", async (t) => {
   const posting = await createPosting();

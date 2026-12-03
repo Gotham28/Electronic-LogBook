@@ -753,7 +753,7 @@ function iconFor(section: string) {
   return FileText;
 }
 
-export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
+export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: () => void; accessNotice?: React.ReactNode }) {
   const [location, navigate] = useLocation();
   const user = useCurrentUser();
   const { department } = useDepartment();
@@ -853,7 +853,7 @@ export function PsychiatryWorkspace({ onSignOut }: { onSignOut: () => void }) {
           </>}
         </div>
       </header>
-      <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{content()}</main>
+      <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{accessNotice}{content()}</main>
       {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-teal-100 bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
         <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
         <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>

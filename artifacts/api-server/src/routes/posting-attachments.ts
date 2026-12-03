@@ -3,6 +3,7 @@ import express, { Router, type Request, type Response } from "express";
 import { and, asc, count, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, postingAttachmentCleanupTable, postingAttachmentsTable, postingsTable, studentsTable, usersTable } from "@workspace/db";
+import { isResidentSubscriptionExpired, rejectExpiredResidentWrite } from "../middlewares/subscription-expiry.js";
 import { getDepartmentFeatures } from "../lib/department-features.js";
 import { getFileStorage } from "../lib/file-storage.js";
 import { postingAttachmentKey, POSTING_ATTACHMENT_UPLOAD_GRACE_MS } from "../lib/posting-attachment-storage.js";
@@ -122,6 +123,7 @@ router.get("/:attachmentId", async (req, res) => {
 router.post("/", express.raw({ type: "application/octet-stream", limit: MAX_PDF_BYTES }), async (req, res) => {
   try {
     const { postingId, studentId, freeText } = await authorize(req, true);
+    if (rejectExpiredResidentWrite(req, res)) return;
     const bytes = req.body;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new AttachmentError(400, "Choose a file to upload");
     const file = detectFile(bytes);
@@ -164,6 +166,11 @@ router.delete("/:attachmentId", async (req, res) => {
   try {
     const { postingId, studentId, freeText } = await authorize(req, true);
     const filter = attachmentFilter(postingId, req.params.attachmentId);
+    if (isResidentSubscriptionExpired(req)) {
+      const [attachment] = await db.select({ id: postingAttachmentsTable.id }).from(postingAttachmentsTable).where(filter);
+      if (!attachment) throw new AttachmentError(404, "Attachment not found");
+      if (rejectExpiredResidentWrite(req, res)) return;
+    }
     await db.transaction(async (tx) => {
       const [posting] = await postingQuery(tx, postingId).for("update", { of: postingsTable });
       if (!posting) throw new AttachmentError(404, "Posting not found");

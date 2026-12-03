@@ -8,12 +8,54 @@ import { migrationConnection } from "./database.js";
 
 const baseline = () => readFile(new URL("../../../lib/db/migrations/0001_baseline.sql", import.meta.url), "utf8");
 
+test("0045 backfills the historical paid term and keeps refunded and unpaid users without expiry", async () => {
+  const database = new PGlite();
+  const migration = "0045_multi_year_renewal.sql";
+  const migrationSql = await readFile(new URL(`../../../lib/db/migrations/${migration}`, import.meta.url), "utf8");
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({ query: async (statement, values) => {
+      if (statement === migrationSql || statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration) {
+        return { rows: [] };
+      }
+      return connection.query(statement, values);
+    } });
+    await database.exec(`
+      INSERT INTO users (full_name, email, role) VALUES
+        ('Paid fixture', 'paid0045@example.test', 'admin'),
+        ('Refunded fixture', 'refunded0045@example.test', 'admin'),
+        ('Unpaid fixture', 'unpaid0045@example.test', 'admin');
+      INSERT INTO subscription_plans (code, name, amount_paise, duration_months, active)
+      VALUES ('historical-0045', 'Historical plan', 140000, 36, false);
+      INSERT INTO payments (user_id, plan_id, razorpay_order_id, amount_paise, currency, status, updated_at)
+      SELECT u.id, p.id, 'order-' || split_part(u.email, '@', 1), 140000, 'INR',
+        CASE WHEN u.email LIKE 'paid0045%' THEN 'paid' ELSE 'refunded' END, TIMESTAMP '2020-02-29 10:00:00'
+      FROM users u CROSS JOIN subscription_plans p
+      WHERE p.code = 'historical-0045' AND u.email IN ('paid0045@example.test', 'refunded0045@example.test');
+    `);
+    await applyMigrations(connection);
+    const rows = await database.query(`SELECT u.email,
+      to_char(u.access_expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS expiry,
+      to_char(p.paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS paid_at,
+      p.period_start = p.paid_at AS starts_at_capture,
+      p.period_end = u.access_expires_at AS ends_at_expiry
+      FROM users u LEFT JOIN payments p ON p.user_id = u.id WHERE u.email LIKE '%0045@example.test' ORDER BY u.email`);
+    assert.deepEqual(rows.rows, [
+      { email: "paid0045@example.test", expiry: "2023-02-28 10:00", paid_at: "2020-02-29 10:00", starts_at_capture: true, ends_at_expiry: true },
+      { email: "refunded0045@example.test", expiry: null, paid_at: null, starts_at_capture: null, ends_at_expiry: null },
+      { email: "unpaid0045@example.test", expiry: null, paid_at: null, starts_at_capture: null, ends_at_expiry: null },
+    ]);
+  } finally {
+    await database.close();
+  }
+});
+
 test("fresh installation and rerunning migrations are safe and checksum-tracked", async () => {
   const database = new PGlite();
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 44);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -186,7 +228,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 44);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -325,7 +367,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
 
       await applyMigrations(connection);
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 43, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 44, testCase.name);
 
       const activePlans = await database.query<{
         code: string;

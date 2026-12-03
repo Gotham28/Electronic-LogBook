@@ -8,6 +8,10 @@ import { HODPortal } from "@/components/HODPortal";
 import { AdminPortal } from "@/components/AdminPortal";
 import { LoginPage } from "@/components/LoginPage";
 import { RegistrationPage } from "@/components/RegistrationPage";
+import { PaymentStep } from "@/components/PaymentStep";
+import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { CaseLogsPage } from "@/components/pages/CaseLogsPage";
 import { ProcedureLogsPage } from "@/components/pages/ProcedureLogsPage";
 import { AcademicLogsPage } from "@/components/pages/AcademicLogsPage";
@@ -27,7 +31,8 @@ import { DataRightsPage } from "@/components/pages/DataRightsPage";
 import { ProfilePage } from "@/components/pages/ProfilePage";
 import { NotificationsPage } from "@/components/pages/NotificationsPage";
 import { NameChangeNotificationPage } from "@/components/pages/NameChangeNotificationPage";
-import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SESSION_EXPIRED_EVENT, SESSION_USER_CHANGED_EVENT } from "@/lib/session";
+import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SESSION_EXPIRED_EVENT, SESSION_USER_CHANGED_EVENT,
+  SUBSCRIPTION_EXPIRED_EVENT, type UserSession } from "@/lib/session";
 import { DEMO_SESSION_CHANGED_EVENT } from "@/lib/demoSession";
 import { DEMO_DEPARTMENT_CHANGED_EVENT, getDemoDepartmentProfile } from "@/lib/demoDepartments";
 import { apiGet, apiPost, fetchMeWithToken } from "@/lib/apiClient";
@@ -328,7 +333,8 @@ function App() {
         if (!stored || stored.name !== fresh.name || stored.role !== fresh.role
           || stored.departmentId !== fresh.departmentId || stored.departmentName !== fresh.departmentName
           || stored.collegeId !== fresh.collegeId || stored.collegeName !== fresh.collegeName
-          || stored.studentProfileId !== fresh.studentProfileId) {
+          || stored.studentProfileId !== fresh.studentProfileId || stored.accessExpiresAt !== fresh.accessExpiresAt
+          || stored.impersonated !== fresh.impersonated) {
           saveCurrentUser(fresh);
         }
       }).catch(() => {
@@ -434,11 +440,29 @@ function App() {
     );
   }
 
+  const renewalAvailable = currentUser?.role === "student" && !currentUser.isDemoMode && !currentUser.impersonated;
+  if (location === "/subscription/renew") {
+    if (!renewalAvailable) return <Redirect to="/" replace />;
+    const leave = () => setLocation("/", { replace: true });
+    return <PaymentStep key={currentUser.id} accountId={currentUser.id} onExit={leave} onPaid={() => {
+      const token = getToken();
+      void apiGet<UserSession>("/api/auth/me").then((fresh) => {
+        if (getToken() === token && getCurrentUser()?.id === fresh.id) saveCurrentUser(fresh);
+      }).catch(() => {}).finally(() => {
+        if (getToken() !== token) return;
+        leave();
+        toast.success("Subscription renewed");
+      });
+    }} />;
+  }
+
   return (
     <DepartmentProvider departmentId={currentUser?.departmentId ?? null}>
     <DepartmentWorkspace
       activeRole={activeRole}
       demo={Boolean(currentUser?.isDemoMode)}
+      accessNotice={renewalAvailable && currentUser.accessExpiresAt ? <SubscriptionNotice expiry={currentUser.accessExpiresAt}
+        onRenew={() => setLocation("/subscription/renew")} /> : null}
       onSignOut={() => {
         void apiPost("/api/auth/logout", {}).catch(() => {});
         clearSession();
@@ -484,11 +508,55 @@ function App() {
       </Route>
       </Switch>
     </DepartmentWorkspace>
+    {currentUser?.role === "student" && !currentUser.isDemoMode && <SubscriptionRenewalPrompt key={currentUser.id}
+      onRenew={renewalAvailable ? () => setLocation("/subscription/renew") : undefined} />}
     </DepartmentProvider>
   );
 }
 
-function DepartmentWorkspace({ activeRole, demo, onSignOut, children }: { activeRole: RoleType; demo: boolean; onSignOut: () => void; children: ReactNode }) {
+function SubscriptionRenewalPrompt({ onRenew }: { onRenew?: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const prompt = () => setOpen(true);
+    window.addEventListener(SUBSCRIPTION_EXPIRED_EVENT, prompt);
+    return () => window.removeEventListener(SUBSCRIPTION_EXPIRED_EVENT, prompt);
+  }, []);
+  return <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{onRenew ? "Renew your subscription" : "Subscription expired"}</AlertDialogTitle>
+        <AlertDialogDescription>Your subscription has expired. You can still view and download your logbook.</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>{onRenew ? "Keep viewing" : "Close"}</AlertDialogCancel>
+        {onRenew && <AlertDialogAction onClick={onRenew}>Renew</AlertDialogAction>}
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>;
+}
+
+function SubscriptionNotice({ expiry, onRenew }: { expiry: string; onRenew: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  const expiresAt = Date.parse(expiry);
+  const opensAt = expiresAt - 30 * 24 * 60 * 60 * 1000;
+  const nextTransition = now < opensAt ? opensAt : now < expiresAt ? expiresAt : null;
+  useEffect(() => {
+    if (nextTransition === null) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, Math.min(nextTransition - Date.now(), 2147483647)));
+    return () => window.clearTimeout(timer);
+  }, [nextTransition, now]);
+  if (!Number.isFinite(expiresAt) || now < opensAt) return null;
+  const expired = now >= expiresAt;
+  return <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-border bg-status px-4 py-3 text-sm text-status-foreground print:hidden">
+    <p>{expired ? "Your subscription has expired. You can still view and download your logbook." :
+      `Your subscription expires on ${new Date(expiresAt).toLocaleDateString(undefined, { dateStyle: "medium" })}.`}</p>
+    <Button type="button" onClick={onRenew}>Renew</Button>
+  </div>;
+}
+
+function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, children }: {
+  activeRole: RoleType; demo: boolean; accessNotice: ReactNode; onSignOut: () => void; children: ReactNode;
+}) {
   const { config } = useDepartment();
   const [location] = useLocation();
   if (location === "/leave-approvals") return <Redirect to="/" replace />;
@@ -496,12 +564,12 @@ function DepartmentWorkspace({ activeRole, demo, onSignOut, children }: { active
   if (activeRole === "Student" && !demo && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
-    if (psychiatryPath) return <Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} /></Suspense>;
+    if (psychiatryPath) return <Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} /></Suspense>;
   }
   if (location === "/print" && activeRole === "Student") {
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;
   }
-  return <AppLayout activeRole={activeRole} onSignOut={onSignOut}>{children}</AppLayout>;
+  return <AppLayout activeRole={activeRole} onSignOut={onSignOut}>{accessNotice}{children}</AppLayout>;
 }
 
 function AccessDeniedPage() {
