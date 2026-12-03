@@ -10,6 +10,7 @@ export interface AuthUser {
   role: string;
   departmentId: number | null;
   sessionVersion: number;
+  accessExpiresAt: Date | null;
 }
 
 export interface TokenClaims {
@@ -56,7 +57,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     // A signed token is identity evidence, not a cached authorization decision.
     const [account] = await db.select({ id: usersTable.id, role: usersTable.role,
       departmentId: usersTable.departmentId, status: usersTable.status,
-      sessionVersion: usersTable.sessionVersion }).from(usersTable).where(eq(usersTable.id, decoded.id)).limit(1);
+      sessionVersion: usersTable.sessionVersion, accessExpiresAt: usersTable.accessExpiresAt })
+      .from(usersTable).where(eq(usersTable.id, decoded.id)).limit(1);
     if (!account || account.status !== "approved" || account.sessionVersion !== (decoded.sessionVersion ?? 0)) {
       res.status(401).json({ message: "Session is no longer active. Please sign in again." });
       return;

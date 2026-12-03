@@ -1,9 +1,9 @@
-import { clearSession, getToken, SESSION_EXPIRED_EVENT } from './session';
+import { clearSession, getToken, SESSION_EXPIRED_EVENT, SUBSCRIPTION_EXPIRED_EVENT } from './session';
 import { handleDemoRequest } from './demoData';
 import type { VoiceLogExtractResponse } from '@workspace/api-zod';
 
 // A 401 from these means wrong credentials, not an expired session.
-const SESSION_CHECK_EXEMPT = ["/api/auth/login", "/api/auth/change-password", "/api/auth/logout", "/api/payments"];
+const SESSION_CHECK_EXEMPT = ["/api/auth/login", "/api/auth/change-password", "/api/auth/logout"];
 
 export class ApiError extends Error {
   public status: number;
@@ -98,7 +98,7 @@ async function fetchWithAuth(
 
   // Send JWT as Bearer token — works in all browsers regardless of cookie policy
   const token = getAuthToken();
-  if (token) {
+  if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
@@ -126,10 +126,17 @@ async function fetchWithAuth(
     } catch {
       // Not JSON, ignore
     }
-    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
     // A cancellable request can finish after the active account changes.
     const requestIsCurrent = !options.signal || (!options.signal.aborted && getAuthToken() === token);
-    if (response.status === 401 && token && requestIsCurrent && !SESSION_CHECK_EXEMPT.some((path) => endpoint.startsWith(path))) {
+    const usedSessionToken = token && headers.get("Authorization") === `Bearer ${token}`;
+    if (response.status === 402 && errorData?.code === "subscription_expired") {
+      if (usedSessionToken && !options.signal?.aborted && getAuthToken() === token) {
+        window.dispatchEvent(new CustomEvent(SUBSCRIPTION_EXPIRED_EVENT));
+      }
+      throw new ApiError(402, "Your subscription has expired. Renew to make changes to your logbook.", errorData);
+    }
+    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
+    if (response.status === 401 && usedSessionToken && requestIsCurrent && !SESSION_CHECK_EXEMPT.some((path) => endpoint.startsWith(path))) {
       clearSession();
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
     }

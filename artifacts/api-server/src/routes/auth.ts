@@ -185,7 +185,7 @@ router.post("/register", validate(registrationBody), async (req, res) => {
 export async function sessionProfile(id: number) {
   const [row] = await db.select({ id: usersTable.id, name: usersTable.fullName, role: usersTable.role,
     departmentId: usersTable.departmentId, departmentName: departmentsTable.name, collegeId: collegesTable.id,
-    collegeName: collegesTable.name, studentProfileId: studentsTable.id })
+    collegeName: collegesTable.name, studentProfileId: studentsTable.id, accessExpiresAt: usersTable.accessExpiresAt })
     .from(usersTable).leftJoin(departmentsTable, eq(usersTable.departmentId, departmentsTable.id))
     .leftJoin(collegesTable, eq(collegesTable.id, departmentsTable.collegeId))
     .leftJoin(studentsTable, eq(studentsTable.userId, usersTable.id)).where(eq(usersTable.id, id)).limit(1);

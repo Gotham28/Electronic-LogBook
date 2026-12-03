@@ -1,25 +1,31 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { db, paymentsTable, subscriptionPlansTable, usersTable } from "@workspace/db";
-import { eq, and, isNull, desc, gt, sql } from "drizzle-orm";
+import { eq, and, isNull, sql } from "drizzle-orm";
 import { requirePaymentToken } from "../middlewares/payment-token.js";
-import { notifyCurrentHodOfPaidStudent } from "../lib/student-notifications.js";
+import { requireAuth, requireRole } from "../middlewares/auth.js";
+import { finalizePayment } from "../lib/payment-finalize.js";
 import { validate } from "../lib/validation.js";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
-
+const renewalRouter = Router();
+router.use("/renewal", renewalRouter);
+renewalRouter.use(requireAuth, requireRole(["student"]), (req, res, next) => {
+  if (req.tokenClaims?.impersonatedBy !== undefined) {
+    res.status(403).json({ message: "Renewal is unavailable during impersonation" }); return;
+  }
+  next();
+});
 router.use(requirePaymentToken);
 
-// Same bounded per-process throttle pattern as routes/auth.ts:16-31, keyed on the
-// payment token's user id instead of IP. Multi-instance deployments must also
-// rate-limit at their shared gateway.
+// Status checks are read-only and can be polled after returning from checkout.
 const attempts = new Map<number, { count: number; expires: number }>();
-router.use((req, res, next) => {
+const limitAttempts: RequestHandler = (req, res, next) => {
   const now = Date.now();
   for (const [key, value] of attempts) if (value.expires <= now) attempts.delete(key);
-  const key = req.paymentUser!.id;
+  const key = req.paymentUser?.id ?? req.user!.id;
   const entry = attempts.get(key);
   if ((!entry && attempts.size >= 5000) || (entry && entry.count >= 20)) {
     res.setHeader("Retry-After", "900");
@@ -28,187 +34,213 @@ router.use((req, res, next) => {
   }
   attempts.set(key, { count: (entry?.count || 0) + 1, expires: entry?.expires || now + 900000 });
   next();
-});
+};
 
-function razorpayCredentials(): { keyId: string; keySecret: string } | null {
+function razorpayCredentials() {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keyId || !keySecret) return null;
-  return { keyId, keySecret };
+  return { keyId, keySecret, authorization: "Basic " + Buffer.from(`${keyId}:${keySecret}`).toString("base64") };
 }
 
-// Razorpay's error responses are shaped { error: { code, description, ... } }. Narrowed from
-// unknown rather than cast to any, mirroring the postgresErrorCode style in
-// payments-webhook.ts.
-function razorpayErrorDetails(body: unknown): { code?: string; description?: string } {
-  if (typeof body !== "object" || body === null || !("error" in body)) return {};
-  const error = (body as { error?: unknown }).error;
-  if (typeof error !== "object" || error === null) return {};
-  const code = "code" in error && typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : undefined;
-  const description = "description" in error && typeof (error as { description?: unknown }).description === "string"
-    ? (error as { description: string }).description : undefined;
-  return { code, description };
+const REUSE_WINDOW_MS = 30 * 60 * 1000;
+const RENEWAL_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const yearsSchema = z.number().int().min(1).max(3);
+const noPlan = "No subscription plan is configured";
+const wrongOrder = "This payment does not belong to your account";
+type PaymentPurpose = "signup" | "renewal";
+type PaymentOwner = (req: Parameters<RequestHandler>[0]) => number;
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function annualPlan(connection: Pick<Transaction, "select">, departmentId: number | null) {
+  const plans = (scope: ReturnType<typeof eq>) => connection.select().from(subscriptionPlansTable)
+    .where(and(scope, eq(subscriptionPlansTable.active, true), eq(subscriptionPlansTable.durationMonths, 12))).limit(2);
+  if (departmentId !== null) {
+    const scoped = await plans(eq(subscriptionPlansTable.departmentId, departmentId));
+    if (scoped.length) return scoped.length === 1 ? scoped[0] : undefined;
+  }
+  const global = await plans(isNull(subscriptionPlansTable.departmentId));
+  return global.length === 1 ? global[0] : undefined;
 }
 
-// An unpaid order is only reused while the payment token that can pay it is still valid.
-const REUSE_WINDOW_MS = 1800000;
-
-router.post("/create-order", validate(z.object({}).strict()), async (req, res) => {
-  const credentials = razorpayCredentials();
-  if (!credentials) { res.status(503).json({ message: "Payments are not configured" }); return; }
-  const userId = req.paymentUser!.id;
-  const lockKey = "payment-order:" + userId;
-
-  // Both checks run under a per-user advisory lock so a concurrent call cannot slip between
-  // them. The Razorpay call below deliberately runs outside any transaction; the second
-  // transaction re-checks under the same lock before inserting.
-  const decided = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    const [paid] = await tx.select({ id: paymentsTable.id }).from(paymentsTable)
-      .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "paid"))).limit(1);
-    if (paid) return { outcome: "paid" as const };
-    const [reusable] = await tx.select().from(paymentsTable)
-      .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "created"),
-        gt(paymentsTable.createdAt, new Date(Date.now() - REUSE_WINDOW_MS))))
-      .orderBy(desc(paymentsTable.createdAt)).limit(1);
-    if (reusable) return { outcome: "reuse" as const, row: reusable };
-    return { outcome: "create" as const };
-  });
-  if (decided.outcome === "paid") { res.status(409).json({ message: "A completed payment already exists for this account" }); return; }
-  if (decided.outcome === "reuse") {
-    res.json({ orderId: decided.row.razorpayOrderId, amountPaise: decided.row.amountPaise,
-      currency: decided.row.currency, keyId: credentials.keyId });
-    return;
-  }
-
-  const [user] = await db.select({ departmentId: usersTable.departmentId }).from(usersTable)
-    .where(eq(usersTable.id, userId)).limit(1);
-  if (!user) { res.status(401).json({ message: "Invalid payment token" }); return; }
-
-  let plan;
-  if (user.departmentId) {
-    [plan] = await db.select().from(subscriptionPlansTable)
-      .where(and(eq(subscriptionPlansTable.departmentId, user.departmentId), eq(subscriptionPlansTable.active, true))).limit(1);
-  }
-  if (!plan) {
-    [plan] = await db.select().from(subscriptionPlansTable)
-      .where(and(isNull(subscriptionPlansTable.departmentId), eq(subscriptionPlansTable.active, true))).limit(1);
-  }
-  if (!plan) { res.status(500).json({ message: "No subscription plan is configured" }); return; }
-  const selectedPlan = plan;
-
-  let response: Response;
-  try {
-    response = await fetch("https://api.razorpay.com/v1/orders", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Basic " + Buffer.from(`${credentials.keyId}:${credentials.keySecret}`).toString("base64"),
-      },
-      body: JSON.stringify({
-        amount: selectedPlan.amountPaise,
-        currency: selectedPlan.currency,
-        receipt: crypto.randomUUID(),
-        payment_capture: 1,
-      }),
+function quote(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler {
+  return async (req, res) => {
+    const [user] = await db.select({ departmentId: usersTable.departmentId, accessExpiresAt: usersTable.accessExpiresAt })
+      .from(usersTable).where(eq(usersTable.id, owner(req)));
+    if (!user) { res.status(401).json({ message: "Account is unavailable" }); return; }
+    if (purpose === "renewal" && !user.accessExpiresAt) {
+      res.status(403).json({ message: "Your account does not require renewal" }); return;
+    }
+    const plan = await annualPlan(db, user.departmentId);
+    if (!plan) { res.status(500).json({ message: noPlan }); return; }
+    res.set("Cache-Control", "no-store").json({ currency: plan.currency,
+      options: [1, 2, 3].map((years) => ({ years, amountPaise: plan.amountPaise * years })),
+      accessExpiresAt: user.accessExpiresAt,
+      renewalOpensAt: purpose === "renewal" && user.accessExpiresAt
+        ? new Date(user.accessExpiresAt.getTime() - RENEWAL_WINDOW_MS) : null,
     });
-  } catch {
-    logger.error("Razorpay order request failed");
-    res.status(502).json({ message: "Unable to create payment order" });
-    return;
-  }
-  if (!response.ok) {
-    const errorBody: unknown = await response.json().catch(() => null);
-    const { code, description } = razorpayErrorDetails(errorBody);
-    logger.error({ status: response.status, razorpayCode: code, razorpayDescription: description }, "Razorpay order creation failed");
-    res.status(502).json({ message: "Unable to create payment order" });
-    return;
-  }
-  const order = await response.json().catch(() => null) as { id?: string } | null;
-  if (!order?.id) {
-    logger.error({ status: response.status }, "Razorpay order response missing id");
-    res.status(502).json({ message: "Unable to create payment order" });
-    return;
-  }
-  const orderId = order.id;
+  };
+}
 
-  // Re-check under the same lock: a concurrent request may have inserted its own row while
-  // this one was at Razorpay. The loser's order is left unused at Razorpay, never stored and
-  // never handed to the client, so no applicant is shown two payable orders.
-  const stored = await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    const [paid] = await tx.select({ id: paymentsTable.id }).from(paymentsTable)
-      .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "paid"))).limit(1);
-    if (paid) return { outcome: "paid" as const };
-    const [reusable] = await tx.select().from(paymentsTable)
-      .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "created"),
-        gt(paymentsTable.createdAt, new Date(Date.now() - REUSE_WINDOW_MS))))
-      .orderBy(desc(paymentsTable.createdAt)).limit(1);
-    if (reusable) return { outcome: "reuse" as const, row: reusable };
-    const [inserted] = await tx.insert(paymentsTable).values({
-      userId, planId: selectedPlan.id, razorpayOrderId: orderId,
-      amountPaise: selectedPlan.amountPaise, currency: selectedPlan.currency, status: "created",
-    }).returning();
-    return { outcome: "inserted" as const, row: inserted };
-  });
+function createOrder(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler {
+  return async (req, res) => {
+    const credentials = razorpayCredentials();
+    if (!credentials) { res.status(503).json({ message: "Payments are not configured" }); return; }
+    const userId = owner(req);
+    const { years } = req.body as { years: number };
 
-  if (stored.outcome === "paid") { res.status(409).json({ message: "A completed payment already exists for this account" }); return; }
-  if (stored.outcome === "reuse") logger.info({ userId }, "Concurrent request won; discarding this duplicate Razorpay order");
-  res.json({ orderId: stored.row.razorpayOrderId, amountPaise: stored.row.amountPaise,
-    currency: stored.row.currency, keyId: credentials.keyId });
-});
+    // The lock covers the decision and persistence. A bounded upstream request prevents
+    // two tabs from issuing separate payable orders for this user.
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"payment-order:" + userId}))`);
+      const [user] = await tx.select({ departmentId: usersTable.departmentId, accessExpiresAt: usersTable.accessExpiresAt,
+        status: usersTable.status, role: usersTable.role }).from(usersTable)
+        .where(eq(usersTable.id, userId)).for("update");
+      if (!user) return { status: 401, message: "Account is unavailable" } as const;
+      if (user.role !== "student" || user.status !== (purpose === "signup" ? "pending" : "approved")) {
+        return { status: 403, message: "This account cannot start this payment" } as const;
+      }
+
+      if (purpose === "signup") {
+        const [paid] = await tx.select({ id: paymentsTable.id }).from(paymentsTable)
+          .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "paid"),
+            eq(paymentsTable.purpose, "signup"))).limit(1);
+        if (paid) return { status: 409, message: "A completed payment already exists for this account" } as const;
+      } else {
+        if (!user.accessExpiresAt) return { status: 403, message: "Your account does not require renewal" } as const;
+        if (user.accessExpiresAt.getTime() - Date.now() > RENEWAL_WINDOW_MS) {
+          return { status: 409, message: "Renewal opens 30 days before your subscription expires" } as const;
+        }
+      }
+
+      const [outstanding] = await tx.select().from(paymentsTable)
+        .where(and(eq(paymentsTable.userId, userId), eq(paymentsTable.status, "created"))).limit(1).for("update");
+      if (outstanding && Date.now() - outstanding.createdAt.getTime() <= REUSE_WINDOW_MS) {
+        if (outstanding.years === years && outstanding.purpose === purpose) return { row: outstanding };
+        return { status: 409, message: "A payment is already in progress" } as const;
+      }
+
+      const selectedPlan = await annualPlan(tx, user.departmentId);
+      if (!selectedPlan) return { status: 500, message: noPlan } as const;
+      const amountPaise = selectedPlan.amountPaise * years;
+      let orderId: string;
+      try {
+        const response = await fetch("https://api.razorpay.com/v1/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: credentials.authorization },
+          body: JSON.stringify({ amount: amountPaise, currency: selectedPlan.currency,
+            receipt: crypto.randomUUID(), payment_capture: 1 }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const order = await response.json().catch(() => null) as { id?: string } | null;
+        if (!response.ok || typeof order?.id !== "string" || !order.id) {
+          logger.error({ userId, status: response.status }, "Razorpay order creation failed");
+          return { status: 502, message: "Unable to create payment order" } as const;
+        }
+        orderId = order.id;
+      } catch {
+        logger.error({ userId, status: 502 }, "Razorpay order request failed");
+        return { status: 502, message: "Unable to create payment order" } as const;
+      }
+
+      if (outstanding) {
+        await tx.update(paymentsTable).set({ status: "failed", updatedAt: new Date() })
+          .where(eq(paymentsTable.id, outstanding.id));
+      }
+      const [row] = await tx.insert(paymentsTable).values({
+        userId, planId: selectedPlan.id, razorpayOrderId: orderId, amountPaise,
+        currency: selectedPlan.currency, years, purpose,
+      }).returning();
+      return { row };
+    });
+    if ("status" in result) { res.status(result.status!).json({ message: result.message }); return; }
+    res.json({ orderId: result.row.razorpayOrderId, amountPaise: result.row.amountPaise,
+      currency: result.row.currency, keyId: credentials.keyId });
+  };
+}
 
 const verifyBody = z.object({
   razorpay_order_id: z.string().min(1),
   razorpay_payment_id: z.string().min(1),
   razorpay_signature: z.string().min(1),
 }).strict();
-
-router.post("/verify", validate(verifyBody), async (req, res) => {
-  const credentials = razorpayCredentials();
-  if (!credentials) { res.status(503).json({ message: "Payments are not configured" }); return; }
-  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as z.infer<typeof verifyBody>;
-
-  const [payment] = await db.select().from(paymentsTable).where(eq(paymentsTable.razorpayOrderId, razorpay_order_id)).limit(1);
-  // Nonexistent order id and wrong-owner both return the same status and body (SEC-37): a
-  // caller probing order ids cannot tell "no such order" from "real order, not yours".
-  if (!payment || payment.userId !== req.paymentUser!.id) { res.status(403).json({ message: "This payment does not belong to your account" }); return; }
-  if (payment.status === "paid") { res.json({ status: "paid" }); return; }
-
-  const expected = crypto.createHmac("sha256", credentials.keySecret)
-    .update(`${razorpay_order_id}|${razorpay_payment_id}`).digest("hex");
-  const expectedBuffer = Buffer.from(expected, "utf8");
-  const providedBuffer = Buffer.from(razorpay_signature, "utf8");
-  const matches = expectedBuffer.length === providedBuffer.length && crypto.timingSafeEqual(expectedBuffer, providedBuffer);
-  if (!matches) { res.status(400).json({ message: "Signature verification failed" }); return; }
-
-  const [updated] = await db.update(paymentsTable).set({ status: "paid", razorpayPaymentId: razorpay_payment_id, updatedAt: new Date() })
-    .where(and(eq(paymentsTable.id, payment.id), eq(paymentsTable.status, "created")))
-    .returning({ id: paymentsTable.id });
-  if (!updated) {
-    // The row was not 'created', so nothing was marked paid. Report what it actually is
-    // rather than the stale copy read above.
-    const [current] = await db.select({ status: paymentsTable.status }).from(paymentsTable)
-      .where(eq(paymentsTable.id, payment.id)).limit(1);
-    if (!current) { res.status(404).json({ message: "Payment order not found" }); return; }
-    // 'paid' here means a concurrent verify for this same order won the race and wrote the
-    // row first. The payment did succeed, so this caller gets the same 200 as the idempotent
-    // path above. Answering 409 would tell an applicant who has genuinely paid that they
-    // have not. Do NOT collapse this back into a single 409.
-    if (current.status === "paid") { res.json({ status: "paid" }); return; }
-    res.status(409).json({ message: "This payment cannot be completed", status: current.status });
-    return;
-  }
-
-  let hodEmailAccepted = false;
-  try {
-    await notifyCurrentHodOfPaidStudent(payment.userId);
-    hodEmailAccepted = true;
-  } catch {
-    req.log.error({ userId: payment.userId, status: 200 }, "HOD student approval request email failed after payment");
-  }
-
-  res.json({ status: "paid", hodEmailAccepted });
+const capturedPayment = z.object({
+  id: z.string(),
+  order_id: z.string(),
+  amount: z.number().int(),
+  currency: z.string(),
+  status: z.string(),
 });
+
+function ownedPayment(userId: number, orderId: string, purpose: PaymentPurpose) {
+  return db.select().from(paymentsTable).where(and(eq(paymentsTable.userId, userId),
+    eq(paymentsTable.razorpayOrderId, orderId), eq(paymentsTable.purpose, purpose))).limit(1);
+}
+
+function verifyOrder(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler {
+  return async (req, res) => {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as z.infer<typeof verifyBody>;
+    const [payment] = await ownedPayment(owner(req), razorpay_order_id, purpose);
+    if (!payment) { res.status(403).json({ message: wrongOrder }); return; }
+    if (payment.status === "paid") { res.json({ status: "paid" }); return; }
+    const credentials = razorpayCredentials();
+    if (!credentials) { res.status(503).json({ message: "Payments are not configured" }); return; }
+
+    const expected = crypto.createHmac("sha256", credentials.keySecret)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`).digest("hex");
+    const expectedBuffer = Buffer.from(expected, "utf8");
+    const providedBuffer = Buffer.from(razorpay_signature, "utf8");
+    if (expectedBuffer.length !== providedBuffer.length || !crypto.timingSafeEqual(expectedBuffer, providedBuffer)) {
+      res.status(400).json({ message: "Signature verification failed" });
+      return;
+    }
+
+    let gatewayPayment: unknown;
+    try {
+      const response = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}`, {
+        headers: { Authorization: credentials.authorization }, signal: AbortSignal.timeout(10000),
+      });
+      if (response.ok) gatewayPayment = await response.json();
+    } catch {
+      // The owned status endpoint can recover once capture is confirmed.
+    }
+    const captured = capturedPayment.safeParse(gatewayPayment);
+    if (!captured.success) { res.status(502).json({ message: "Unable to confirm payment" }); return; }
+    const details = captured.data;
+    if (details.status !== "captured" || details.id !== razorpay_payment_id || details.order_id !== razorpay_order_id) {
+      res.status(409).json({ message: "Payment capture is not confirmed" });
+      return;
+    }
+
+    // Razorpay's GET payment response provides creation time, not the capture instant.
+    // Use the time at which this server confirmed capture when verify precedes the webhook.
+    const result = await finalizePayment({ orderId: details.order_id, paymentId: details.id,
+      amount: details.amount, currency: details.currency, paidAt: new Date() });
+    if (result.status === "paid") { res.json(result); return; }
+    res.status(409).json({ message: "This payment cannot be completed" });
+  };
+}
+
+function orderStatus(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler<{ orderId: string }> {
+  return async (req, res) => {
+    const [payment] = await ownedPayment(owner(req), req.params.orderId, purpose);
+    if (!payment) { res.status(403).json({ message: wrongOrder }); return; }
+    res.set("Cache-Control", "no-store").json({ status: payment.status });
+  };
+}
+
+const signupOwner: PaymentOwner = (req) => req.paymentUser!.id;
+const renewalOwner: PaymentOwner = (req) => req.user!.id;
+const orderBody = z.object({ years: yearsSchema }).strict();
+
+router.get("/quote", quote("signup", signupOwner));
+router.post("/create-order", limitAttempts, validate(orderBody), createOrder("signup", signupOwner));
+router.post("/verify", limitAttempts, validate(verifyBody), verifyOrder("signup", signupOwner));
+router.get("/status/:orderId", orderStatus("signup", signupOwner));
+
+renewalRouter.get("/quote", quote("renewal", renewalOwner));
+renewalRouter.post("/create-order", limitAttempts, validate(orderBody), createOrder("renewal", renewalOwner));
+renewalRouter.post("/verify", limitAttempts, validate(verifyBody), verifyOrder("renewal", renewalOwner));
+renewalRouter.get("/status/:orderId", orderStatus("renewal", renewalOwner));
 
 export default router;

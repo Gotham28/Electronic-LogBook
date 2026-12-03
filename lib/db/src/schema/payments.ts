@@ -14,6 +14,11 @@ export const paymentsTable = pgTable("payments", {
   razorpayPaymentId: text("razorpay_payment_id"),
   amountPaise: integer("amount_paise").notNull(),
   currency: text("currency").notNull(),
+  years: integer("years").notNull().default(1),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  periodStart: timestamp("period_start", { withTimezone: true }),
+  periodEnd: timestamp("period_end", { withTimezone: true }),
+  purpose: text("purpose", { enum: ["signup", "renewal"] }).notNull().default("signup"),
   status: text("status", { enum: ["created", "paid", "failed", "refunded"] }).notNull().default("created"),
   refundStatus: text("refund_status"),
   refundedAt: timestamp("refunded_at"),
@@ -22,7 +27,10 @@ export const paymentsTable = pgTable("payments", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
   unique("payments_razorpay_order_id_unique").on(t.razorpayOrderId),
-  uniqueIndex("payments_one_paid_per_user").on(t.userId).where(sql`${t.status} = 'paid'`),
+  uniqueIndex("payments_one_created_per_user").on(t.userId).where(sql`${t.status} = 'created'`),
+  uniqueIndex("payments_razorpay_payment_id_unique").on(t.razorpayPaymentId).where(sql`${t.razorpayPaymentId} IS NOT NULL`),
+  check("payments_years_check", sql`${t.years} BETWEEN 1 AND 3`),
+  check("payments_purpose_check", sql`${t.purpose} IN ('signup', 'renewal')`),
   check("payments_status_check", sql`${t.status} IN ('created', 'paid', 'failed', 'refunded')`),
 ]);
 
