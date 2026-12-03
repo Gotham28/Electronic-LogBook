@@ -29,6 +29,7 @@ export type DepartmentData = {
   procedureFields?: ProcedureFieldDefinition[];
   caseLogFields?: LogCustomFieldDefinition[];
   readOnlyConfig?: boolean;
+  canCreateDepartmentAccounts?: boolean;
   postings: CatalogItem[]; academics: CatalogItem[]; caseCategories: CatalogItem[]; competencyLevels: CatalogItem[]; leaveTypes: CatalogItem[]; conferenceLevels: CatalogItem[];
   clinicalWorkCategories: CatalogItem[]; clinicalWorkSubtypes: CatalogItem[]; postingSchedule: PostingScheduleRow[];
   academicLogbook?: AcademicLogbookProfile | null;
@@ -72,6 +73,9 @@ export function DepartmentProvider({ departmentId, children }: { departmentId: n
           : resolveProcedureFieldDefinitions(resolvedConfig?.procedureLogFields, Boolean(resolvedConfig?.enabledFeatures?.dynamicProcedureFields)),
         caseLogFields: result.caseLogFields ?? [],
         readOnlyConfig: Boolean(result.readOnlyConfig),
+        canCreateDepartmentAccounts: typeof result.canCreateDepartmentAccounts === "boolean"
+          ? result.canCreateDepartmentAccounts
+          : undefined,
         labels: result.labels ?? {},
       });
       setError("");

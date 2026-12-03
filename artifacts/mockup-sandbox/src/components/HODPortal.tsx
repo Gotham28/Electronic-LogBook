@@ -297,7 +297,8 @@ const paths: Record<string, string> = {
 export function HODPortal({ activeTab }: { activeTab?: string }) {
   const currentUser = useCurrentUser();
   const [location, setLocation] = useLocation();
-  const { department, config } = useDepartment();
+  const { department, config, canCreateDepartmentAccounts } = useDepartment();
+  const canCreateFacultyAccount = canCreateDepartmentAccounts === true || isDemoMode();
   const currentTab = React.useMemo(() => {
     if (activeTab) return activeTab;
     if (location === "/" || location === "/mentees") return "mentees";
@@ -510,6 +511,7 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
 
   const handleCreateProfessor = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateFacultyAccount) return;
     setCreatingProf(true);
     try {
       const result = await apiPost<{ emailAccepted: boolean; emailFailure?: { failure: string; providerStatus?: number } }>("/api/admin/professors", profForm);
@@ -960,30 +962,32 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
           </Card>
         </TabsContent>
 
-        <TabsContent value="professors" className="grid items-start gap-4 pt-4 data-[state=inactive]:hidden lg:grid-cols-2">
-          <Card data-tour="hod-add-faculty" className="min-w-0">
-            <CardHeader className="border-b border-line-soft">
-              <CardTitle className="text-xl">Add Faculty</CardTitle>
-            </CardHeader>
-            <CardContent className="p-5">
-              <form onSubmit={handleCreateProfessor} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="prof-name">Full Name</Label>
-                  <Input id="prof-name" value={profForm.fullName} onChange={(e) => setProfForm({...profForm, fullName: e.target.value})} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="prof-email">Email Address</Label>
-                  <Input id="prof-email" type="email" value={profForm.email} onChange={(e) => setProfForm({...profForm, email: e.target.value})} required />
-                </div>
-                <p className="text-sm text-soft-ink">{isDemoMode()
-                  ? "Demo faculty appear in this department’s sample roster. No email is sent."
-                  : "A secure temporary password will be generated and sent to the faculty member’s email. They can change it after signing in."}</p>
-                <Button type="submit" disabled={creatingProf} className="w-full">
-                  <UserPlus className="h-4 w-4 mr-2" /> {creatingProf ? "Creating..." : "Create Faculty Account"}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+        <TabsContent value="professors" className={`grid items-start gap-4 pt-4 data-[state=inactive]:hidden ${canCreateFacultyAccount ? "lg:grid-cols-2" : ""}`}>
+          {canCreateFacultyAccount && (
+            <Card data-tour="hod-add-faculty" className="min-w-0">
+              <CardHeader className="border-b border-line-soft">
+                <CardTitle className="text-xl">Add Faculty</CardTitle>
+              </CardHeader>
+              <CardContent className="p-5">
+                <form onSubmit={handleCreateProfessor} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="prof-name">Full Name</Label>
+                    <Input id="prof-name" value={profForm.fullName} onChange={(e) => setProfForm({...profForm, fullName: e.target.value})} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="prof-email">Email Address</Label>
+                    <Input id="prof-email" type="email" value={profForm.email} onChange={(e) => setProfForm({...profForm, email: e.target.value})} required />
+                  </div>
+                  <p className="text-sm text-soft-ink">{isDemoMode()
+                    ? "Demo faculty appear in this department’s sample roster. No email is sent."
+                    : "A secure temporary password will be generated and sent to the faculty member’s email. They can change it after signing in."}</p>
+                  <Button type="submit" disabled={creatingProf} className="w-full">
+                    <UserPlus className="h-4 w-4 mr-2" /> {creatingProf ? "Creating..." : "Create Faculty Account"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
           <Card className="min-w-0">
             <CardHeader className="border-b border-line-soft">
               <CardTitle className="text-xl">Existing Faculty</CardTitle>

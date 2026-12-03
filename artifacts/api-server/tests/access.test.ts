@@ -1,7 +1,7 @@
-import { before, after, test } from "node:test";
+import { before, after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { setup, request, accounts as a, departmentIds, mail, password, simulateFailure, sentEmails } from "./support.js";
-import { engine, db, usersTable, studentsTable, assignmentsTable, assignmentRecipientsTable, auditTable, subscriptionPlansTable, paymentsTable, getTestCollegeId } from "./database.js";
+import { setup, request, accounts as a, departmentIds, mail, password, simulateFailure, sentEmails, type Account } from "./support.js";
+import { engine, db, departmentsTable, usersTable, studentsTable, assignmentsTable, assignmentRecipientsTable, auditTable, subscriptionPlansTable, paymentsTable, getTestCollegeId } from "./database.js";
 import { eq, and } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import { provisionDepartment } from "../src/lib/department-provisioning.js";
@@ -71,14 +71,85 @@ test("session authority comes from current database state, not role or departmen
   assert.equal((await call("/students/1abc/logs", "hod0")).status, 400);
 });
 
-test("HOD-created faculty are bound to their HOD's department; client role or department overrides are rejected", async () => {
+function logCreationEvidence(
+  t: TestContext,
+  label: string,
+  method: string,
+  path: string,
+  actor: string,
+  response: { status: number; body: any },
+) {
+  const allowlisted: Record<string, unknown> = {
+    message: response.body?.message,
+  };
+  if (response.body?.emailAccepted !== undefined) {
+    allowlisted.emailAccepted = response.body.emailAccepted;
+  }
+  if (response.body?.professor) {
+    allowlisted.professor = {
+      id: response.body.professor.id,
+      departmentId: response.body.professor.departmentId,
+    };
+  }
+  if (response.body?.student) {
+    allowlisted.student = {
+      id: response.body.student.id,
+      departmentId: response.body.student.departmentId,
+    };
+  }
+  t.diagnostic(`${label}: ${method} /api${path} as ${actor} -> ${response.status} ${JSON.stringify(allowlisted)}`);
+}
+
+async function createSyntheticTestHod(suffix: string): Promise<Account> {
+  const [testDept] = await db.insert(departmentsTable).values({
+    name: `Access Test Dept (${suffix})`,
+    code: `TEST-ACCESS-${suffix.toUpperCase()}`,
+    isTest: true,
+    configSourceDepartmentId: departmentIds[1],
+    collegeId: await getTestCollegeId(),
+  }).returning();
+  const [hodRow] = await db.insert(usersTable).values({
+    fullName: `Access Test HOD (${suffix})`,
+    email: `access-test-hod-${suffix}@example.test`,
+    passwordHash: "test-hash",
+    role: "hod",
+    status: "approved",
+    departmentId: testDept.id,
+  }).returning();
+  return {
+    id: hodRow.id,
+    email: hodRow.email,
+    role: "hod",
+    departmentId: testDept.id,
+    token: jwt.sign({ id: hodRow.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+  };
+}
+
+test("HOD-created faculty are bound to their HOD's department; client role or department overrides are rejected", async (t) => {
   const body = { fullName: "Additional faculty", email: "additional@example.test" };
   const emailStart = sentEmails.length;
+  const unauth = await call("/admin/professors", undefined, "POST", body);
+  logCreationEvidence(t, "401 unauthenticated", "POST", "/admin/professors", "unauthenticated", unauth);
+  assert.equal(unauth.status, 401);
   assert.equal((await call("/admin/professors", "hod1", "POST", { ...body, password })).status, 400,
     "the HOD endpoint must reject client-supplied passwords");
   assert.equal((await call("/admin/professors", "hod1", "POST", { ...body, departmentId: departmentIds[0] })).status, 400);
-  assert.equal((await call("/admin/professors", "student1", "POST", body)).status, 403);
+  const wrongRole = await call("/admin/professors", "student1", "POST", body);
+  logCreationEvidence(t, "403 wrong role", "POST", "/admin/professors", "student1 (wrong role)", wrongRole);
+  assert.equal(wrongRole.status, 403);
+  const testHod = await createSyntheticTestHod("prof");
+  const deniedProfEmail = "denied-test-hod-prof@example.test";
+  const testDeptDenied = await request(runtime.base, "/admin/professors", testHod, "POST", {
+    fullName: "Denied test faculty",
+    email: deniedProfEmail,
+  });
+  logCreationEvidence(t, "403 test department", "POST", "/admin/professors", "synthetic test HOD", testDeptDenied);
+  assert.equal(testDeptDenied.status, 403);
+  assert.equal(testDeptDenied.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.email, deniedProfEmail))).length, 0);
+  assert.equal(sentEmails.slice(emailStart).some((email) => email.to === deniedProfEmail), false);
   const created = await call("/admin/professors", "hod1", "POST", body);
+  logCreationEvidence(t, "201 authorized", "POST", "/admin/professors", "hod1 (real department HOD)", created);
   assert.equal(created.status, 201);
   assert.equal(created.body.professor.departmentId, departmentIds[1]);
   assert.equal(created.body.emailAccepted, true);
@@ -108,15 +179,35 @@ test("HOD-created faculty are bound to their HOD's department; client role or de
   }
 });
 
-test("HOD-created students are bound to their HOD's department and require no payment; duplicate emails are rejected", async () => {
+test("HOD-created students are bound to their HOD's department and require no payment; duplicate emails are rejected", async (t) => {
   const body = { fullName: "Direct student", email: "directstudent@example.test", password, registrationNumber: "DIR-001", batch: "2026", dateOfJoining: "2026-09-01", kuhsId: "KUHS-DIR-001" };
-  // 1. Unauthenticated/wrong-role
-  assert.equal((await call("/admin/students", "student1", "POST", body)).status, 403);
+  const emailStart = sentEmails.length;
+  // 1. Unauthenticated/wrong-role/test-department
+  const wrongRole = await call("/admin/students", "student1", "POST", body);
+  logCreationEvidence(t, "403 wrong role", "POST", "/admin/students", "student1 (wrong role)", wrongRole);
+  assert.equal(wrongRole.status, 403);
   const unauth = await call("/admin/students", undefined, "POST", body);
+  logCreationEvidence(t, "401 unauthenticated", "POST", "/admin/students", "unauthenticated", unauth);
   assert.equal(unauth.status, 401);
+  const testHod = await createSyntheticTestHod("student");
+  const deniedStudentEmail = "denied-test-hod-student@example.test";
+  const deniedStudentKuhs = "KUHS-DENIED-TEST-001";
+  const testDeptDenied = await request(runtime.base, "/admin/students", testHod, "POST", {
+    ...body,
+    email: deniedStudentEmail,
+    registrationNumber: "DENIED-DIR-001",
+    kuhsId: deniedStudentKuhs,
+  });
+  logCreationEvidence(t, "403 test department", "POST", "/admin/students", "synthetic test HOD", testDeptDenied);
+  assert.equal(testDeptDenied.status, 403);
+  assert.equal(testDeptDenied.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.email, deniedStudentEmail))).length, 0);
+  assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.kuhsId, deniedStudentKuhs))).length, 0);
+  assert.equal(sentEmails.slice(emailStart).some((email) => email.to === deniedStudentEmail), false);
   
   // 2. Authenticated HOD, valid body
   const created = await call("/admin/students", "hod1", "POST", body);
+  logCreationEvidence(t, "201 authorized", "POST", "/admin/students", "hod1 (real department HOD)", created);
   assert.equal(created.status, 201);
   assert.equal(created.body.student.departmentId, departmentIds[1]);
   assert.ok(!JSON.stringify(created.body).includes("passwordHash"));
@@ -133,6 +224,82 @@ test("HOD-created students are bound to their HOD's department and require no pa
   // Confirm no paymentsTable row exists
   const [paymentRow] = await db.select().from(paymentsTable).where(eq(paymentsTable.userId, created.body.student.id));
   assert.ok(!paymentRow);
+});
+
+test("HOD account creation returns 404 when the assigned department row is absent (isolated lookup simulation)", async (t) => {
+  // Live schema enforces users.department_id -> departments.id FK and users_department_required CHECK,
+  // so an approved HOD cannot exist with a missing department row. Simulate the absent department row
+  // on the departmentsTable lookup without weakening foreign keys.
+  const hasOwnSelect = Object.prototype.hasOwnProperty.call(db, "select");
+  const originalSelect = db.select;
+  let missingDepartmentLookups = 0;
+  const emailStart = sentEmails.length;
+  const profEmail = "missing-dept-prof@example.test";
+  const studentEmail = "missing-dept-student@example.test";
+  const studentKuhs = "KUHS-MISSING-DEPT-001";
+
+  (db as any).select = (...selectArgs: any[]) => {
+    const qb = (originalSelect as any).apply(db, selectArgs);
+    const originalFrom = qb.from.bind(qb);
+    qb.from = (table: any) => {
+      const fromBuilder = originalFrom(table);
+      if (table !== departmentsTable) return fromBuilder;
+      const emptyResult = () => Promise.resolve([]);
+      const emptyQuery = {
+        limit: () => emptyResult(),
+        then: (onFulfilled: any, onRejected: any) => emptyResult().then(onFulfilled, onRejected),
+      };
+      return new Proxy<any>(fromBuilder, {
+        get(target: any, prop: string | symbol) {
+          if (prop === "where") {
+            return () => {
+              missingDepartmentLookups += 1;
+              return emptyQuery;
+            };
+          }
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    };
+    return qb;
+  };
+
+  try {
+    const profRes = await call("/admin/professors", "hod1", "POST", {
+      fullName: "Missing Dept Faculty",
+      email: profEmail,
+    });
+    logCreationEvidence(t, "404 missing department (simulated)", "POST", "/admin/professors", "hod1 with simulated absent department", profRes);
+    assert.equal(profRes.status, 404);
+    assert.equal(profRes.body.message, "Department not found");
+
+    const studentRes = await call("/admin/students", "hod1", "POST", {
+      fullName: "Missing Dept Student",
+      email: studentEmail,
+      password,
+      registrationNumber: "MISSING-DEPT-001",
+      batch: "2026",
+      dateOfJoining: "2026-09-01",
+      kuhsId: studentKuhs,
+    });
+    logCreationEvidence(t, "404 missing department (simulated)", "POST", "/admin/students", "hod1 with simulated absent department", studentRes);
+    assert.equal(studentRes.status, 404);
+    assert.equal(studentRes.body.message, "Department not found");
+
+    assert.equal(missingDepartmentLookups, 2);
+    assert.equal(sentEmails.slice(emailStart).filter((email) => email.to === profEmail || email.to === studentEmail).length, 0);
+  } finally {
+    if (hasOwnSelect) {
+      (db as any).select = originalSelect;
+    } else {
+      delete (db as any).select;
+    }
+  }
+
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.email, profEmail))).length, 0);
+  assert.equal((await db.select().from(usersTable).where(eq(usersTable.email, studentEmail))).length, 0);
+  assert.equal((await db.select().from(studentsTable).where(eq(studentsTable.kuhsId, studentKuhs))).length, 0);
 });
 
 test("assignment types and recipients cannot cross department boundaries; invalid batches roll back", async () => {
