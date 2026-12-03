@@ -171,3 +171,67 @@ pnpm --dir artifacts/api-server test
 4. **HOD check (`Test HOD` vs. real HOD)**:
    - In the **real** department as the real HOD, confirm settings edits (including **Psychiatry workspace** toggle) save and propagate to the mirror.
    - In the **mirror** as `Test HOD`, confirm mirrored settings cannot be modified (`403`), mirror analytics show only mirror students, and mirror review actions stay isolated from the real department.
+
+---
+
+## 10. Public Interactive Demo Workspace
+
+The public demo loads the current configuration of every real department at
+Kannur Medical College (`kannur-medical-college`). It copies configuration only:
+targets, procedure types, catalog options, feature flags, menu order, case and
+procedure fields, academic logbook forms, posting schedules, and wording.
+
+`GET /api/demo/departments` is intentionally public and read-only. Its explicit
+projection excludes real users, residents, patient logs, assessments, leave,
+credentials, and audit data. Requests cannot select another college. A missing
+source or failed request shows an error instead of loading an old hardcoded demo.
+
+Each new entry fetches a fresh configuration snapshot. Changes made by the real
+Kannur HOD are therefore picked up by the next demo. An already-running demo
+retains its starting snapshot and its local edits until it ends.
+
+The demo HOD may change requirements, catalogs, feature flags, field definitions,
+wording, menu order, and logbook sections. These edits update the demo resident
+workspace without writing back to Kannur. Psychiatry unit chiefs use fictional
+demo faculty rather than copying real faculty identities.
+
+The three fictional residents are Kavya Nair, Arjun Menon, and Meera Krishnan.
+Use the banner to choose a resident and to switch between Resident, Faculty,
+and HOD. Entries retain the selected supervisor; the faculty queue includes
+entries assigned to that faculty member. The HOD can review department entries.
+
+All demo departments share one disposable workspace in the current browser tab.
+Switching departments keeps their changes separate. Session storage preserves
+the workspace across refreshes. **Reset demo** restores all departments to the
+snapshot taken on entry. **Exit demo** or sign-out clears the workspace; the next
+entry fetches Kannur again. Closing the tab normally clears browser session
+storage. Separate tabs/devices do not synchronize their demo edits.
+
+Sample assistant responses remain local templates. Voice AI and real file
+storage are not enabled by this change.
+
+### Release and verification
+
+Deploy/restart the API and frontend together. No database migration or new
+accounts are required. Existing backend mirror test accounts are unchanged.
+
+1. Enter the interactive demo and select a department.
+2. As HOD, compare its requirements with that department at Kannur. Change a
+   requirement or wording in the demo; check that the resident view updates.
+3. Choose each demo resident, submit a case/procedure/academic entry to the demo
+   professor or HOD, switch roles, and verify or return the entry.
+4. Refresh and switch departments; check that the active demo retains its state.
+5. Reset, then exit and re-enter; check that submissions and HOD edits disappear.
+6. In a department with Psychiatry enabled, check its resident workspace and the
+   Faculty/HOD **Psychiatry reviews** navigation.
+
+Automated checks from the repository root:
+
+```powershell
+pnpm run typecheck
+pnpm --dir artifacts/mockup-sandbox run build
+pnpm --dir artifacts/api-server exec tsx --tsconfig ../mockup-sandbox/tsconfig.json --test --test-concurrency=1 ../mockup-sandbox/tests/demo-system.test.ts
+pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 tests/demo-configuration.test.ts tests/department-config-settings.test.ts tests/logbook-sections.test.ts
+```
+
+The backend tests use in-process PGlite; they do not require a deployed database.

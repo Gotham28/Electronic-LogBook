@@ -34,7 +34,7 @@ import { NameChangeNotificationPage } from "@/components/pages/NameChangeNotific
 import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SESSION_EXPIRED_EVENT, SESSION_USER_CHANGED_EVENT,
   SUBSCRIPTION_EXPIRED_EVENT, type UserSession } from "@/lib/session";
 import { DEMO_SESSION_CHANGED_EVENT } from "@/lib/demoSession";
-import { DEMO_DEPARTMENT_CHANGED_EVENT, getDemoDepartmentProfile } from "@/lib/demoDepartments";
+import { DEMO_DEPARTMENT_CHANGED_EVENT, demoDepartmentProfiles } from "@/lib/demoDepartments";
 import { apiGet, apiPost, fetchMeWithToken } from "@/lib/apiClient";
 import { DepartmentProvider, useDepartment } from "@/lib/department-context";
 import { startSessionKeepalive } from "@/lib/session-keepalive";
@@ -190,7 +190,7 @@ function App() {
   useEffect(() => {
     const root = document.documentElement;
     if (currentUser?.isDemoMode) {
-      const accent = getDemoDepartmentProfile(currentUser.departmentId).accent;
+      const accent = demoDepartmentProfiles.find((profile) => profile.id === currentUser.departmentId)?.accent ?? "var(--gothos-forest)";
       root.style.setProperty("--demo-accent", accent);
       root.setAttribute("data-demo-mode", "true");
     } else {
@@ -457,7 +457,7 @@ function App() {
   }
 
   return (
-    <DepartmentProvider departmentId={currentUser?.departmentId ?? null}>
+    <DepartmentProvider key={currentUser?.isDemoMode ? `demo-${currentUser.departmentId}-${currentUser.role}-${currentUser.studentProfileId ?? "staff"}` : "live"} departmentId={currentUser?.departmentId ?? null}>
     <DepartmentWorkspace
       activeRole={activeRole}
       demo={Boolean(currentUser?.isDemoMode)}
@@ -561,10 +561,10 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, childr
   const [location] = useLocation();
   if (location === "/leave-approvals") return <Redirect to="/" replace />;
   const psychiatryPath = location === "/" || location === "/dashboard" || location === "/psychiatry" || location.startsWith("/psychiatry/");
-  if (activeRole === "Student" && !demo && config?.enabledFeatures?.psychiatryWorkspace === true) {
+  if (activeRole === "Student" && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
-    if (psychiatryPath) return <Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} /></Suspense>;
+    if (psychiatryPath) return <>{demo && <div className="print:hidden px-3 py-2"><DemoBanner /></div>}<Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} /></Suspense></>;
   }
   if (location === "/print" && activeRole === "Student") {
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;

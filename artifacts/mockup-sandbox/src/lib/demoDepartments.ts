@@ -1,9 +1,13 @@
-import { radiologyTemplate } from "./demoDepartmentTemplates/radiology";
-import { getDefaultProcedureFieldDefinitions, type ProcedureFieldDefinition } from "./procedure-log-fields";
+import type { DemoConfiguration, DemoDepartmentSnapshot } from "../../../../lib/api-zod/src/demo-configuration";
+import type { AcademicLogbookProfile } from "./academic-logbook";
+import type { LogCustomFieldDefinition } from "./log-custom-fields";
+import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition } from "./procedure-log-fields";
+import { SESSION_CLEARED_EVENT } from "./session";
+import { PSYCHIATRY_UNITS } from "../../../../lib/api-zod/src/psychiatry-short-cases";
 
 export const DEMO_DEPARTMENT_CHANGED_EVENT = "arogya-demo-department-changed";
 
-type DemoCatalogItem = {
+export type DemoCatalogItem = {
   id: number;
   name: string;
   value: string;
@@ -12,7 +16,7 @@ type DemoCatalogItem = {
   parentValue?: string | null;
 };
 
-type DemoProfileData = {
+export type DemoProfileData = {
   departmentCatalog: {
     department: { id: number; name: string; code: string };
     hod: { id: number; name: string; fullName: string };
@@ -34,6 +38,9 @@ type DemoProfileData = {
     clinicalWorkCategories: DemoCatalogItem[];
     clinicalWorkSubtypes: DemoCatalogItem[];
     postingSchedule: Array<{ trainingYear: number; postingValue: string; months: number }>;
+    caseLogFields?: LogCustomFieldDefinition[];
+    academicLogbook?: AcademicLogbookProfile | null;
+    readOnlyConfig?: boolean;
     // Label overrides only, matching the migration backfill; no entry means the registry default.
     labels?: Record<string, string>;
   };
@@ -50,9 +57,18 @@ type DemoProfileData = {
   thesis: any | null;
   certifications: any[];
   residents: DemoResident[];
+  catalogItems: Array<DemoCatalogItem & { kind: string }>;
+  logbookSections: DemoDepartmentSnapshot["logbookSections"];
+  labelRevisions: Record<string, number>;
+  extras: Record<string, any>;
 };
 
-type DemoResident = {
+export type DemoResident = {
+  assessments: any[];
+  certifications: any[];
+  conferences: any[];
+  awards: any[];
+  thesis: any | null;
   student: any;
   studentProfile: any;
   postings: any[];
@@ -69,467 +85,129 @@ export type DemoDepartmentProfile = {
   data: DemoProfileData;
 };
 
-const hod = { id: 3, name: "Dr. Priya Sharma", fullName: "Dr. Priya Sharma" };
-const professors = [
-  { id: 2, fullName: "Dr. Vivek Menon", name: "Dr. Vivek Menon", email: "vivek.menon.demo@example.com", role: "professor", title: "Associate Professor" },
-];
 
-const pediatricsProfile: DemoDepartmentProfile = {
-  id: 1,
-  label: "Pediatrics",
-  accent: "var(--gothos-forest)",
-  data: {
-    departmentCatalog: {
-      department: { id: 1, name: "General Pediatrics", code: "peds" },
-      hod,
-      config: {
-        requiredCases: 150,
-        requiredProcedures: 80,
-        requiredAcademic: 60,
-        enabledFeatures: {},
-      },
-      procedures: [
-        { id: 1, name: "Lumbar Puncture", group: "Emergency / Diagnostics", required: 15 },
-        { id: 2, name: "Pediatric IV Cannulation", group: "Ward Procedures", required: 40 },
-        { id: 3, name: "Nebulization Technique", group: "Ward Procedures", required: 20 },
-        { id: 4, name: "Intraosseous Access", group: "Emergency / Diagnostics", required: 8 },
-        { id: 5, name: "Umbilical Catheterization", group: "Neonatal Procedures", required: 10 },
-        { id: 6, name: "Bag and Mask Ventilation", group: "Emergency / Diagnostics", required: 12 },
-      ],
-      academics: [
-        { id: 1, name: "Journal Club", value: "journal-club", required: 15, period: "total" },
-        { id: 2, name: "Case Presentation", value: "case-presentation", required: 20, period: "total" },
-      ],
-      postings: [
-        { id: 1, name: "General Pediatric Ward", value: "general-pediatric-ward", required: 0, period: "total" },
-        { id: 2, name: "Neonatal Intensive Care Unit", value: "nicu", required: 0, period: "total" },
-        { id: 3, name: "Pediatric Intensive Care Unit", value: "picu", required: 0, period: "total" },
-        { id: 4, name: "Emergency Department", value: "emergency-department", required: 0, period: "total" },
-      ],
-      caseCategories: [],
-      competencyLevels: [],
-      leaveTypes: [],
-      conferenceLevels: [],
-      clinicalWorkCategories: [],
-      clinicalWorkSubtypes: [],
-      postingSchedule: [],
-    },
-    students: [
-      {
-        id: 1,
-        registrationNumber: "REG-PED-2024",
-        fullName: "Kavya Nair",
-        name: "Kavya Nair",
-        email: "kavya.nair.demo@example.com",
-        batch: "2024",
-        completion: 82,
-        overallCompletion: 82,
-        status: "approved",
-        shortfallStatus: "on_track",
-        department: "General Pediatrics",
-        departmentId: 1,
-        mentorId: 2,
-        verified: { cases: 120, procedures: 75, academics: 50 },
-        targets: { cases: 150, procedures: 80, academics: 60 },
-      },
-      {
-        id: 4,
-        registrationNumber: "REG-PED-2025",
-        fullName: "Rohan Verma",
-        name: "Rohan Verma",
-        email: "rohan.verma.demo@example.com",
-        batch: "2025",
-        completion: 30,
-        overallCompletion: 30,
-        status: "approved",
-        shortfallStatus: "on_track",
-        department: "General Pediatrics",
-        departmentId: 1,
-        mentorId: 2,
-        verified: { cases: 45, procedures: 20, academics: 15 },
-        targets: { cases: 150, procedures: 80, academics: 60 },
-      },
-    ],
-    studentProfile: {
-      id: 1,
-      user: { fullName: "Kavya Nair", name: "Kavya Nair", email: "kavya.nair.demo@example.com", role: "student" },
-      enrollmentYear: 2024,
-      completionStatus: "on_track",
-      departmentId: 1,
-      registrationNumber: "REG-PED-2024",
-      dateOfJoining: "2024-07-01T00:00:00Z",
-    },
-    postings: [
-      { id: 10, unit: "NICU", startDate: "2024-07-01", endDate: "2024-09-30", status: "completed" },
-    ],
-    logs: {
-      cases: [
-        { id: 101, date: "2024-10-15", diagnosisProvisional: "Acute Bronchiolitis (14-month-old)", status: "verified" },
-        { id: 102, date: "2024-10-18", diagnosisProvisional: "Febrile Seizure Workup (2-year-old)", status: "pending" },
-        { id: 103, date: "2024-10-22", diagnosisProvisional: "Neonatal Jaundice Follow-up", status: "verified" },
-      ],
-      procedures: [
-        { id: 201, date: "2024-10-12", procedureName: "Lumbar Puncture", group: "Emergency / Diagnostics", status: "verified", remarks: "Good aseptic technique." },
-        { id: 202, date: "2024-10-16", procedureName: "Pediatric IV Cannulation", group: "Ward Procedures", status: "verified" },
-        { id: 203, date: "2024-10-19", procedureName: "Nebulization Technique", group: "Ward Procedures", status: "pending" },
-      ],
-      academics: [
-        { id: 301, date: "2024-10-05", activityType: "Journal Club", topic: "RSV prophylaxis in high-risk infants", status: "verified" },
-        { id: 302, date: "2024-10-14", activityType: "Case Presentation", topic: "Kawasaki Disease", status: "pending" },
-      ],
-      clinicalWorks: [],
-    },
-    professors,
-    hodAnalytics: { totalStudents: 12, logsVerified: 850, logsPending: 42, studentsAtRisk: 1 },
-    leaveBalance: { casual: { total: 20, used: 4 }, academic: { total: 14, used: 2 } },
-    leaveRecords: [
-      {
-        id: 1,
-        number: 1,
-        appliedOn: "2024-08-10T10:00:00Z",
-        createdAt: "2024-08-10T10:00:00Z",
-        leaveType: "casual",
-        startDate: "2024-08-15",
-        endDate: "2024-08-18",
-        fromDate: "2024-08-15",
-        toDate: "2024-08-18",
-        totalDays: 4,
-        reason: "Family medical leave",
-        approvedBy: "Dr. Priya Sharma",
-        status: "approved",
-      },
-      {
-        id: 2,
-        number: 2,
-        appliedOn: "2024-11-01T09:15:00Z",
-        createdAt: "2024-11-01T09:15:00Z",
-        leaveType: "academic",
-        startDate: "2024-11-20",
-        endDate: "2024-11-21",
-        fromDate: "2024-11-20",
-        toDate: "2024-11-21",
-        totalDays: 2,
-        reason: "Pediatrics Conference (PEDICON) Presentation",
-        approvedBy: "Pending",
-        status: "pending",
-      },
-    ],
-    assessments: [
-      { id: 1, date: "2024-10-05", examName: "End of Unit Pediatrics Assessment", type: "internal", marks: 85, maximum: 100, grade: "B", assessorName: "Dr. Vivek Menon" },
-    ],
-    thesis: null,
-    certifications: [],
-    residents: [],
-  },
-};
+const WORKSPACE_KEY = "elogbook-demo-workspace";
+export const DEMO_WORKSPACE_CHANGED_EVENT = "arogya-demo-workspace-changed";
+export const DEMO_RESIDENT_CHANGED_EVENT = "arogya-demo-resident-changed";
+const RESIDENT_KEY = "elogbook-demo-resident";
+export const DEMO_RESIDENT_NAMES = ["Kavya Nair", "Arjun Menon", "Meera Krishnan"];
+const hod = { id: 3, name: "Dr. Priya Sharma", fullName: "Dr. Priya Sharma", role: "hod", email: "priya.sharma.demo@example.com" };
+const professors = [{ id: 2, fullName: "Dr. Vivek Menon", name: "Dr. Vivek Menon", email: "vivek.menon.demo@example.com", role: "professor", title: "Associate Professor" }];
+export const demoDepartmentProfiles: DemoDepartmentProfile[] = [];
+export let demoDepartmentOptions: Array<{ id: number; label: string; disabled: boolean }> = [];
+let baseline: DemoConfiguration | null = null;
+let loading: Promise<void> | null = null;
+let generation = 0;
 
-const catalogItems = (kind: string) => radiologyTemplate.catalog
-  .map((item, index) => ({ item, id: index + 1 }))
-  .filter(({ item }) => item.kind === kind)
-  .map(({ item, id }) => ({
-    id,
-    name: item.name,
-    value: "value" in item ? item.value : item.name,
-    required: 0,
-    period: "total" as const,
-    ...( "parentValue" in item ? { parentValue: item.parentValue } : {}),
-  }));
-
-const radiologyCategories = catalogItems("clinical_work_category").filter((item, index, all) =>
-  all.findIndex((candidate) => candidate.value === item.value) === index,
-);
-const radiologySubtypes = catalogItems("clinical_work_subtype");
-const radiologyPostings = catalogItems("posting");
-const radiologyAcademics = catalogItems("academic");
-const radiologyCompetencies = catalogItems("competency_level");
-
-function createEmptyDepartmentProfile({ id, label, name, code, accent, enabledFeatures, caseCategories = [], conferenceLevels = [] }: {
-  id: number;
-  label: string;
-  name: string;
-  code: string;
-  accent: string;
-  enabledFeatures: Record<string, boolean>;
-  caseCategories?: DemoCatalogItem[];
-  conferenceLevels?: DemoCatalogItem[];
-}): DemoDepartmentProfile {
+function createDepartmentProfile(snapshot: DemoDepartmentSnapshot): DemoDepartmentProfile {
+  const source = structuredClone(snapshot);
+  const options = (kind: string) => source.catalog.filter((item) => item.kind === kind);
+  const features = source.config.enabledFeatures as Record<string, boolean>;
+  const procedureFields = resolveProcedureFieldDefinitions(source.config.procedureLogFields, Boolean(features.dynamicProcedureFields));
+  const roleField = procedureFields.find((field) => field.id === "competencyLevel");
+  const competencyLevels = features.dynamicProcedureFields
+    ? (roleField?.options ?? []).map((value, index) => options("competency_level").find((item) => item.value === value)
+      ?? { id: -(index + 1), name: value, value, required: 0, period: "total" as const })
+    : options("competency_level");
   return {
-    id,
-    label,
-    accent,
+    id: source.department.id, label: source.department.name, accent: "var(--gothos-forest)",
     data: {
       departmentCatalog: {
-        department: { id, name, code },
-        hod,
-        config: { requiredCases: null, requiredProcedures: null, requiredAcademic: null, enabledFeatures },
-        procedures: [],
-        academics: [],
-        postings: [],
-        caseCategories,
-        competencyLevels: [],
-        leaveTypes: [],
-        conferenceLevels,
-        clinicalWorkCategories: [],
-        clinicalWorkSubtypes: [],
-        postingSchedule: [],
+        department: source.department, hod: structuredClone(hod), config: { ...source.config, enabledFeatures: features },
+        procedures: source.procedures,
+        procedureFields,
+        caseLogFields: source.config.caseLogFields ?? [], academicLogbook: source.academicLogbook,
+        academics: options("academic"), postings: options("posting"), caseCategories: options("case_category"),
+        competencyLevels, leaveTypes: options("leave_type"), conferenceLevels: options("conference_level"),
+        clinicalWorkCategories: options("clinical_work_category"), clinicalWorkSubtypes: options("clinical_work_subtype"),
+        postingSchedule: source.postingSchedule, labels: source.labels, readOnlyConfig: false,
       },
-      students: [],
-      studentProfile: {
-        id: 1,
-        user: { fullName: "Kavya Nair", name: "Kavya Nair", email: "kavya.nair.demo@example.com", role: "student" },
-        enrollmentYear: null,
-        completionStatus: "not_started",
-        departmentId: id,
-      },
-      postings: [],
-      logs: { cases: [], procedures: [], academics: [], clinicalWorks: [] },
-      professors,
-      hodAnalytics: { totalStudents: 0, logsVerified: 0, logsPending: 0, studentsAtRisk: 0 },
-      leaveBalance: {},
-      leaveRecords: [],
-      assessments: [],
-      thesis: null,
-      certifications: [],
-      residents: [],
+      students: [], studentProfile: null, postings: [], logs: { cases: [], procedures: [], academics: [], clinicalWorks: [] },
+      professors: structuredClone(professors), hodAnalytics: null, leaveBalance: {}, leaveRecords: [], attendance: [],
+      assessments: [], thesis: null, certifications: [], residents: [], catalogItems: source.catalog,
+      logbookSections: source.logbookSections, labelRevisions: {},
+      extras: features.psychiatryWorkspace ? { unitChiefs: PSYCHIATRY_UNITS.map((unit) => ({ unit, userId: professors[0].id, name: professors[0].name })) } : {},
     },
   };
 }
 
-const radiologyProfile = createEmptyDepartmentProfile({
-  id: 2,
-  label: "Radiology",
-  name: "Radiology",
-  code: "radiology",
-  accent: "var(--gothos-forest)",
-  enabledFeatures: { ...radiologyTemplate.features },
-});
-radiologyProfile.data.departmentCatalog.labels = {
-  "postings.unitTitle": "Posting",
-  "postings.unitPhrase": "posting",
-  "postings.printColumn": "Posting",
-  "postings.settingsSection": "Postings",
-  "postings.settingsNoun": "Postings",
-};
-radiologyProfile.data.departmentCatalog.clinicalWorkCategories = radiologyCategories;
-radiologyProfile.data.departmentCatalog.clinicalWorkSubtypes = radiologySubtypes;
-radiologyProfile.data.departmentCatalog.postings = radiologyPostings;
-radiologyProfile.data.departmentCatalog.academics = radiologyAcademics;
-radiologyProfile.data.departmentCatalog.competencyLevels = radiologyCompetencies;
-radiologyProfile.data.departmentCatalog.postingSchedule = radiologyTemplate.postingSchedule.map((row) => ({
-  trainingYear: row.trainingYear,
-  postingValue: row.posting,
-  months: row.months,
-}));
+function updateOptions() {
+  demoDepartmentOptions = demoDepartmentProfiles.map(({ id, label }) => ({ id, label, disabled: false }));
+}
 
-const dermatologyProfile = createEmptyDepartmentProfile({
-  id: 15,
-  label: "Dermatology",
-  name: "Dermatology",
-  code: "dermatology",
-  accent: "var(--gothos-forest)",
-  enabledFeatures: {
-    medicalSummaryCaseFields: true,
-    useCaseTypeLabel: true,
-    useThesisAndPublicationsLabel: true,
-    splitThesisAndCertifications: true,
-    awards: true,
-    hideConferenceLocation: true,
-    conferenceLevels: true,
-    freeTextPostingUnit: true,
-    academicActivityExtras: true,
-    freeTextProcedures: true,
-    academicsFirstInNav: true,
-  },
-  caseCategories: [
-    { id: 1, name: "Long Case", value: "long_case", required: 0 },
-    { id: 2, name: "Short Case", value: "short_case", required: 0 },
-    { id: 3, name: "HD Case", value: "hd_case", required: 0 },
-    { id: 4, name: "STD Case", value: "std_case", required: 0 },
-  ],
-  conferenceLevels: [
-    { id: 1, name: "Regional", value: "regional", required: 0 },
-    { id: 2, name: "State", value: "state", required: 0 },
-    { id: 3, name: "National", value: "national", required: 0 },
-    { id: 4, name: "International", value: "international", required: 0 },
-  ],
-});
+export function persistDemoWorkspace(): void {
+  if (!baseline) return;
+  // Derived dashboard aliases duplicate whole resident histories. Store the canonical
+  // resident records only, keeping a many-department demo within browser session quota.
+  const profiles = demoDepartmentProfiles.map((profile) => ({ ...profile, data: { ...profile.data,
+    students: [], studentProfile: null, postings: [], logs: { cases: [], procedures: [], academics: [], clinicalWorks: [] },
+    hodAnalytics: null, leaveRecords: [], attendance: [] } }));
+  window.sessionStorage.setItem(WORKSPACE_KEY, JSON.stringify({ baseline, profiles }));
+}
 
-dermatologyProfile.data.departmentCatalog.labels = {
-  "postings.unitTitle": "Posting unit",
-  "postings.unitPhrase": "posting unit",
-  "postings.settingsSection": "Postings",
-  "postings.settingsNoun": "Postings",
-};
+export function initializeDemoDepartments(configuration: DemoConfiguration): void {
+  if (configuration?.sourceCollege?.code !== "kannur-medical-college" || !Array.isArray(configuration.departments)
+      || !configuration.departments.length || configuration.departments.some((item) => !item.department?.id || !item.config
+        || !Array.isArray(item.catalog) || !Array.isArray(item.procedures) || !item.logbookSections)) {
+    throw new Error("Kannur demo settings could not be loaded. Please try again.");
+  }
+  baseline = structuredClone(configuration);
+  demoDepartmentProfiles.splice(0, demoDepartmentProfiles.length, ...configuration.departments.map(createDepartmentProfile));
+  demoDepartmentProfiles.forEach(buildYearOfActivity);
+  updateOptions();
+  persistDemoWorkspace();
+}
 
-const microbiologyProfile = createEmptyDepartmentProfile({
-  id: 18,
-  label: "Microbiology",
-  name: "Microbiology",
-  code: "microbiology",
-  accent: "var(--gothos-forest)",
-  enabledFeatures: {
-    microbiologyCaseFields: true,
-    freeTextProcedures: true,
-    hideProcedureAge: true,
-    useThesisAndMandatoryCertificationsLabel: true,
-    attendedConferences: true,
-    hideLeaveRecords: true,
-    dailyAttendance: true,
-    yearlyAttendance: true,
-    conferenceDateRange: true,
-    hideHodQuarterlyAppraisal: true,
-    conferenceLevels: true,
-    freeTextPostingUnit: true,
-    procedureExperience: false,
-    procedureDetailsField: true,
-    hideProcedureProgress: true,
-    freeTextPostingSupervisor: true,
-    extendedAssessmentTypes: true,
-  },
-});
+export function clearDemoWorkspace(): void {
+  generation++;
+  loading = null;
+  baseline = null;
+  demoDepartmentProfiles.splice(0);
+  demoDepartmentOptions = [];
+  window.sessionStorage.removeItem(WORKSPACE_KEY);
+  window.sessionStorage.removeItem(RESIDENT_KEY);
+}
 
-microbiologyProfile.data.departmentCatalog.labels = { "milestones.pageTitle": "Thesis and mandatory certifications" };
+export async function ensureDemoDepartmentsLoaded(fresh = false): Promise<void> {
+  if (!fresh && demoDepartmentProfiles.length) return;
+  if (!fresh && loading) return loading;
+  if (!fresh) {
+    try {
+      const stored = JSON.parse(window.sessionStorage.getItem(WORKSPACE_KEY) || "null");
+      if (stored?.baseline?.sourceCollege?.code === "kannur-medical-college" && Array.isArray(stored.profiles) && stored.profiles.length) {
+        baseline = stored.baseline;
+        demoDepartmentProfiles.splice(0, demoDepartmentProfiles.length, ...stored.profiles);
+        demoDepartmentProfiles.forEach(refreshDerivedData);
+        updateOptions();
+        return;
+      }
+    } catch { window.sessionStorage.removeItem(WORKSPACE_KEY); }
+  }
+  const requestGeneration = generation;
+  const request = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(`${import.meta.env?.VITE_API_URL || ""}/api/demo/departments`, {
+        credentials: "omit", cache: "no-store", signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Kannur demo settings are unavailable. Please try again.");
+      const configuration: DemoConfiguration = await response.json();
+      if (requestGeneration !== generation) throw new Error("This demo session has ended.");
+      initializeDemoDepartments(configuration);
+    } finally { clearTimeout(timeout); }
+  })();
+  loading = request;
+  try { await request; } finally { if (loading === request) loading = null; }
+}
 
-microbiologyProfile.data.departmentCatalog.academics = [
-  { id: 1, name: "Journal club", value: "journal_club", required: 0, period: "total" },
-  { id: 2, name: "UG teaching", value: "ug_teaching", required: 0, period: "total" },
-  { id: 3, name: "Seminars", value: "seminars", required: 0, period: "total" },
-];
+export function resetDemoWorkspace(): void {
+  if (!baseline) throw new Error("Kannur demo settings are not loaded.");
+  initializeDemoDepartments(baseline);
+  window.dispatchEvent(new CustomEvent(DEMO_WORKSPACE_CHANGED_EVENT));
+}
 
-microbiologyProfile.data.departmentCatalog.conferenceLevels = [
-  { id: 1, name: "National", value: "national", required: 0 },
-  { id: 2, name: "State", value: "state", required: 0 },
-];
-
-microbiologyProfile.data.assessments = [
-  { number: 1, date: "2026-03-15", examName: "Continuous Assessment 1", type: "continuous", marks: 82, maximum: 100, assessorName: "Dr. Vivek Menon" },
-  { number: 2, date: "2026-06-20", examName: "Q1 Theory & Practical", type: "quarterly", marks: 78, maximum: 100, assessorName: "Dr. Vivek Menon" },
-  { number: 3, date: "2026-09-10", examName: "Half Yearly Practical Exam", type: "half_yearly", marks: 85, maximum: 100, assessorName: "Dr. Vivek Menon" },
-  { number: 4, date: "2026-10-01", examName: "Annual Comprehensive Review", type: "annual", marks: 88, maximum: 100, assessorName: "Dr. Vivek Menon" },
-];
-
-const surgeryProfile = createEmptyDepartmentProfile({
-  id: 19,
-  label: "Surgery",
-  name: "Surgery",
-  code: "SURG",
-  accent: "var(--gothos-forest)",
-  enabledFeatures: {
-    procedureExperience: true,
-    procedureClinicalDetails: true,
-    dynamicProcedureFields: true,
-    freeTextProcedures: false,
-    hideProcedureAge: false,
-    hideProcedureLogs: false,
-  },
-});
-
-const defaultSurgeryFields = getDefaultProcedureFieldDefinitions();
-const defaultSurgeryReqIds = defaultSurgeryFields.map((field) => field.id);
-
-surgeryProfile.data.departmentCatalog.config.requiredCases = 120;
-surgeryProfile.data.departmentCatalog.config.requiredProcedures = 60;
-surgeryProfile.data.departmentCatalog.config.requiredAcademic = 40;
-surgeryProfile.data.departmentCatalog.config.procedureLogFields = defaultSurgeryFields;
-surgeryProfile.data.departmentCatalog.procedureFields = defaultSurgeryFields;
-surgeryProfile.data.departmentCatalog.competencyLevels = [
-  { id: 1, name: "O", value: "O", required: 0, period: "total" },
-  { id: 2, name: "A", value: "A", required: 0, period: "total" },
-  { id: 3, name: "PS", value: "PS", required: 0, period: "total" },
-  { id: 4, name: "PI", value: "PI", required: 0, period: "total" },
-];
-surgeryProfile.data.departmentCatalog.procedures = [
-  { id: 101, name: "Appendicectomy", group: "General & GI", required: 10, requiredLogFields: [...defaultSurgeryReqIds] },
-  { id: 102, name: "Inguinal Hernia Repair", group: "General & GI", required: 10, requiredLogFields: [...defaultSurgeryReqIds] },
-  { id: 103, name: "Exploratory Laparotomy", group: "Emergency & Trauma", required: 8, requiredLogFields: [...defaultSurgeryReqIds] },
-  { id: 104, name: "ICD / Tube Thoracostomy", group: "Emergency & Trauma", required: 8, requiredLogFields: [...defaultSurgeryReqIds] },
-  { id: 105, name: "Incision & Drainage / Wound Debridement", group: "Minor / Bedside", required: 15, requiredLogFields: [...defaultSurgeryReqIds] },
-  { id: 106, name: "Central Venous Line Insertion", group: "Minor / Bedside", required: 9, requiredLogFields: [...defaultSurgeryReqIds] },
-];
-surgeryProfile.data.departmentCatalog.postings = [
-  { id: 1, name: "Surgical Ward", value: "surgical-ward", required: 0, period: "total" },
-  { id: 2, name: "Casualty", value: "casualty", required: 0, period: "total" },
-  { id: 3, name: "OT", value: "ot", required: 0, period: "total" },
-  { id: 4, name: "SICU", value: "sicu", required: 0, period: "total" },
-];
-surgeryProfile.data.departmentCatalog.academics = [
-  { id: 1, name: "Journal club", value: "journal-club", required: 10, period: "total" },
-  { id: 2, name: "Surgical audit", value: "surgical-audit", required: 10, period: "total" },
-  { id: 3, name: "Case presentation", value: "case-presentation", required: 15, period: "total" },
-  { id: 4, name: "Seminar", value: "seminar", required: 5, period: "total" },
-];
-surgeryProfile.data.departmentCatalog.leaveTypes = [
-  { id: 1, name: "Casual leave", value: "casual", required: 20, period: "total" },
-  { id: 2, name: "Academic leave", value: "academic", required: 14, period: "total" },
-];
-
-const gynecologyProfile = createEmptyDepartmentProfile({
-  id: 28,
-  label: "Gynecology",
-  name: "Gynecology",
-  code: "GYN",
-  accent: "var(--gothos-forest)",
-  enabledFeatures: {
-    procedureExperience: true,
-  },
-  caseCategories: [
-    { id: 867, name: "Obstetrics", value: "Obstetrics", required: 50, period: "total" },
-    { id: 868, name: "Gynaecology", value: "Gynaecology", required: 50, period: "total" },
-  ],
-});
-
-gynecologyProfile.data.departmentCatalog.config.requiredCases = 100;
-gynecologyProfile.data.departmentCatalog.config.requiredProcedures = 1592;
-gynecologyProfile.data.departmentCatalog.config.requiredAcademic = 5;
-gynecologyProfile.data.departmentCatalog.competencyLevels = [
-  { id: 859, name: "Observed / procedure seen", value: "observed", required: 0, period: "total" },
-  { id: 860, name: "Assisted", value: "assisted", required: 0, period: "total" },
-  { id: 861, name: "Performed under supervision", value: "performed_under_supervision", required: 0, period: "total" },
-  { id: 862, name: "Performed independently", value: "performed_independently", required: 0, period: "total" },
-];
-gynecologyProfile.data.departmentCatalog.procedures = [
-  { id: 83, name: "Endometrial / cervical biopsy", group: "Gynaecology", required: 120, requiredLogFields: [] },
-  { id: 84, name: "Dilatation and curettage", group: "Gynaecology", required: 120, requiredLogFields: [] },
-  { id: 87, name: "Operations for pelvic organ prolapse", group: "Gynaecology", required: 0, requiredLogFields: [] },
-  { id: 88, name: "Ovarian cyst operation", group: "Gynaecology", required: 25, requiredLogFields: [] },
-  { id: 89, name: "Operation for ectopic pregnancy", group: "Gynaecology", required: 40, requiredLogFields: [] },
-  { id: 92, name: "TAH + BSO", group: "Gynaecology", required: 110, requiredLogFields: [] },
-  { id: 94, name: "VH + PFR", group: "Gynaecology", required: 30, requiredLogFields: [] },
-  { id: 95, name: "Lap Sterilisation", group: "Gynaecology", required: 12, requiredLogFields: [] },
-  { id: 96, name: "Hysteroscopy", group: "Gynaecology", required: 10, requiredLogFields: [] },
-  { id: 73, name: "Application of forceps and ventouse", group: "Obstetrics", required: 15, requiredLogFields: [] },
-  { id: 74, name: "Venesection", group: "Obstetrics", required: 0, requiredLogFields: [] },
-  { id: 75, name: "Culdocentesis", group: "Obstetrics", required: 0, requiredLogFields: [] },
-  { id: 76, name: "Conduct normal deliveries", group: "Obstetrics", required: 450, requiredLogFields: [] },
-  { id: 77, name: "Episiotomy and its repair", group: "Obstetrics", required: 350, requiredLogFields: [] },
-  { id: 78, name: "Caesarian section delivery", group: "Obstetrics", required: 200, requiredLogFields: [] },
-  { id: 79, name: "Manual removal of placenta", group: "Obstetrics", required: 10, requiredLogFields: [] },
-  { id: 80, name: "Management of genital tract obstetrical injuries", group: "Obstetrics", required: 50, requiredLogFields: [] },
-  { id: 81, name: "Post partum sterilization / Minilap tubal ligation", group: "Obstetrics", required: 30, requiredLogFields: [] },
-  { id: 82, name: "Medical termination of pregnancy - various methods", group: "Obstetrics", required: 20, requiredLogFields: [] },
-];
-gynecologyProfile.data.departmentCatalog.postings = [
-  { id: 874, name: "District Residency Programme (DRP) - three-month residential rotation", value: "District Residency Programme (DRP) - three-month residential rotation", required: 0, period: "total" },
-];
-gynecologyProfile.data.departmentCatalog.academics = [
-  { id: 869, name: "Course on Research Methodology", value: "Course on Research Methodology", required: 1, period: "total" },
-  { id: 870, name: "Course in Ethics (GCP and GLP)", value: "Course in Ethics (GCP and GLP)", required: 1, period: "total" },
-  { id: 871, name: "Basic Cardiac Life Support (BCLS) course", value: "Basic Cardiac Life Support (BCLS) course", required: 1, period: "total" },
-  { id: 872, name: "Advanced Cardiac Life Support (ACLS) course", value: "Advanced Cardiac Life Support (ACLS) course", required: 1, period: "total" },
-  { id: 873, name: "Thesis / Dissertation", value: "Thesis / Dissertation", required: 1, period: "total" },
-];
-gynecologyProfile.data.departmentCatalog.leaveTypes = [
-  { id: 863, name: "Casual Leave", value: "casual", required: 0, period: "total" },
-  { id: 864, name: "Academic Leave", value: "academic", required: 0, period: "total" },
-  { id: 865, name: "Medical Leave", value: "medical", required: 0, period: "total" },
-  { id: 866, name: "Maternity / Paternity Leave", value: "maternity_paternity", required: 0, period: "total" },
-];
-
-export const demoDepartmentProfiles: DemoDepartmentProfile[] = [pediatricsProfile, radiologyProfile, dermatologyProfile, microbiologyProfile, surgeryProfile, gynecologyProfile];
-const defaultFeatureFlags = new Map(demoDepartmentProfiles.map((profile) => [
-  profile.id,
-  { ...profile.data.departmentCatalog.config.enabledFeatures },
-]));
+if (typeof window !== "undefined") window.addEventListener(SESSION_CLEARED_EVENT, clearDemoWorkspace);
 
 type ResidentSeed = { id: number; joinedYear: number; caseCount: number; procedureCount: number; academicCount: number; clinicalCount: number };
 const residentSeeds: ResidentSeed[] = [
@@ -567,20 +245,19 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
   const hasCases = !features.hideCaseLogs;
   const hasProcedures = !features.hideProcedureLogs;
   const hasClinicalWork = Boolean(features.clinicalWorks);
-  const isPediatrics = profile.id === pediatricsProfile.id;
   const now = new Date();
   const residents: DemoResident[] = residentSeeds.map((seed, residentIndex) => {
     const random = seededRandom(profile.id * 1000 + seed.id);
-    const name = "Demo Resident " + String(residentIndex + 1).padStart(2, "0");
+    const name = DEMO_RESIDENT_NAMES[residentIndex];
     const departmentName = catalog.department.name;
     const registrationNumber = "DEMO-" + String(profile.id).padStart(2, "0") + "-" + String(residentIndex + 1).padStart(2, "0");
     const targetCases = catalog.config.requiredCases;
     const targetProcedures = catalog.config.requiredProcedures;
     const targetAcademics = catalog.config.requiredAcademic;
     const stageScale = residentIndex === 0 ? 1 : residentIndex === 1 ? 0.5 : 0.14;
-    const caseCount = hasCases ? (isPediatrics ? seed.caseCount : Math.max(0, Math.round(48 * stageScale))) : 0;
-    const procedureCount = hasProcedures ? (isPediatrics ? seed.procedureCount : Math.max(0, Math.round(28 * stageScale))) : 0;
-    const academicCount = isPediatrics ? seed.academicCount : Math.round(24 * stageScale);
+    const caseCount = hasCases ? Math.round(Math.min(targetCases ?? 80, 160) * 0.8 * stageScale) : 0;
+    const procedureCount = hasProcedures ? Math.round(Math.min(targetProcedures ?? 48, 100) * 0.7 * stageScale) : 0;
+    const academicCount = Math.round(Math.min(targetAcademics ?? 30, 60) * 0.8 * stageScale);
     const clinicalCount = hasClinicalWork ? seed.clinicalCount : 0;
 
     const cases = Array.from({ length: caseCount }, (_, index) => {
@@ -592,6 +269,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       return {
         id: profile.id * 100000 + seed.id * 100 + index + 1,
         number: index + 1,
+        supervisorId: professors[0].id, supervisorName: professors[0].name, customFields: {},
         date: activityDate(index, caseCount, random),
         patientUhid: "",
         patientAge: labCaseFields ? "28 years" : "",
@@ -603,7 +281,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         examination: labCaseFields ? "" : "Sample entry.",
         investigations: labCaseFields ? sampleProcessing : "",
         diagnosisProvisional: labCaseFields ? microProvisional[index % microProvisional.length] : "Sample case entry " + String(index + 1).padStart(3, "0"),
-        diagnosisFinal: labCaseFields ? microProvisional[index % microProvisional.length] : "",
+        diagnosisFinal: labCaseFields ? microProvisional[index % microProvisional.length] : "Sample case entry " + String(index + 1).padStart(3, "0"),
         diagnosis: labCaseFields ? microProvisional[index % microProvisional.length] : "",
         differentialDiagnosis: "",
         management: labCaseFields ? sampleProcessing : "",
@@ -651,7 +329,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         presentationType: "Sample presentation",
         topic: "Sample activity " + String(index + 1).padStart(2, "0"),
         description: "Generic sample activity for interface preview.",
-        faculty: professors[0].name,
+        faculty: professors[0].name, supervisorId: professors[0].id, supervisorName: professors[0].name,
         status: activityStatus(index, seed.id + 7),
       };
     });
@@ -703,10 +381,10 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       procedures.filter((item) => item.status === "verified").length,
       academics.filter((item) => item.status === "verified").length,
     ];
-    const configured = targets.map((target, index) => target === null ? null : target > 0 ? counts[index] / target : 0).filter((value): value is number => value !== null);
+    const configured = targets.map((target, index) => target === null ? null : target > 0 ? Math.min(counts[index] / target, 1) : 0).filter((value): value is number => value !== null);
     const completion = configured.length ? Math.round(configured.reduce((sum, value) => sum + value, 0) / configured.length * 100) : null;
     const student: any = {
-      id: seed.id,
+      id: seed.id, userId: 1000 + seed.id,
       registrationNumber,
       fullName: name,
       name,
@@ -725,11 +403,13 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         academics: counts[2],
         clinicalWork: clinicalWorks.filter((item) => item.status === "verified").length,
       },
+      mentorName: professors[0].name,
       targets: { cases: targetCases, procedures: targetProcedures, academics: targetAcademics, clinicalWork: null },
     };
     const studentProfile = {
       id: seed.id,
-      user: { fullName: name, name, email: student.email, role: "student" },
+      userId: 1000 + seed.id, mentorId: professors[0].id, mentorName: professors[0].name,
+      user: { id: 1000 + seed.id, fullName: name, name, email: student.email, role: "student" },
       enrollmentYear: seed.joinedYear,
       completionStatus: student.shortfallStatus,
       departmentId: profile.id,
@@ -757,6 +437,9 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       status: "pending",
     }] : [];
 
+    for (const entries of [cases, procedures, academics, clinicalWorks]) {
+      for (const entry of entries) Object.assign(entry, { createdAt: `${entry.date}T08:00:00Z` });
+    }
     cases.sort((a, b) => b.date.localeCompare(a.date));
     procedures.sort((a, b) => b.date.localeCompare(a.date));
     academics.sort((a, b) => b.date.localeCompare(a.date));
@@ -820,7 +503,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       }
     }
 
-    return { student, studentProfile, postings, logs: { cases, procedures, academics, clinicalWorks }, leaveBalance: {}, leaveRecords, attendance };
+    return { student, studentProfile, postings, logs: { cases, procedures, academics, clinicalWorks }, leaveBalance: {}, leaveRecords, attendance, assessments: [], certifications: [], conferences: [], awards: [], thesis: null };
   });
 
   profile.data.residents = residents;
@@ -874,7 +557,7 @@ function refreshDerivedData(profile: DemoDepartmentProfile) {
       cases: counts[0], procedures: counts[1], academics: counts[2],
       clinicalWork: resident.logs.clinicalWorks.filter((item) => item.status === "verified").length,
     };
-    const progress = targets.map((target, index) => target === null ? null : target > 0 ? counts[index] / target : 0)
+    const progress = targets.map((target, index) => target === null ? null : target > 0 ? Math.min(counts[index] / target, 1) : 0)
       .filter((value): value is number => value !== null);
     student.completion = progress.length ? Math.round(progress.reduce((sum, value) => sum + value, 0) / progress.length * 100) : null;
     student.overallCompletion = student.completion;
@@ -884,102 +567,94 @@ function refreshDerivedData(profile: DemoDepartmentProfile) {
   profile.data.hodAnalytics = createAnalytics(profile);
 }
 
-demoDepartmentProfiles.forEach(buildYearOfActivity);
-
-export const demoDepartmentOptions = [
-  ...demoDepartmentProfiles.map(({ id, label }) => ({ id, label, disabled: false })),
-  { id: null, label: "General Medicine — awaiting configuration", disabled: true },
-];
 
 export function getDemoDepartmentProfile(id: number | null | undefined): DemoDepartmentProfile {
-  return demoDepartmentProfiles.find((profile) => profile.id === id) ?? pediatricsProfile;
+  const profile = demoDepartmentProfiles.find((item) => item.id === id) ?? demoDepartmentProfiles[0];
+  if (!profile) throw new Error("Kannur demo settings are not loaded.");
+  return profile;
 }
 
 export function getActiveDemoDepartmentId(): number {
   try {
     const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
-    return user?.isDemoMode ? Number(user.departmentId) || 1 : 1;
-  } catch {
-    return 1;
+    if (user?.isDemoMode && demoDepartmentProfiles.some((profile) => profile.id === Number(user.departmentId))) return Number(user.departmentId);
+  } catch { /* An old session can select the first loaded department. */ }
+  return demoDepartmentProfiles[0]?.id ?? 0;
+}
+
+export function getSelectedDemoResident(): DemoResident {
+  const requested = Number(window.sessionStorage.getItem(RESIDENT_KEY));
+  return getDemoResident(requested);
+}
+
+export function setSelectedDemoResident(id: number): boolean {
+  const resident = getActiveDemoProfile().residents.find((item) => item.student.id === id);
+  if (!resident) return false;
+  window.sessionStorage.setItem(RESIDENT_KEY, String(id));
+  const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
+  if (user?.isDemoMode && user.role === "student") {
+    Object.assign(user, { id: resident.student.userId, studentProfileId: id, name: resident.student.fullName,
+      fullName: resident.student.fullName, email: resident.student.email });
+    window.sessionStorage.setItem("elogbook-user", JSON.stringify(user));
   }
+  window.dispatchEvent(new CustomEvent(DEMO_RESIDENT_CHANGED_EVENT));
+  window.dispatchEvent(new CustomEvent(DEMO_DEPARTMENT_CHANGED_EVENT));
+  return true;
 }
 
 export function setActiveDemoDepartmentId(id: number): boolean {
   if (!demoDepartmentProfiles.some((profile) => profile.id === id)) return false;
-  try {
-    const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
-    if (!user?.isDemoMode) return false;
-    user.departmentId = id;
-    user.departmentName = getDemoDepartmentProfile(id).data.departmentCatalog.department.name;
-    if (user.role === "student") {
-      const resident = getDemoDepartmentProfile(id).data.residents[0];
-      if (resident) {
-        user.name = resident.student.fullName;
-        user.fullName = resident.student.fullName;
-        user.email = resident.student.email;
-        user.studentProfileId = resident.student.id;
-      }
-    }
-    window.sessionStorage.setItem("elogbook-user", JSON.stringify(user));
-    window.dispatchEvent(new CustomEvent(DEMO_DEPARTMENT_CHANGED_EVENT, { detail: id }));
-    return true;
-  } catch {
-    return false;
-  }
+  const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
+  if (!user?.isDemoMode) return false;
+  user.departmentId = id;
+  user.departmentName = getDemoDepartmentProfile(id).data.departmentCatalog.department.name;
+  window.sessionStorage.setItem("elogbook-user", JSON.stringify(user));
+  setSelectedDemoResident(getDemoDepartmentProfile(id).data.residents[0].student.id);
+  window.dispatchEvent(new CustomEvent(DEMO_DEPARTMENT_CHANGED_EVENT, { detail: id }));
+  return true;
 }
 
 export function setDemoDepartmentFeature(key: string, value: boolean): boolean {
-  try {
-    const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
-    if (!user?.isDemoMode) return false;
-    const profile = getDemoDepartmentProfile(getActiveDemoDepartmentId());
-    profile.data.departmentCatalog.config.enabledFeatures = {
-      ...profile.data.departmentCatalog.config.enabledFeatures,
-      [key]: value,
-    };
-    return true;
-  } catch {
-    return false;
+  if (JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null")?.role !== "hod") return false;
+  const catalog = getActiveDemoProfile().departmentCatalog;
+  catalog.config.enabledFeatures[key] = value;
+  if (key === "dynamicProcedureFields") {
+    catalog.procedureFields = resolveProcedureFieldDefinitions(catalog.config.procedureLogFields, value);
+    const options = catalog.procedureFields.find((field) => field.id === "competencyLevel")?.options ?? [];
+    catalog.competencyLevels = value ? options.map((option, index) => ({ id: -(index + 1), name: option, value: option, required: 0, period: "total" }))
+      : getActiveDemoProfile().catalogItems.filter((item) => item.kind === "competency_level");
   }
+  persistDemoWorkspace();
+  return true;
 }
 
 export function resetDemoDepartmentFeatures(): boolean {
-  const profile = getDemoDepartmentProfile(getActiveDemoDepartmentId());
-  const defaults = defaultFeatureFlags.get(profile.id);
-  if (!defaults) return false;
-  try {
-    const user = JSON.parse(window.sessionStorage.getItem("elogbook-user") || "null");
-    if (!user?.isDemoMode) return false;
-    profile.data.departmentCatalog.config.enabledFeatures = { ...defaults };
-    return true;
-  } catch {
-    return false;
-  }
+  const original = baseline?.departments.find((item) => item.department.id === getActiveDemoDepartmentId());
+  if (!original) return false;
+  getActiveDemoProfile().departmentCatalog.config.enabledFeatures = structuredClone(original.config.enabledFeatures) as Record<string, boolean>;
+  persistDemoWorkspace();
+  return true;
 }
 
-export function getActiveDemoProfile() {
-  return getDemoDepartmentProfile(getActiveDemoDepartmentId()).data;
-}
-
+export function getActiveDemoProfile() { return getDemoDepartmentProfile(getActiveDemoDepartmentId()).data; }
 export function getDemoResident(studentId?: number | string): DemoResident {
   const residents = getActiveDemoProfile().residents;
-  const requestedId = Number(studentId);
-  return residents.find(({ student }) => student.id === requestedId) ?? residents[0];
+  return residents.find(({ student }) => student.id === Number(studentId)) ?? residents[0];
 }
 
 export const demoData = {
   get departmentCatalog() { return getActiveDemoProfile().departmentCatalog; },
   get students() { const profile = getDemoDepartmentProfile(getActiveDemoDepartmentId()); refreshDerivedData(profile); return profile.data.students; },
-  get studentProfile() { return getActiveDemoProfile().studentProfile; },
-  get postings() { return getActiveDemoProfile().postings; },
-  get logs() { return getActiveDemoProfile().logs; },
-  get professors() { return getActiveDemoProfile().professors; },
+  get studentProfile() { return getSelectedDemoResident().studentProfile; },
+  get postings() { return getSelectedDemoResident().postings; },
+  get logs() { return getSelectedDemoResident().logs; },
+  get professors() { return [...getActiveDemoProfile().professors, getActiveDemoProfile().departmentCatalog.hod]; },
   get hodAnalytics() { const profile = getDemoDepartmentProfile(getActiveDemoDepartmentId()); refreshDerivedData(profile); return profile.data.hodAnalytics; },
-  get leaveBalance() { return getActiveDemoProfile().leaveBalance; },
-  get leaveRecords() { return getActiveDemoProfile().leaveRecords; },
-  get attendance() { return getActiveDemoProfile().attendance || []; },
-  get assessments() { return getActiveDemoProfile().assessments; },
-  get thesis() { return getActiveDemoProfile().thesis; },
-  set thesis(value: any) { getActiveDemoProfile().thesis = value; },
-  get certifications() { return getActiveDemoProfile().certifications; },
+  get leaveBalance() { return getSelectedDemoResident().leaveBalance; },
+  get leaveRecords() { return getActiveDemoProfile().residents.flatMap((resident) => resident.leaveRecords); },
+  get attendance() { return getSelectedDemoResident().attendance ?? []; },
+  get assessments() { return getSelectedDemoResident().assessments; },
+  get thesis() { return getSelectedDemoResident().thesis; },
+  set thesis(value: any) { getSelectedDemoResident().thesis = value; },
+  get certifications() { return getSelectedDemoResident().certifications; },
 };

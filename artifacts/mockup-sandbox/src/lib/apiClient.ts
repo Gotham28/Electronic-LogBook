@@ -1,5 +1,6 @@
 import { clearSession, getToken, SESSION_EXPIRED_EVENT, SUBSCRIPTION_EXPIRED_EVENT } from './session';
 import { handleDemoRequest } from './demoData';
+import { ensureDemoDepartmentsLoaded } from './demoDepartments';
 import type { VoiceLogExtractResponse } from '@workspace/api-zod';
 
 // A 401 from these means wrong credentials, not an expired session.
@@ -81,6 +82,7 @@ async function fetchWithAuth(
       demoUser = JSON.parse(userStr);
     } catch { /* Ignore a stale malformed session and let normal auth handle it. */ }
     if (demoUser?.isDemoMode) {
+      await ensureDemoDepartmentsLoaded();
       let body: unknown;
       try {
         body = options.body ? JSON.parse(options.body as string) : undefined;

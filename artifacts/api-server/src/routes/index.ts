@@ -21,10 +21,12 @@ import departmentConfigSettingsRouter from "./department-config-settings.js";
 import supportRouter from "./support.js";
 import departmentLabelsRouter from "./department-labels.js";
 import psychiatryRouter from "./psychiatry.js";
+import demoRouter from "./demo.js";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use("/demo", demoRouter);
 router.use("/completion", reviewRouter, completionRouter);
 router.use("/auth", authRouter);
 router.use("/profile", profileRouter);

@@ -2,8 +2,9 @@ import * as React from "react";
 import { useLocation } from "wouter";
 import { RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { demoDepartmentOptions, getActiveDemoDepartmentId, setActiveDemoDepartmentId } from "@/lib/demoDepartments";
+import { clearSession, getCurrentUser, isDemoMode } from "@/lib/session";
+import { demoDepartmentOptions, getActiveDemoDepartmentId, setActiveDemoDepartmentId, getActiveDemoProfile,
+  getSelectedDemoResident, setSelectedDemoResident, resetDemoWorkspace, DEMO_RESIDENT_CHANGED_EVENT } from "@/lib/demoDepartments";
 import {
   DEMO_SOUND_PREFERENCE_CHANGED_EVENT,
   isDemoSoundMuted,
@@ -30,16 +31,19 @@ export function DemoBanner() {
   const [, setLocation] = useLocation();
   const [soundMuted, setSoundMuted] = React.useState(isDemoSoundMuted);
   const [role, setRole] = React.useState<DemoRole>(getCurrentDemoRole);
+  const [, refreshResident] = React.useReducer((value) => value + 1, 0);
 
   React.useEffect(() => {
     const refreshSoundPreference = () => setSoundMuted(isDemoSoundMuted());
     const handleRoleChange = () => setRole(getCurrentDemoRole());
 
     window.addEventListener(DEMO_SESSION_CHANGED_EVENT, handleRoleChange);
+    window.addEventListener(DEMO_RESIDENT_CHANGED_EVENT, refreshResident);
     window.addEventListener(DEMO_SOUND_PREFERENCE_CHANGED_EVENT, refreshSoundPreference);
     window.addEventListener("storage", refreshSoundPreference);
     return () => {
       window.removeEventListener(DEMO_SESSION_CHANGED_EVENT, handleRoleChange);
+      window.removeEventListener(DEMO_RESIDENT_CHANGED_EVENT, refreshResident);
       window.removeEventListener(DEMO_SOUND_PREFERENCE_CHANGED_EVENT, refreshSoundPreference);
       window.removeEventListener("storage", refreshSoundPreference);
     };
@@ -49,7 +53,7 @@ export function DemoBanner() {
 
   const resetDemo = () => {
     playDemoSound("click");
-    setActiveDemoDepartmentId(1);
+    resetDemoWorkspace();
     try {
       for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
         const key = window.localStorage.key(index);
@@ -91,7 +95,7 @@ export function DemoBanner() {
       }}
     >
       <p className="w-full min-w-0 text-xs font-medium leading-5 sm:w-auto sm:flex-1">
-        Demo — sample data. Nothing here is a real patient or resident.
+        Demo — fictional residents. Starts from Kannur settings; changes clear when you exit.
       </p>
 
       <label className="flex min-h-11 items-center gap-2 text-xs font-semibold">
@@ -109,6 +113,15 @@ export function DemoBanner() {
           <option value="hod">HOD</option>
         </select>
       </label>
+
+      {role === "student" && <label className="flex min-h-11 min-w-0 items-center gap-2 text-xs font-semibold">
+        <span className="sr-only">Demo resident</span>
+        <select aria-label="Demo resident" value={getSelectedDemoResident().student.id}
+          onChange={(event) => { setSelectedDemoResident(Number(event.target.value)); setLocation("/"); }}
+          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 text-xs font-semibold text-ink">
+          {getActiveDemoProfile().residents.map(({ student }) => <option key={student.id} value={student.id}>{student.fullName}</option>)}
+        </select>
+      </label>}
 
       <label className="flex min-h-11 min-w-0 items-center gap-2 text-xs font-semibold">
         <span className="sr-only">Demo department</span>
@@ -137,6 +150,11 @@ export function DemoBanner() {
       >
         <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
         Reset demo
+      </Button>
+
+      <Button type="button" variant="outline" size="sm" className="h-11 text-xs"
+        onClick={() => { clearSession(); window.location.assign("/"); }}>
+        Exit demo
       </Button>
 
       <Button

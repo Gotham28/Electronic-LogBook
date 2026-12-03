@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getActiveDemoDepartmentId, getDemoDepartmentProfile, resetDemoDepartmentFeatures, setDemoDepartmentFeature } from "@/lib/demoDepartments";
 import { useDepartment } from "@/lib/department-context";
+import { DEPARTMENT_SETTING_TIERS } from "../../../../lib/api-zod/src/department-settings";
 
 const featureOptions = [
   { key: "hideCaseLogs", label: "Hide case logs" },
@@ -29,8 +30,6 @@ const featureOptions = [
   { key: "attendedConferences", label: "Conference and CME logs" },
   { key: "splitThesisAndCertifications", label: "Separate thesis and certifications" },
 ] as const;
-
-type FeatureKey = (typeof featureOptions)[number]["key"];
 
 function ResidentPreview({ features }: { features: Record<string, boolean> }) {
   const logItems = [
@@ -100,7 +99,7 @@ export function DemoDepartmentCustomizer() {
     setFeatures({ ...departmentData.config?.enabledFeatures });
   }, [departmentData.department.id, departmentData.config?.enabledFeatures]);
 
-  const updateFeature = (key: FeatureKey, checked: boolean) => {
+  const updateFeature = (key: string, checked: boolean) => {
     const next = { ...features, [key]: checked };
     setFeatures(next);
     if (setDemoDepartmentFeature(key, checked)) void departmentData.refresh();
@@ -117,10 +116,12 @@ export function DemoDepartmentCustomizer() {
     <Card className="border-line-soft shadow-sm">
       <CardHeader className="border-b border-line-soft pb-4">
         <CardTitle className="flex items-center gap-2 text-base"><SlidersHorizontal className="h-4 w-4 text-forest" /> Department features</CardTitle>
-        <p className="text-sm text-soft-ink">Switches update this demo profile in memory.</p>
+        <p className="text-sm text-soft-ink">Starting settings come from Kannur. Your changes apply only to this demo.</p>
       </CardHeader>
       <CardContent className="divide-y divide-line-soft p-0">
-        {featureOptions.map(({ key, label }) => (
+        {[...featureOptions, ...[...new Set([...Object.keys(DEPARTMENT_SETTING_TIERS), ...Object.keys(features)])]
+          .filter((key) => key !== "studentNavOrder" && !featureOptions.some((option) => option.key === key))
+          .map((key) => ({ key, label: key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase()) }))].map(({ key, label }) => (
           <label key={key} className="flex min-h-14 items-center justify-between gap-4 px-4 py-3 sm:px-5">
             <span className="text-sm font-medium text-ink">{label}</span>
             <Switch checked={Boolean(features[key])} onCheckedChange={(checked) => updateFeature(key, checked)} aria-label={label} />

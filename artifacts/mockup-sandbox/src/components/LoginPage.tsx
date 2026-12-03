@@ -19,7 +19,7 @@ import { LoginProductPreview } from "@/components/LoginProductPreview";
 import { clearMaintenanceNoticeSession, saveToken } from "@/lib/session";
 import { PaymentStep } from "@/components/PaymentStep";
 import { unlockDemoAudio } from "@/lib/demoSounds";
-import { startDemoSession } from "@/lib/demoSession";
+import { beginDemoSession } from "@/lib/demoSession";
 import "./signed-out-entry.css";
 
 function BrandLockup() {
@@ -98,7 +98,7 @@ export function LoginPage({
 
   // ── Demo Movie Startup ────────────────────────────────────────────────────
 
-  const enterDemoWorkspace = React.useCallback(() => {
+  const enterDemoWorkspace = React.useCallback(async () => {
     if (demoLoading) return;
     setDemoLoading(true);
     try {
@@ -107,7 +107,7 @@ export function LoginPage({
       }
       setShowIntroVideo(false);
       unlockDemoAudio();
-      startDemoSession("student");
+      await beginDemoSession();
       onSignIn();
     } catch (err: any) {
       toast.error(err.message || "Failed to start demo. Please try again.");
