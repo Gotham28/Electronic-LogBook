@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiGet, getOwnProfile, updateOwnName, type OwnProfile } from "@/lib/apiClient";
+import { ApiError, apiGet, getOwnProfile, updateOwnDateOfJoining, updateOwnName, type OwnProfile } from "@/lib/apiClient";
 import { saveCurrentUser } from "@/lib/session";
 import { ProfileNameHistory, emailStatusLabel } from "@/components/ProfileNameHistory";
 
@@ -19,6 +19,10 @@ function validateName(value: string): string | null {
   if (canonical.length > 160) return "Name must be 160 characters or fewer.";
   if (/[\u0000-\u001f\u007f-\u009f]/u.test(value)) return "Name cannot contain control characters or line breaks.";
   return null;
+}
+
+function normalizeDateInput(value: string | null | undefined): string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : "";
 }
 
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
@@ -39,6 +43,12 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const editButtonRef = useRef<HTMLButtonElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const [editingJoiningDate, setEditingJoiningDate] = useState(false);
+  const [joiningDateDraft, setJoiningDateDraft] = useState("");
+  const [savingJoiningDate, setSavingJoiningDate] = useState(false);
+  const [joiningDateError, setJoiningDateError] = useState<string | null>(null);
+  const joiningDateEditButtonRef = useRef<HTMLButtonElement>(null);
+  const joiningDateInputRef = useRef<HTMLInputElement>(null);
   const requestIdRef = useRef(0);
 
   const loadProfile = useCallback(async (initial = false) => {
@@ -50,6 +60,7 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
       if (requestId !== requestIdRef.current) return result;
       setProfile(result);
       if (!editing) setDraft(result.user.fullName);
+      if (!editingJoiningDate) setJoiningDateDraft(normalizeDateInput(result.student?.dateOfJoining));
       return result;
     } catch (cause) {
       if (requestId === requestIdRef.current) setLoadError(cause instanceof Error ? cause.message : "Your profile could not be loaded.");
@@ -57,7 +68,7 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [editing]);
+  }, [editing, editingJoiningDate]);
 
   useEffect(() => { void loadProfile(true); }, []);
   useEffect(() => {
@@ -77,6 +88,7 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
   }, [loadProfile]);
 
   useEffect(() => { if (editing) nameInputRef.current?.focus(); }, [editing]);
+  useEffect(() => { if (editingJoiningDate) joiningDateInputRef.current?.focus(); }, [editingJoiningDate]);
 
   const beginEdit = () => {
     if (!profile) return;
@@ -159,6 +171,57 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
     }
   };
 
+  const beginJoiningDateEdit = () => {
+    if (!profile?.student) return;
+    setJoiningDateDraft(normalizeDateInput(profile.student.dateOfJoining));
+    setJoiningDateError(null);
+    setMessage(null);
+    setErrorMessage(null);
+    setEditingJoiningDate(true);
+  };
+  const cancelJoiningDateEdit = () => {
+    setJoiningDateDraft(normalizeDateInput(profile?.student?.dateOfJoining));
+    setJoiningDateError(null);
+    setErrorMessage(null);
+    setEditingJoiningDate(false);
+    window.requestAnimationFrame(() => joiningDateEditButtonRef.current?.focus());
+  };
+  const handleSaveJoiningDate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!profile?.student || savingJoiningDate) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDateDraft)) {
+      setJoiningDateError("Enter a valid joining date.");
+      return;
+    }
+    const currentDate = normalizeDateInput(profile.student.dateOfJoining);
+    if (joiningDateDraft === currentDate) {
+      setEditingJoiningDate(false);
+      setMessage("Your joining date is already up to date.");
+      return;
+    }
+
+    setSavingJoiningDate(true);
+    setJoiningDateError(null);
+    setMessage(null);
+    setErrorMessage(null);
+    try {
+      const result = await updateOwnDateOfJoining(joiningDateDraft);
+      setProfile(result.profile);
+      setJoiningDateDraft(normalizeDateInput(result.profile.student?.dateOfJoining));
+      setEditingJoiningDate(false);
+      setMessage(result.changed ? "Institution joining date updated." : "Your joining date is already up to date.");
+      window.requestAnimationFrame(() => joiningDateEditButtonRef.current?.focus());
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 400) {
+        setJoiningDateError(cause.message || "Enter a valid joining date.");
+      } else {
+        setErrorMessage(cause instanceof Error ? cause.message : "Your joining date could not be saved. Your draft is still here.");
+      }
+    } finally {
+      setSavingJoiningDate(false);
+    }
+  };
+
   if (loading && !profile) return <div role="status" className="mx-auto max-w-4xl p-6 text-sm text-helper">Loading your profile…</div>;
   if (!profile) return <main className="mx-auto max-w-4xl p-6"><Card><CardContent className="space-y-3 p-6"><h1 className="text-xl font-bold">Your profile could not be loaded</h1><p role="alert" className="text-sm text-status-foreground">{loadError || "Please try again."}</p><Button onClick={() => void loadProfile(true)}>Retry</Button></CardContent></Card></main>;
 
@@ -190,7 +253,24 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Email" value={profile.user.email} /><Field label="Role" value={profile.user.role[0]?.toUpperCase() + profile.user.role.slice(1)} /><Field label="Department" value={profile.user.departmentName} /></dl>
       </CardContent>
     </Card>
-    {profile.student ? <Card className="rounded-2xl border-line-soft shadow-sm"><CardHeader><CardTitle className="text-lg">Academic details</CardTitle></CardHeader><CardContent><dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Registration number" value={profile.student.registrationNumber} /><Field label="KUHS ID" value={profile.student.kuhsId} /><Field label="Batch" value={profile.student.batch} /><Field label="Date of joining" value={profile.student.dateOfJoining} /></dl></CardContent></Card> : null}
+    {profile.student ? <Card className="rounded-2xl border-line-soft shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
+        <CardTitle className="text-lg">Academic details</CardTitle>
+        {!editingJoiningDate && profile.capabilities.canEditName ? <Button ref={joiningDateEditButtonRef} variant="outline" onClick={beginJoiningDateEdit}><Pencil className="mr-2 h-4 w-4" />Edit joining date</Button> : null}
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {editingJoiningDate ? <form onSubmit={handleSaveJoiningDate} className="space-y-3" noValidate>
+          <div className="space-y-2">
+            <Label htmlFor="profile-date-of-joining">Institution joining date</Label>
+            <Input ref={joiningDateInputRef} id="profile-date-of-joining" name="dateOfJoining" type="date" value={joiningDateDraft} aria-invalid={!!joiningDateError} aria-describedby={joiningDateError ? "profile-joining-date-error" : "profile-joining-date-help"} onChange={(event) => { setJoiningDateDraft(event.target.value); setJoiningDateError(null); }} required />
+            {joiningDateError ? <p id="profile-joining-date-error" role="alert" className="text-sm text-status-foreground">{joiningDateError}</p> : null}
+            <p id="profile-joining-date-help" className="text-xs text-soft-ink">Enter your institution joining date (not your e-logbook registration date).</p>
+          </div>
+          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={savingJoiningDate || !joiningDateDraft || joiningDateDraft === normalizeDateInput(profile.student.dateOfJoining)}>{savingJoiningDate ? "Saving…" : "Save changes"}</Button><Button type="button" variant="outline" disabled={savingJoiningDate} onClick={cancelJoiningDateEdit}>Cancel</Button></div>
+        </form> : null}
+        <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Registration number" value={profile.student.registrationNumber} /><Field label="KUHS ID" value={profile.student.kuhsId} /><Field label="Batch" value={profile.student.batch} /><Field label="Date of joining" value={profile.student.dateOfJoining} /></dl>
+      </CardContent>
+    </Card> : null}
     <ProfileNameHistory refreshKey={historyRefresh} />
   </main>;
 }
