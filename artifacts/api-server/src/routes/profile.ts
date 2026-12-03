@@ -6,7 +6,7 @@ import {
   nameChangeEmailOutboxTable, studentsTable, usersTable,
 } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth.js";
-import { validate, profileNameSchema } from "../lib/validation.js";
+import { dateSchema, validate, profileNameSchema } from "../lib/validation.js";
 import {
   changeUserName, ProfileNameChangeError, profileNameChangeAuditFilter,
 } from "../lib/profile-name-changes.js";
@@ -16,6 +16,9 @@ const router = Router();
 const profileUpdateBody = z.object({
   fullName: profileNameSchema,
   expectedFullName: z.string().min(1).max(128_000),
+}).strict();
+const joiningDateUpdateBody = z.object({
+  dateOfJoining: dateSchema,
 }).strict();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -146,6 +149,90 @@ router.patch("/", requireAuth, validate(profileUpdateBody), async (req, res) => 
     }
     throw error;
   }
+});
+
+router.patch("/date-of-joining", requireAuth, validate(joiningDateUpdateBody), async (req, res) => {
+  if (req.tokenClaims?.impersonatedBy) {
+    res.status(403).json({ code: "PROFILE_READ_ONLY", message: "This profile is read-only while impersonating an account" });
+    return;
+  }
+  if (req.user!.role !== "student") {
+    res.status(403).json({ code: "STUDENT_ONLY", message: "Only students can update their joining date" });
+    return;
+  }
+
+  const { dateOfJoining } = req.body as { dateOfJoining: string };
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  if (dateOfJoining > today) {
+    res.status(400).json({ code: "INVALID_DATE_OF_JOINING", message: "Date of joining cannot be in the future" });
+    return;
+  }
+
+  const [student] = await db
+    .select({
+      id: studentsTable.id,
+      dateOfJoining: studentsTable.dateOfJoining,
+    })
+    .from(studentsTable)
+    .where(eq(studentsTable.userId, req.user!.id))
+    .limit(1);
+
+  if (!student) {
+    res.status(409).json({ code: "PROFILE_INCOMPLETE", message: "Your student profile could not be loaded." });
+    return;
+  }
+
+  if (dateOfJoining === student.dateOfJoining) {
+    const profile = await readOwnProfile(req.user!.id);
+    if (!profile) {
+      res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+      return;
+    }
+    res.json({ changed: false, profile });
+    return;
+  }
+
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(studentsTable)
+      .set({ dateOfJoining })
+      .where(and(eq(studentsTable.id, student.id), eq(studentsTable.userId, req.user!.id)))
+      .returning({ id: studentsTable.id });
+
+    if (!row) return false;
+
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(student.id),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: {
+        eventType: "date_of_joining_change",
+        userId: req.user!.id,
+        source: "self_service",
+        dateOfJoining: student.dateOfJoining,
+      },
+      afterState: {
+        eventType: "date_of_joining_change",
+        userId: req.user!.id,
+        source: "self_service",
+        dateOfJoining,
+      },
+    });
+    return true;
+  });
+
+  if (!updated) {
+    res.status(409).json({ code: "PROFILE_INCOMPLETE", message: "Your student profile could not be loaded." });
+    return;
+  }
+
+  const profile = await readOwnProfile(req.user!.id);
+  if (!profile) {
+    res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+    return;
+  }
+  res.json({ changed: true, profile });
 });
 
 router.get("/name-history", requireAuth, async (req, res) => {

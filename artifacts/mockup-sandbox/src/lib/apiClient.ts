@@ -351,6 +351,11 @@ export function updateOwnName(fullName: string, expectedFullName: string): Promi
 }> {
   return apiPatch("/api/profile", { fullName, expectedFullName });
 }
+export function updateOwnDateOfJoining(dateOfJoining: string): Promise<{
+  changed: boolean; profile: OwnProfile;
+}> {
+  return apiPatch("/api/profile/date-of-joining", { dateOfJoining });
+}
 export function getOwnNameHistory(cursor?: string): Promise<{ items: OwnNameHistoryItem[]; hasMore: boolean; nextCursor: string | null }> {
   return apiGet("/api/profile/name-history" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
 }

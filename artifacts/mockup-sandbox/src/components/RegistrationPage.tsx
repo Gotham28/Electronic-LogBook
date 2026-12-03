@@ -163,7 +163,7 @@ export function RegistrationPage({
             <p className="text-[10px] font-bold uppercase tracking-[.2em] text-white">Registration progress</p>
             <h1 className="mt-3 text-3xl font-bold">Create your E-Logbook account</h1>
             <p className="mt-3 text-xs leading-5 text-white">
-              Register using the official university registration number, exact joining date and department.
+              Register using the official university registration number, exact institution joining date and department.
             </p>
             <div className="mt-8 space-y-3">
               <Step number="1" title="Student & course details" active={true} complete={false} />
@@ -251,9 +251,9 @@ export function RegistrationPage({
                   {!departmentsLoading && !departmentError && !departments.length && <p className="text-sm text-helper">No departments are accepting registrations yet. Contact your institution.</p>}
                   <Field label="University ID" htmlFor="registration-university-id"><Input id="registration-university-id" value={form.kuhsId} onChange={(e) => setForm({ ...form, kuhsId: e.target.value })} required /></Field>
                   <Field label="University registration number (Optional)" htmlFor="registration-number"><Input id="registration-number" value={form.registrationNumber} onChange={(e) => setForm({ ...form, registrationNumber: e.target.value })} /></Field>
-                  <Field label="Exact joining date" htmlFor="registration-joining-date">
+                  <Field label="Exact institution joining date" htmlFor="registration-joining-date">
                     <Input id="registration-joining-date" type="date" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} required />
-                    <p className="text-[10px] text-helper">Day, month and year are required.</p>
+                    <p className="text-[11px] font-medium text-soft-ink">Add institution joining date and not e-logbook registration date. Day, month and year are required.</p>
                   </Field>
                   <div className="grid grid-cols-2 gap-3">
                     <Summary label="Joining year" value={String(joiningYear)} />

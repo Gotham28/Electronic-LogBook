@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { and, eq, sql } from "drizzle-orm";
 import { setup, request, accounts as a, password } from "./support.js";
-import { engine, db, usersTable, auditTable, departmentNameChangeNotificationsTable, nameChangeEmailOutboxTable } from "./database.js";
+import { engine, db, usersTable, studentsTable, auditTable, departmentNameChangeNotificationsTable, nameChangeEmailOutboxTable } from "./database.js";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
 let admin: { id: number; token: string; role: string; departmentId: number; email: string };
@@ -130,4 +130,57 @@ test("impersonated profile is read-only and administrator roster rename uses sha
   assert.equal(events.at(-1)?.beforeState && (events.at(-1)!.beforeState as any).fullName, student.fullName);
   assert.equal((events.at(-1)!.afterState as any).source, "admin_roster");
   assert.equal((await db.select().from(departmentNameChangeNotificationsTable).where(eq(departmentNameChangeNotificationsTable.subjectUserId, a.student2.id))).length, 0);
+});
+
+test("student can update their own institution joining date with audit logging", async () => {
+  const unauthenticated = await call("/profile/date-of-joining", undefined, "PATCH", { dateOfJoining: "2025-07-01" });
+  assert.equal(unauthenticated.status, 401);
+
+  const nonStudent = await call("/profile/date-of-joining", "faculty0", "PATCH", { dateOfJoining: "2025-07-01" });
+  assert.equal(nonStudent.status, 403);
+  assert.equal(nonStudent.body.code, "STUDENT_ONLY");
+
+  const impersonated = { ...a.student0, token: jwt.sign({ id: a.student0.id, sessionVersion: 0, impersonatedBy: admin.id, impersonatorSessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }) };
+  const readOnly = await call("/profile/date-of-joining", undefined, "PATCH", { dateOfJoining: "2025-07-01" }, impersonated);
+  assert.equal(readOnly.status, 403);
+  assert.equal(readOnly.body.code, "PROFILE_READ_ONLY");
+
+  const malformed = await call("/profile/date-of-joining", "student0", "PATCH", { dateOfJoining: "2025/07/01" });
+  assert.equal(malformed.status, 400);
+
+  const extraField = await call("/profile/date-of-joining", "student0", "PATCH", { dateOfJoining: "2025-07-01", userId: a.student1.id });
+  assert.equal(extraField.status, 400);
+
+  const futureDate = await call("/profile/date-of-joining", "student0", "PATCH", { dateOfJoining: "2099-01-01" });
+  assert.equal(futureDate.status, 400);
+  assert.equal(futureDate.body.code, "INVALID_DATE_OF_JOINING");
+
+  const [beforeRow] = await db.select({ dateOfJoining: studentsTable.dateOfJoining }).from(studentsTable).where(eq(studentsTable.userId, a.student0.id));
+  const targetDate = beforeRow.dateOfJoining === "2025-07-01" ? "2025-08-01" : "2025-07-01";
+  const updated = await call("/profile/date-of-joining", "student0", "PATCH", { dateOfJoining: targetDate });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.changed, true);
+  assert.equal(updated.body.profile.student.dateOfJoining, targetDate);
+
+  const [afterRow] = await db.select({ dateOfJoining: studentsTable.dateOfJoining }).from(studentsTable).where(eq(studentsTable.userId, a.student0.id));
+  assert.equal(afterRow.dateOfJoining, targetDate);
+
+  const events = await db.select().from(auditTable).where(and(
+    eq(auditTable.tableName, "students"),
+    eq(auditTable.recordId, String(a.student0.studentId)),
+    sql`${auditTable.afterState}->>'eventType' = 'date_of_joining_change'`,
+  ));
+  assert.equal((events.at(-1)?.beforeState as any)?.dateOfJoining, beforeRow.dateOfJoining);
+  assert.equal((events.at(-1)?.afterState as any)?.dateOfJoining, targetDate);
+  assert.equal((events.at(-1)?.afterState as any)?.source, "self_service");
+
+  const noOp = await call("/profile/date-of-joining", "student0", "PATCH", { dateOfJoining: targetDate });
+  assert.equal(noOp.status, 200);
+  assert.equal(noOp.body.changed, false);
+  const eventsAfterNoOp = await db.select().from(auditTable).where(and(
+    eq(auditTable.tableName, "students"),
+    eq(auditTable.recordId, String(a.student0.studentId)),
+    sql`${auditTable.afterState}->>'eventType' = 'date_of_joining_change'`,
+  ));
+  assert.equal(eventsAfterNoOp.length, events.length);
 });
