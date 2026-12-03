@@ -1,7 +1,8 @@
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Clock, Eye, FileText, PlusCircle, Search, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet, apiPost, apiDelete, apiPatch } from "@/lib/apiClient";
+import { apiGet, apiPost, apiDelete, apiPatch, apiPutFile, openCaseLogPhoto } from "@/lib/apiClient";
+import { compressImage } from "@/lib/compressImage";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useLogCreateIntent, isLogCreateEligible } from "@/lib/log-create-navigation";
@@ -58,6 +59,8 @@ type CaseLog = {
   diagnosis: string;
   differentialDiagnosis: string;
   management: string;
+  photoFileType?: string | null;
+  photoFileName?: string | null;
   outcome: string;
   learningPoints: string;
   status: "pending" | "verified" | "rejected";
@@ -143,6 +146,9 @@ export function CaseLogsPage() {
       supervisorId: String(log.supervisorId || ""),
     });
     setCustomFields({ ...(log.customFields ?? {}) });
+    setPhotoFile(null);
+    setPhotoError(null);
+    setPhotoInputKey((k) => k + 1);
     setIsModalOpen(true);
   };
 
@@ -150,10 +156,37 @@ export function CaseLogsPage() {
   const hideUhid = true; // isDemoMode();
   const [professors, setProfessors] = React.useState<any[]>([]);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [photoFile, setPhotoFile] = React.useState<{ blob: Blob; name: string; size: number } | null>(null);
+  const [photoError, setPhotoError] = React.useState<string | null>(null);
+  const [photoPreparing, setPhotoPreparing] = React.useState(false);
+  const [photoInputKey, setPhotoInputKey] = React.useState(0);
 
   const { caseCategories, caseLogFields = [], config: deptConfig, academicLogbook } = useDepartment();
   const medicalSummaryCaseFields = Boolean(deptConfig?.enabledFeatures?.medicalSummaryCaseFields);
   const microbiologyCaseFields = Boolean(deptConfig?.enabledFeatures?.microbiologyCaseFields);
+  const caseLogPhotosEnabled = Boolean(deptConfig?.enabledFeatures?.caseLogPhotos) && !isDemoMode();
+
+  const handlePhotoSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target.files?.[0];
+    setPhotoError(null);
+    setPhotoFile(null);
+    if (!input) return;
+    setPhotoPreparing(true);
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(input.type)) {
+        throw new Error("Choose a JPG, PNG, or WebP image");
+      }
+      const { blob, size } = await compressImage(input);
+      if (size > 1024 * 1024) {
+        throw new Error("Image must be 1 MB or smaller");
+      }
+      setPhotoFile({ blob, name: input.name.replace(/\.[^.]+$/, "") + ".jpg", size });
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : "Could not read this image");
+    } finally {
+      setPhotoPreparing(false);
+    }
+  };
 
   const openNewCaseModal = React.useCallback(() => {
     setSelectedLog(null);
@@ -166,6 +199,9 @@ export function CaseLogsPage() {
     setEditLogId(null);
     setEditLogRemarks(null);
     setEditLogStatus(null);
+    setPhotoFile(null);
+    setPhotoError(null);
+    setPhotoInputKey((k) => k + 1);
     setIsModalOpen(true);
   }, [editLogId, resetVoiceState]);
 
@@ -268,15 +304,32 @@ export function CaseLogsPage() {
         ...(customFieldsPayload ? { customFields: customFieldsPayload } : {}),
       };
       
+      if (photoPreparing) return;
+      let savedId: number | undefined;
       if (editLogId) {
         await apiPatch(`/api/students/${user?.studentProfileId}/case-logs/${editLogId}`, payload);
+        savedId = editLogId;
       } else {
-        await apiPost(`/api/students/${user?.studentProfileId}/case-logs`, payload);
+        const created = await apiPost(`/api/students/${user?.studentProfileId}/case-logs`, payload);
+        savedId = created?.id;
       }
-      
+
+      if (caseLogPhotosEnabled && photoFile && savedId) {
+        try {
+          await apiPutFile(`/api/students/${user?.studentProfileId}/case-logs/${savedId}/file`, photoFile.blob, photoFile.name);
+        } catch (photoErr: any) {
+          await fetchLogs();
+          toast.error(photoErr?.message ? `Case saved, but photo upload failed (${photoErr.message})` : "Case saved, but photo upload failed");
+          return;
+        }
+      }
+
       await fetchLogs();
       setForm({ ...emptyForm, date: todayForInput() });
       setCustomFields({});
+      setPhotoFile(null);
+      setPhotoError(null);
+      setPhotoInputKey((k) => k + 1);
       setIsModalOpen(false);
       setEditLogId(null);
       setEditLogRemarks(null);
@@ -577,6 +630,20 @@ export function CaseLogsPage() {
                 </Select>
               </Field>
               </div>
+              {caseLogPhotosEnabled && (
+                <Field label="Photo (JPG, PNG, WebP, up to 1 MB)">
+                  <Input
+                    key={photoInputKey}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handlePhotoSelect}
+                    disabled={isSubmitting || photoPreparing}
+                  />
+                  {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
+                  {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
+                  {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
+                </Field>
+              )}
               <ResponsiveModalFooter data-tour="caselog-submit-actions" className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}><span className="md:hidden">Cancel</span><span className="hidden md:inline">Save draft</span></Button></ResponsiveModalClose>
                 <Button 
@@ -728,6 +795,11 @@ export function CaseLogsPage() {
                         <Button variant="ghost" size="sm" className="min-h-[44px]" onClick={() => setSelectedLog(log)}>
                           <Eye className="mr-1.5 h-4 w-4" /> Details
                         </Button>
+                        {log.photoFileType && user?.studentProfileId && (
+                          <Button variant="ghost" size="sm" className="min-h-[44px] text-forest" onClick={() => openCaseLogPhoto(user.studentProfileId!, log.id).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                            View photo ↗
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -795,6 +867,11 @@ export function CaseLogsPage() {
                           </>
                         ) : null}
                         <Button variant="ghost" size="sm" onClick={() => setSelectedLog(log)}><Eye className="h-4 w-4" /> Details</Button>
+                        {log.photoFileType && user?.studentProfileId && (
+                          <button type="button" className="text-xs font-medium text-forest hover:underline" onClick={() => openCaseLogPhoto(user.studentProfileId!, log.id).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                            View photo ↗
+                          </button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -851,6 +928,13 @@ export function CaseLogsPage() {
                   </>
                 )}
                 <LogCustomFieldValues fields={caseLogFields} values={selectedLog.customFields} />
+                {selectedLog.photoFileType && user?.studentProfileId && (
+                  <div>
+                    <button type="button" className="text-xs font-medium text-forest hover:underline" onClick={() => openCaseLogPhoto(user.studentProfileId!, selectedLog.id).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                      View photo ↗
+                    </button>
+                  </div>
+                )}
                 {selectedLog.status === "rejected" ? (
                   <div className="rounded-2xl border border-status-border bg-status p-4 space-y-3">
                     <div>

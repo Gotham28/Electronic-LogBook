@@ -275,15 +275,14 @@ export async function apiGetBlob(path: string): Promise<Blob> {
   return response.blob();
 }
 
-/** Fetch a certificate file with the caller's credentials and open it in a new tab. Throws on failure. */
-export async function openCertificateFile(studentId: number | string, certId: string): Promise<void> {
+async function openProtectedFile(apiPath: string): Promise<void> {
   // Open the tab synchronously (inside the click) so popup blockers allow it, then point it at the blob.
   // window.open(..., "noopener") returns null, which would lose the tab handle; clearing opener on the
   // blank tab gives the same isolation (the opened page cannot reach back to this one).
   const tab = window.open("", "_blank");
   if (tab) tab.opener = null;
   try {
-    const blob = await apiGetBlob(`/api/students/${studentId}/certifications/${certId}/file`);
+    const blob = await apiGetBlob(apiPath);
     const url = URL.createObjectURL(blob);
     if (tab) tab.location.href = url;
     else window.open(url, "_blank");
@@ -292,6 +291,21 @@ export async function openCertificateFile(studentId: number | string, certId: st
     tab?.close();
     throw err;
   }
+}
+
+/** Fetch a certificate file with the caller's credentials and open it in a new tab. Throws on failure. */
+export function openCertificateFile(studentId: number | string, certId: string): Promise<void> {
+  return openProtectedFile(`/api/students/${studentId}/certifications/${certId}/file`);
+}
+
+/** Fetch a case log photo with the caller's credentials and open it in a new tab. Throws on failure. */
+export function openCaseLogPhoto(studentId: number | string, logId: number | string): Promise<void> {
+  return openProtectedFile(`/api/students/${studentId}/case-logs/${logId}/file`);
+}
+
+/** Fetch a conference photo with the caller's credentials and open it in a new tab. Throws on failure. */
+export function openConferenceFile(studentId: number | string, logId: number | string): Promise<void> {
+  return openProtectedFile(`/api/students/${studentId}/conference-logs/${logId}/file`);
 }
 
 export type NameChangeEmailStatus = "queued" | "processing" | "waiting_for_hod" | "waiting_for_subject"

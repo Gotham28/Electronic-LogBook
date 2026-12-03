@@ -1,7 +1,8 @@
 import * as React from "react";
 import { CheckCircle2, Clock, MapPin, PlusCircle, Loader2, Presentation, Edit3 } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
+import { apiGet, apiPost, apiPatch, apiPutFile, openConferenceFile } from "@/lib/apiClient";
+import { compressImage } from "@/lib/compressImage";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
@@ -39,10 +40,37 @@ export function ConferencesPage() {
   const user = React.useMemo(() => getCurrentUser(), []);
   const { config, conferenceLevels, academicLogbook } = useDepartment();
   const isConferenceDateRange = Boolean(config?.enabledFeatures?.conferenceDateRange);
+  const conferencePhotosEnabled = Boolean(config?.enabledFeatures?.conferencePhotos) && !isDemoMode();
   const [fromDate, setFromDate] = React.useState(todayForInput());
   const [toDate, setToDate] = React.useState(todayForInput());
   const [professors, setProfessors] = React.useState<any[]>([]);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [photoFile, setPhotoFile] = React.useState<{ blob: Blob; name: string; size: number } | null>(null);
+  const [photoError, setPhotoError] = React.useState<string | null>(null);
+  const [photoPreparing, setPhotoPreparing] = React.useState(false);
+  const [photoInputKey, setPhotoInputKey] = React.useState(0);
+
+  const handlePhotoSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target.files?.[0];
+    setPhotoError(null);
+    setPhotoFile(null);
+    if (!input) return;
+    setPhotoPreparing(true);
+    try {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(input.type)) {
+        throw new Error("Choose a JPG, PNG, or WebP image");
+      }
+      const { blob, size } = await compressImage(input);
+      if (size > 1024 * 1024) {
+        throw new Error("Image must be 1 MB or smaller");
+      }
+      setPhotoFile({ blob, name: input.name.replace(/\.[^.]+$/, "") + ".jpg", size });
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : "Could not read this image");
+    } finally {
+      setPhotoPreparing(false);
+    }
+  };
 
   const resetCreateForm = React.useCallback(() => {
     publishArogyaContext(null);
@@ -60,6 +88,9 @@ export function ConferencesPage() {
     setFromDate(todayForInput());
     setToDate(todayForInput());
     setEditLogId(null);
+    setPhotoFile(null);
+    setPhotoError(null);
+    setPhotoInputKey((k) => k + 1);
   }, []);
 
   useLogCreateIntent(["conference"], () => {
@@ -134,15 +165,32 @@ export function ConferencesPage() {
         supervisorId: form.supervisorId === "none" ? null : form.supervisorId || null,
       };
       
+      if (photoPreparing) return;
+      let savedId: number | undefined;
       if (editLogId) {
         await apiPatch(`/api/students/${user?.studentProfileId}/conference-logs/${editLogId}`, payload);
+        savedId = editLogId;
       } else {
-        await apiPost(`/api/students/${user?.studentProfileId}/conference-logs`, payload);
+        const created = await apiPost(`/api/students/${user?.studentProfileId}/conference-logs`, payload);
+        savedId = created?.id;
       }
-      
+
+      if (conferencePhotosEnabled && photoFile && savedId) {
+        try {
+          await apiPutFile(`/api/students/${user?.studentProfileId}/conference-logs/${savedId}/file`, photoFile.blob, photoFile.name);
+        } catch (photoErr: any) {
+          await fetchLogs();
+          toast.error(photoErr?.message ? `Conference log saved, but photo upload failed (${photoErr.message})` : "Conference log saved, but photo upload failed");
+          return;
+        }
+      }
+
       await fetchLogs();
       setOpen(false);
       setEditLogId(null);
+      setPhotoFile(null);
+      setPhotoError(null);
+      setPhotoInputKey((k) => k + 1);
       setForm({ ...form, conferenceName: "", conferenceType: "conference", level: "", category: "", location: "", certificateUrl: "", supervisorId: "" });
       setFromDate(todayForInput());
       setToDate(todayForInput());
@@ -301,6 +349,20 @@ export function ConferencesPage() {
                 <Field label="Category (optional)"><Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={160} /></Field>
               </div>
               <Field label="Certificate URL (optional)"><Input type="url" placeholder="https://" value={form.certificateUrl} onChange={(e) => setForm({ ...form, certificateUrl: e.target.value })} /></Field>
+              {conferencePhotosEnabled && (
+                <Field label="Photo / Certificate image (JPG, PNG, WebP, up to 1 MB)">
+                  <Input
+                    key={photoInputKey}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handlePhotoSelect}
+                    disabled={isSubmitting || photoPreparing}
+                  />
+                  {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
+                  {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
+                  {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
+                </Field>
+              )}
               <Field label="Reviewing faculty (optional)">
                 <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
                   <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
@@ -356,7 +418,15 @@ export function ConferencesPage() {
                     <TableCell className="font-bold">{log.number}</TableCell>
                     <TableCell>{formatLogbookDate(log.date)}</TableCell>
                     <TableCell className="uppercase text-xs font-semibold">{log.conferenceType === "cme" ? "CME" : "Conference"}</TableCell>
-                    <TableCell className="max-w-sm font-semibold">{log.conferenceName}</TableCell>
+                    <TableCell className="max-w-sm font-semibold">{log.conferenceName}
+                      {log.certificateFileType && user?.studentProfileId && (
+                        <div className="mt-0.5 text-xs font-normal">
+                          <button type="button" className="text-forest hover:underline" onClick={() => openConferenceFile(user.studentProfileId!, log.id).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                            View photo ↗
+                          </button>
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell>{log.level ? <span className="capitalize">{conferenceLevels?.find((l: any) => l.value === log.level)?.name || log.level}</span> : "—"}</TableCell>
                     <TableCell><Badge variant="outline" className="border-plum-border bg-plum-soft text-plum capitalize">{log.role}</Badge></TableCell>
                     {!config?.enabledFeatures?.hideConferenceLocation && <TableCell>{log.location ? <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{log.location}</span> : "—"}</TableCell>}
@@ -389,6 +459,9 @@ export function ConferencesPage() {
                             date: log.date, conferenceName: log.conferenceName || "", conferenceType: log.conferenceType || "conference", level: log.level || "", category: log.category || "", role: log.role || "attended",
                             location: log.location || "", certificateUrl: log.certificateUrl || "", supervisorId: log.supervisorId ? String(log.supervisorId) : "none",
                           });
+                          setPhotoFile(null);
+                          setPhotoError(null);
+                          setPhotoInputKey((k) => k + 1);
                           setOpen(true);
                         }}>
                           <Edit3 className="h-4 w-4" />

@@ -71,7 +71,7 @@ import {
 import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
 import { PostingAttachments } from "@/components/PostingAttachments";
-import { apiGet, apiPatch, apiPost, apiDelete, openCertificateFile } from "@/lib/apiClient";
+import { apiGet, apiPatch, apiPost, apiDelete, openCaseLogPhoto, openCertificateFile, openConferenceFile } from "@/lib/apiClient";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -799,7 +799,16 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                     )}
 
                     {currentItem.type === "Case Log" ? (
-                      <CaseLogDetails caseLog={currentItem as CaseLogDetailRecord} hideUhid={hideUhid} medicalSummaryCaseFields={Boolean(config?.enabledFeatures?.medicalSummaryCaseFields)} microbiologyCaseFields={microbiologyCaseFields} customFieldDefinitions={caseLogFields} />
+                      <>
+                        <CaseLogDetails caseLog={currentItem as CaseLogDetailRecord} hideUhid={hideUhid} medicalSummaryCaseFields={Boolean(config?.enabledFeatures?.medicalSummaryCaseFields)} microbiologyCaseFields={microbiologyCaseFields} customFieldDefinitions={caseLogFields} />
+                        {currentItem.photoFileType && (
+                          <p className="text-xs font-medium">
+                            <button type="button" className="text-forest hover:underline" onClick={() => openCaseLogPhoto(currentItem.studentId, currentItem.dbId).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                              View photo ↗
+                            </button>
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
                         <h4 className="text-xs font-semibold uppercase text-helper">Submission Details</h4>
@@ -837,6 +846,13 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                         )}
                         {currentItem.type === "Conference" && currentItem.certificateUrl && (
                           <p className="text-xs text-soft-ink font-medium overflow-hidden text-ellipsis whitespace-nowrap">Certificate: <a href={currentItem.certificateUrl} target="_blank" rel="noopener noreferrer" className="text-forest hover:underline">{currentItem.certificateUrl}</a></p>
+                        )}
+                        {currentItem.type === "Conference" && currentItem.certificateFileType && (
+                          <p className="text-xs font-medium">
+                            <button type="button" className="text-forest hover:underline" onClick={() => openConferenceFile(currentItem.studentId, currentItem.dbId).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+                              View photo ↗
+                            </button>
+                          </p>
                         )}
                       </div>
                     )}

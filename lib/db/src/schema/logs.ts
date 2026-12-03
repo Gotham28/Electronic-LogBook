@@ -30,6 +30,10 @@ export const caseLogsTable = pgTable("case_logs", {
   facultyGrade: text("faculty_grade"),
   reviewedBy: integer("reviewed_by").references(() => usersTable.id),
   reviewedAt: timestamp("reviewed_at"),
+  photoFileKey: text("photo_file_key").unique(),
+  photoFileType: text("photo_file_type"),
+  photoFileSize: integer("photo_file_size"),
+  photoFileName: text("photo_file_name"),
   deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

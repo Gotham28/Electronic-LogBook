@@ -1,7 +1,7 @@
 import {departmentCompletion} from "../lib/department-completion.js";
 import { departmentPolicy } from "../lib/completion-policy.js";
 import express, { Router, type IRouter } from "express";
-import { getFileStorage, newCertificateFileKey } from "../lib/file-storage.js";
+import { getFileStorage, newCaseLogPhotoKey, newCertificateFileKey, newConferenceFileKey } from "../lib/file-storage.js";
 import crypto from "crypto";
 import { 
   db, studentsTable, caseLogsTable, procedureLogsTable, 
@@ -291,10 +291,10 @@ router.get("/:studentId/logs", requireAuth, async (req, res) => {
         mentorRole: studentMatch[0].mentorRole,
         course: studentMatch[0].specialty,
       },
-      caseLogs: caseLogsRaw.map((r) => ({ ...redactPsychiatryShortCaseId(r.log), supervisorName: r.supervisorName })),
+      caseLogs: caseLogsRaw.map((r) => ({ ...withoutCasePhotoKey(redactPsychiatryShortCaseId(r.log)), supervisorName: r.supervisorName })),
       procedureLogs: procedureLogsRaw.map((r: any) => ({ ...r.log, supervisorName: r.supervisorName })),
       academicLogs: academicLogsRaw.map((r: any) => ({ ...r.log, supervisorName: r.supervisorName })),
-      conferenceLogs: conferenceLogsRaw.map((r: any) => ({ ...r.log, supervisorName: r.supervisorName })),
+      conferenceLogs: conferenceLogsRaw.map((r: any) => ({ ...withoutCertificateFileKey(r.log), supervisorName: r.supervisorName })),
       clinicalWorkLogs: clinicalWorkLogsRaw.map((r: any) => ({ ...r.log, supervisorName: r.supervisorName })),
     });
   } catch (error) {
@@ -1062,9 +1062,14 @@ router.post("/:studentId/thesis", validate(z.object({ thesisTitle: z.string().tr
 });
 
 // The internal storage key never leaves the server. File type, size and name may be returned;
-// the client works out "has a file" from certificateFileType.
+// the client works out "has a file" from certificateFileType / photoFileType.
 function withoutCertificateFileKey<T extends { certificateFileKey?: unknown }>(row: T): Omit<T, "certificateFileKey"> {
   const { certificateFileKey: _key, ...rest } = row;
+  return rest;
+}
+
+function withoutCasePhotoKey<T extends { photoFileKey?: unknown }>(row: T): Omit<T, "photoFileKey"> {
+  const { photoFileKey: _key, ...rest } = row;
   return rest;
 }
 
@@ -1218,6 +1223,229 @@ router.get("/:studentId/certifications/:certId/file", async (req, res) => {
     res.send(stored.bytes);
   } catch (error) {
     req.log.error({ certId, status: 500 }, "Error fetching certificate file");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// ── Case Log & Conference photo files (private R2 object, 1 MB JPG/PNG/WebP) ──
+const PHOTO_IMAGE_MAX_BYTES = 1024 * 1024;
+
+function detectImageFileType(b: Buffer): { type: string; ext: string } | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { type: "image/jpeg", ext: "jpg" };
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { type: "image/png", ext: "png" };
+  if (b.length >= 12 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return { type: "image/webp", ext: "webp" };
+  return null;
+}
+
+function sanitiseImageFileName(raw: unknown, fallbackBase: string, ext: string): string {
+  let name = typeof raw === "string" ? raw : "";
+  try { name = decodeURIComponent(name); } catch { /* keep the raw header value */ }
+  name = name.split(/[\\/]/).pop() ?? "";
+  name = name.replace(/[\u0000-\u001f\u007f"]/g, "").trim().slice(0, 120);
+  return name || `${fallbackBase}.${ext}`;
+}
+
+function sendInlineStoredFile(res: any, bytes: Buffer, contentType: string, fileName: string) {
+  const ascii = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/[\\"]/g, "_");
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Disposition", `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  res.setHeader("Cache-Control", "no-store");
+  res.send(bytes);
+}
+
+router.put("/:studentId/case-logs/:logId/file", requireAuth, express.raw({ type: () => true, limit: "2mb" }), async (req, res) => {
+  const rawLogId = String(req.params.logId);
+  const logId = parseInt(rawLogId, 10);
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.caseLogPhotos !== true) {
+      res.status(403).json({ message: "Case log photo uploads are not enabled for your department" });
+      return;
+    }
+    if (!Number.isSafeInteger(logId) || logId <= 0) {
+      res.status(404).json({ message: "Log not found" });
+      return;
+    }
+    const guard = await studentEditGuard(req, res, caseLogsTable, logId, studentId);
+    if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (guard.log!.deletedAt) { res.status(404).json({ message: "Log not found" }); return; }
+
+    const bytes = req.body;
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0) { res.status(400).json({ message: "No file received" }); return; }
+    const detected = detectImageFileType(bytes);
+    if (!detected) { res.status(415).json({ message: "Only JPG, PNG, or WebP images are accepted" }); return; }
+    if (bytes.length > PHOTO_IMAGE_MAX_BYTES) { res.status(413).json({ message: "Image must be 1 MB or smaller" }); return; }
+
+    const storage = getFileStorage();
+    const key = newCaseLogPhotoKey();
+    const previousKey: string | null = guard.log!.photoFileKey ?? null;
+    await storage.put(key, bytes, detected.type);
+    const removeNewObject = async () => {
+      try { await storage.delete(key); } catch { req.log.error({ logId, status: 500 }, "Case log photo cleanup failed"); }
+    };
+    let updated;
+    try {
+      [updated] = await db.update(caseLogsTable).set({
+        photoFileKey: key,
+        photoFileType: detected.type,
+        photoFileSize: bytes.length,
+        photoFileName: sanitiseImageFileName(req.headers["x-file-name"], "case-photo", detected.ext),
+      }).where(and(
+        eq(caseLogsTable.id, logId),
+        eq(caseLogsTable.studentId, studentId),
+        isNull(caseLogsTable.deletedAt),
+        eq(caseLogsTable.status, guard.log!.status),
+        previousKey === null ? isNull(caseLogsTable.photoFileKey) : eq(caseLogsTable.photoFileKey, previousKey),
+      )).returning();
+    } catch (dbError) {
+      await removeNewObject();
+      throw dbError;
+    }
+    if (!updated) {
+      await removeNewObject();
+      res.status(409).json({ message: "This case log changed while uploading. Please try again." });
+      return;
+    }
+    if (previousKey) {
+      try { await storage.delete(previousKey); } catch { req.log.error({ logId, status: 500 }, "Previous case log photo delete failed"); }
+    }
+    res.json(withoutCasePhotoKey(redactPsychiatryShortCaseId(updated)));
+  } catch {
+    req.log.error({ logId: Number.isSafeInteger(logId) ? logId : undefined, status: 500 }, "Error uploading case log photo");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+router.get("/:studentId/case-logs/:logId/file", requireAuth, async (req, res) => {
+  const rawLogId = String(req.params.logId);
+  const logId = parseInt(rawLogId, 10);
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    if (!Number.isSafeInteger(logId) || logId <= 0) {
+      res.status(404).json({ message: "Case log photo not found" });
+      return;
+    }
+    const [row] = await db.select({
+      supervisorId: caseLogsTable.supervisorId,
+      key: caseLogsTable.photoFileKey,
+      type: caseLogsTable.photoFileType,
+      name: caseLogsTable.photoFileName,
+    }).from(caseLogsTable)
+      .where(and(eq(caseLogsTable.id, logId), eq(caseLogsTable.studentId, studentId), isNull(caseLogsTable.deletedAt)))
+      .limit(1);
+    if (!row) { res.status(404).json({ message: "Case log photo not found" }); return; }
+
+    const caller = req.user!;
+    if (caller.role === "professor" && row.supervisorId !== caller.id) {
+      res.status(403).json({ message: "Case log is outside your access scope" });
+      return;
+    }
+    if (!row.key || !row.type) { res.status(404).json({ message: "Case log photo not found" }); return; }
+
+    const stored = await getFileStorage().get(row.key);
+    if (!stored) { res.status(404).json({ message: "Case log photo not found" }); return; }
+    sendInlineStoredFile(res, stored.bytes, row.type, row.name ?? "case-photo");
+  } catch {
+    req.log.error({ logId: Number.isSafeInteger(logId) ? logId : undefined, status: 500 }, "Error fetching case log photo");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+router.put("/:studentId/conference-logs/:logId/file", requireAuth, express.raw({ type: () => true, limit: "2mb" }), async (req, res) => {
+  const rawLogId = String(req.params.logId);
+  const logId = parseInt(rawLogId, 10);
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.conferencePhotos !== true) {
+      res.status(403).json({ message: "Conference photo uploads are not enabled for your department" });
+      return;
+    }
+    if (!Number.isSafeInteger(logId) || logId <= 0) {
+      res.status(404).json({ message: "Log not found" });
+      return;
+    }
+    const guard = await studentEditGuard(req, res, conferencesTable, logId, studentId, (log) => log.status === "pending");
+    if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+
+    const bytes = req.body;
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0) { res.status(400).json({ message: "No file received" }); return; }
+    const detected = detectImageFileType(bytes);
+    if (!detected) { res.status(415).json({ message: "Only JPG, PNG, or WebP images are accepted" }); return; }
+    if (bytes.length > PHOTO_IMAGE_MAX_BYTES) { res.status(413).json({ message: "Image must be 1 MB or smaller" }); return; }
+
+    const storage = getFileStorage();
+    const key = newConferenceFileKey();
+    const previousKey: string | null = guard.log!.certificateFileKey ?? null;
+    await storage.put(key, bytes, detected.type);
+    const removeNewObject = async () => {
+      try { await storage.delete(key); } catch { req.log.error({ logId, status: 500 }, "Conference photo cleanup failed"); }
+    };
+    let updated;
+    try {
+      [updated] = await db.update(conferencesTable).set({
+        certificateFileKey: key,
+        certificateFileType: detected.type,
+        certificateFileSize: bytes.length,
+        certificateFileName: sanitiseImageFileName(req.headers["x-file-name"], "conference-photo", detected.ext),
+      }).where(and(
+        eq(conferencesTable.id, logId),
+        eq(conferencesTable.studentId, studentId),
+        eq(conferencesTable.status, "pending"),
+        previousKey === null ? isNull(conferencesTable.certificateFileKey) : eq(conferencesTable.certificateFileKey, previousKey),
+      )).returning();
+    } catch (dbError) {
+      await removeNewObject();
+      throw dbError;
+    }
+    if (!updated) {
+      await removeNewObject();
+      res.status(409).json({ message: "This conference log changed while uploading. Please try again." });
+      return;
+    }
+    if (previousKey) {
+      try { await storage.delete(previousKey); } catch { req.log.error({ logId, status: 500 }, "Previous conference photo delete failed"); }
+    }
+    res.json(withoutCertificateFileKey(updated));
+  } catch {
+    req.log.error({ logId: Number.isSafeInteger(logId) ? logId : undefined, status: 500 }, "Error uploading conference photo");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+router.get("/:studentId/conference-logs/:logId/file", requireAuth, async (req, res) => {
+  const rawLogId = String(req.params.logId);
+  const logId = parseInt(rawLogId, 10);
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    if (!Number.isSafeInteger(logId) || logId <= 0) {
+      res.status(404).json({ message: "Conference photo not found" });
+      return;
+    }
+    const [row] = await db.select({
+      supervisorId: conferencesTable.supervisorId,
+      key: conferencesTable.certificateFileKey,
+      type: conferencesTable.certificateFileType,
+      name: conferencesTable.certificateFileName,
+    }).from(conferencesTable)
+      .where(and(eq(conferencesTable.id, logId), eq(conferencesTable.studentId, studentId)))
+      .limit(1);
+    if (!row) { res.status(404).json({ message: "Conference photo not found" }); return; }
+
+    const caller = req.user!;
+    if (caller.role === "professor" && row.supervisorId !== caller.id) {
+      res.status(403).json({ message: "Conference log is outside your access scope" });
+      return;
+    }
+    if (!row.key || !row.type) { res.status(404).json({ message: "Conference photo not found" }); return; }
+
+    const stored = await getFileStorage().get(row.key);
+    if (!stored) { res.status(404).json({ message: "Conference photo not found" }); return; }
+    sendInlineStoredFile(res, stored.bytes, row.type, row.name ?? "conference-photo");
+  } catch {
+    req.log.error({ logId: Number.isSafeInteger(logId) ? logId : undefined, status: 500 }, "Error fetching conference photo");
     res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -1634,7 +1862,7 @@ router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema,
       customFields: shortCaseCustomFields ?? normalizedCustomFields,
       status: "pending"
     }).returning();
-    res.status(201).json(redactPsychiatryShortCaseId(inserted));
+    res.status(201).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(inserted)));
   } catch {
     res.status(500).json({ message: "Internal server error" });
   }
@@ -1851,7 +2079,7 @@ router.post("/:studentId/conference-logs", validate(z.object({ supervisorId: idS
     const [inserted] = await db.insert(conferencesTable).values({
       studentId, supervisorId: supervisorIdNum, conferenceName, conferenceType, role, date, level, category, location, certificateUrl, status: "pending"
     }).returning();
-    res.status(201).json(inserted);
+    res.status(201).json(withoutCertificateFileKey(inserted));
   } catch (error) {
     res.status(500).json({ message: "Internal server error" });
   }
@@ -2243,7 +2471,7 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
         isShortCase ? eq(caseLogsTable.status, currentLog.status) : undefined)).returning();
     if (!updated && isShortCase) { res.status(409).json({ message: "The short case changed. Reload it before editing." }); return; }
     if (!updated) { res.status(400).json({ message: "Log not found" }); return; }
-    res.json(redactPsychiatryShortCaseId(updated));
+    res.json(withoutCasePhotoKey(redactPsychiatryShortCaseId(updated)));
   } catch { res.status(500).json({ message: "Internal server error" }); }
 });
 
@@ -2466,7 +2694,7 @@ router.patch("/:studentId/conference-logs/:logId", requireAuth, validate(z.objec
     const [updated] = await db.update(conferencesTable).set(req.body)
       .where(and(eq(conferencesTable.id, logId), eq(conferencesTable.studentId, studentId), eq(conferencesTable.status, "pending"))).returning();
     if (!updated) { res.status(400).json({ message: "Log no longer pending or not found" }); return; }
-    res.json(updated);
+    res.json(withoutCertificateFileKey(updated));
   } catch (error) { res.status(500).json({ message: "Internal server error" }); }
 });
 

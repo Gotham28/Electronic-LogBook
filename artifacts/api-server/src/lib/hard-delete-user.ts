@@ -51,8 +51,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
     if (student) {
       const studentId = student.id;
 
-      const _cases = await tx.delete(caseLogsTable).where(eq(caseLogsTable.studentId, studentId)).returning({ id: caseLogsTable.id });
+      const _cases = await tx.delete(caseLogsTable).where(eq(caseLogsTable.studentId, studentId)).returning({ id: caseLogsTable.id, fileKey: caseLogsTable.photoFileKey });
       deletedCounts.caseLogs = _cases.length;
+      for (const row of _cases as { fileKey: string | null }[]) if (row.fileKey) certificateFileKeys.push(row.fileKey);
 
       const _procs = await tx.delete(procedureLogsTable).where(eq(procedureLogsTable.studentId, studentId)).returning({ id: procedureLogsTable.id });
       deletedCounts.procedureLogs = _procs.length;
@@ -66,8 +67,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
       const _acad = await tx.delete(academicLogsTable).where(eq(academicLogsTable.studentId, studentId)).returning({ id: academicLogsTable.id });
       deletedCounts.academicLogs = _acad.length;
 
-      const _conf = await tx.delete(conferencesTable).where(eq(conferencesTable.studentId, studentId)).returning({ id: conferencesTable.id });
+      const _conf = await tx.delete(conferencesTable).where(eq(conferencesTable.studentId, studentId)).returning({ id: conferencesTable.id, fileKey: conferencesTable.certificateFileKey });
       deletedCounts.conferences = _conf.length;
+      for (const row of _conf as { fileKey: string | null }[]) if (row.fileKey) certificateFileKeys.push(row.fileKey);
 
       const _awards = await tx.delete(awardsTable).where(eq(awardsTable.studentId, studentId)).returning({ id: awardsTable.id });
       deletedCounts.awards = _awards.length;
@@ -124,8 +126,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
       throw new HardDeleteBlockedError({ psychiatryEntries, unitChiefAssignments });
     }
 
-    const _cases = await tx.delete(caseLogsTable).where(or(eq(caseLogsTable.supervisorId, targetUserId), eq(caseLogsTable.reviewedBy, targetUserId))).returning({ id: caseLogsTable.id });
+    const _cases = await tx.delete(caseLogsTable).where(or(eq(caseLogsTable.supervisorId, targetUserId), eq(caseLogsTable.reviewedBy, targetUserId))).returning({ id: caseLogsTable.id, fileKey: caseLogsTable.photoFileKey });
     deletedCounts.caseLogs = _cases.length;
+    for (const row of _cases as { fileKey: string | null }[]) if (row.fileKey) certificateFileKeys.push(row.fileKey);
 
     const _procs = await tx.delete(procedureLogsTable).where(or(eq(procedureLogsTable.supervisorId, targetUserId), eq(procedureLogsTable.reviewedBy, targetUserId))).returning({ id: procedureLogsTable.id });
     deletedCounts.procedureLogs = _procs.length;
@@ -136,8 +139,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
     const _acad = await tx.delete(academicLogsTable).where(or(eq(academicLogsTable.supervisorId, targetUserId), eq(academicLogsTable.reviewedBy, targetUserId))).returning({ id: academicLogsTable.id });
     deletedCounts.academicLogs = _acad.length;
 
-    const _conf = await tx.delete(conferencesTable).where(or(eq(conferencesTable.supervisorId, targetUserId), eq(conferencesTable.reviewedBy, targetUserId))).returning({ id: conferencesTable.id });
+    const _conf = await tx.delete(conferencesTable).where(or(eq(conferencesTable.supervisorId, targetUserId), eq(conferencesTable.reviewedBy, targetUserId))).returning({ id: conferencesTable.id, fileKey: conferencesTable.certificateFileKey });
     deletedCounts.conferences = _conf.length;
+    for (const row of _conf as { fileKey: string | null }[]) if (row.fileKey) certificateFileKeys.push(row.fileKey);
 
     // A former HOD demoted to professor can still be the supervisor on awards.
     const _awards = await tx.delete(awardsTable).where(eq(awardsTable.supervisorId, targetUserId)).returning({ id: awardsTable.id });

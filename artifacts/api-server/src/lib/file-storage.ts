@@ -38,6 +38,14 @@ export function newCertificateFileKey(): string {
   return `certificates/${randomUUID()}`;
 }
 
+export function newCaseLogPhotoKey(): string {
+  return `case-logs/${randomUUID()}`;
+}
+
+export function newConferenceFileKey(): string {
+  return `conferences/${randomUUID()}`;
+}
+
 export function createR2Storage(config: StorageConfig): FileStorage {
   const client = new S3Client({
     region: "auto",

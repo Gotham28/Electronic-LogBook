@@ -582,6 +582,9 @@ router.get("/:professorId/review-queue", async (req, res) => {
         outcome: c.log.outcome,
         learningPoints: c.log.learningPoints,
         category: c.log.category,
+        photoFileType: c.log.photoFileType,
+        photoFileSize: c.log.photoFileSize,
+        photoFileName: c.log.photoFileName,
         status: c.log.status
       })),
       ...procedures.map(p => ({
@@ -645,6 +648,9 @@ router.get("/:professorId/review-queue", async (req, res) => {
         category: c.log.category,
         location: c.log.location,
         certificateUrl: c.log.certificateUrl,
+        certificateFileType: c.log.certificateFileType,
+        certificateFileSize: c.log.certificateFileSize,
+        certificateFileName: c.log.certificateFileName,
         detail: c.log.role === "presented" ? "Presented" : "Attended",
         status: c.log.status
       })),

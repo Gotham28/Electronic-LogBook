@@ -161,7 +161,15 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
       return;
     }
 
-    res.json(logType === "case" ? redactPsychiatryShortCaseId(updatedRows[0]) : updatedRows[0]);
+    let responseRow = updatedRows[0];
+    if (logType === "case") {
+      const { photoFileKey: _photoKey, ...rest } = redactPsychiatryShortCaseId(responseRow);
+      responseRow = rest;
+    } else if (logType === "conference") {
+      const { certificateFileKey: _certKey, ...rest } = responseRow;
+      responseRow = rest;
+    }
+    res.json(responseRow);
   } catch (error) {
     req.log.error({ logType: req.params.logType, logId: req.params.logId, status: 500 }, "Error updating log review status");
     res.status(500).json({ message: "Internal server error" });

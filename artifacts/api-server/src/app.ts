@@ -66,6 +66,8 @@ app.use(cookieParser());
 // The write routes that carry raw file bytes (route-level express.raw, real type sniffed server-side).
 // Only the JSON content-type requirement is waived for them; the Origin and cookie checks below still apply.
 const CERTIFICATE_FILE_UPLOAD = /^\/api\/students\/[^/]+\/certifications\/[^/]+\/file$/;
+const CASE_LOG_PHOTO_UPLOAD = /^\/api\/students\/[^/]+\/case-logs\/[^/]+\/file$/;
+const CONFERENCE_FILE_UPLOAD = /^\/api\/students\/[^/]+\/conference-logs\/[^/]+\/file$/;
 const POSTING_ATTACHMENT_UPLOAD = /^\/api\/students\/[^/]+\/postings\/[^/]+\/attachments\/?$/;
 const VOICE_LOG_EXTRACT = /^\/api\/students\/[^/]+\/voice-log\/extract$/;
 app.use((req, res, next) => {
@@ -73,9 +75,11 @@ app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const isCertificateFileUpload = req.method === "PUT" && CERTIFICATE_FILE_UPLOAD.test(req.path);
+    const isCaseLogPhotoUpload = req.method === "PUT" && CASE_LOG_PHOTO_UPLOAD.test(req.path);
+    const isConferenceFileUpload = req.method === "PUT" && CONFERENCE_FILE_UPLOAD.test(req.path);
     const isVoiceLogExtract = req.method === "POST" && VOICE_LOG_EXTRACT.test(req.path);
     const isPostingAttachmentUpload = req.method === "POST" && POSTING_ATTACHMENT_UPLOAD.test(req.path);
-    if (!isCertificateFileUpload && !isVoiceLogExtract && !isPostingAttachmentUpload && !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
+    if (!isCertificateFileUpload && !isCaseLogPhotoUpload && !isConferenceFileUpload && !isVoiceLogExtract && !isPostingAttachmentUpload && !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
       res.status(415).json({ message: "Use application/json" }); return;
     }
     const origin = req.headers.origin;
