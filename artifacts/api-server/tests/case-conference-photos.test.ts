@@ -153,7 +153,7 @@ test("migration 0045 enables caseLogPhotos and conferencePhotos for source Micro
          (102, '{}'::jsonb)`,
     );
     const { readFile } = await import("node:fs/promises");
-    const sql0045 = await readFile(new URL("../../../lib/db/migrations/0045_case_and_conference_photo_uploads.sql", import.meta.url), "utf8");
+    const sql0045 = await readFile(new URL("../../../lib/db/migrations/0046_case_and_conference_photo_uploads.sql", import.meta.url), "utf8");
     const doBlock = sql0045.slice(sql0045.indexOf("DO $$"));
     await pg.exec(doBlock);
 

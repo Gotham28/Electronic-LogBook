@@ -137,7 +137,7 @@ test("SEC-36: DELETE /admin/users/:id — nonexistent id and cross-department id
   assert.equal(correctOwner.status, 200);
 });
 
-test("SEC-37: POST /payments/verify — nonexistent order id and wrong-owner order id return the same 403", async () => {
+test("SEC-37: POST /payments/verify — nonexistent order id and wrong-owner order id return the same 403", async (t) => {
   process.env.RAZORPAY_KEY_ID = "sec37-test-key-id";
   process.env.RAZORPAY_KEY_SECRET = "sec37-test-key-secret";
 
@@ -164,6 +164,13 @@ test("SEC-37: POST /payments/verify — nonexistent order id and wrong-owner ord
     { razorpay_order_id: "sec37-does-not-exist", razorpay_payment_id: "irrelevant", razorpay_signature: "irrelevant" });
 
   const paymentId = "sec37-payment-id";
+  const fixtureFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (input: RequestInfo | URL, options?: RequestInit) => {
+    if (input === `https://api.razorpay.com/v1/payments/${paymentId}`) {
+      return Promise.resolve(Response.json({ id: paymentId, order_id: "sec37-mine", amount: 100000, currency: "INR", status: "captured" }));
+    }
+    return fixtureFetch(input, options);
+  });
   const signature = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET).update(`sec37-mine|${paymentId}`).digest("hex");
   const correctOwner = await request(runtime.base, verifyPath, requester, "POST",
     { razorpay_order_id: "sec37-mine", razorpay_payment_id: paymentId, razorpay_signature: signature });

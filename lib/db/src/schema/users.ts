@@ -41,6 +41,7 @@ export const usersTable = pgTable("users", {
   departmentId: integer("department_id").references(() => departmentsTable.id),
   avatarUrl: text("avatar_url"),
   sessionVersion: integer("session_version").notNull().default(0),
+  accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("users_one_approved_hod_per_department").on(table.departmentId)

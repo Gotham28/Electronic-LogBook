@@ -1,9 +1,9 @@
 import { Router } from "express";
 import crypto from "node:crypto";
 import { db, paymentsTable } from "@workspace/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
-import { notifyCurrentHodOfPaidStudent } from "../lib/student-notifications.js";
+import { finalizePayment } from "../lib/payment-finalize.js";
 
 const router = Router();
 
@@ -81,37 +81,18 @@ router.post("/webhook", async (req, res) => {
   const amount: number = entity.amount;
 
   try {
-    const [row] = await db.select().from(paymentsTable).where(eq(paymentsTable.razorpayOrderId, orderId)).limit(1);
-    if (!row) {
-      logger.warn({ event, eventId, orderId, status: 200 }, "Razorpay webhook: order not found");
-      res.sendStatus(200);
-      return;
-    }
-
     if (event === "payment.captured") {
-      if (amount !== row.amountPaise) {
-        logger.warn({ event, eventId, orderId, status: 200, receivedAmountPaise: amount, expectedAmountPaise: row.amountPaise },
-          "Razorpay webhook: captured amount does not match stored order amount");
+      const currency: unknown = entity.currency;
+      const paidAt = new Date(typeof payload.created_at === "number" ? payload.created_at * 1000 : NaN);
+      if (typeof currency !== "string" || !Number.isFinite(paidAt.getTime())) {
+        logger.warn({ eventId, orderId, status: 200 }, "Razorpay webhook: missing capture currency or time");
         res.sendStatus(200);
         return;
       }
-      // Razorpay allows retrying payment against the same order_id, so a prior payment.failed
-      // must not permanently strand the row - a declined card followed by a successful one is
-      // payment.failed then payment.captured for the same order_id. 'paid' is excluded (never
-      // reprocess an already-paid row) and 'refunded' is excluded (never silently resurrect a
-      // refunded payment back to paid) - inArray only, no "status != 'paid'" shortcut.
-      const [updated] = await db.update(paymentsTable).set({ status: "paid", razorpayPaymentId: paymentId, updatedAt: new Date() })
-        .where(and(eq(paymentsTable.razorpayOrderId, orderId), inArray(paymentsTable.status, ["created", "failed"])))
-        .returning({ id: paymentsTable.id });
-      if (updated) {
-        try {
-          await notifyCurrentHodOfPaidStudent(row.userId);
-          logger.info({ event, eventId, orderId, status: 200 }, "HOD student approval request email accepted after payment");
-        } catch {
-          logger.error({ event, eventId, orderId, status: 200 }, "HOD student approval request email failed after payment");
-        }
+      const result = await finalizePayment({ orderId, paymentId, amount, currency, paidAt });
+      if (result.status !== "paid") {
+        logger.warn({ eventId, orderId, status: 200 }, "Razorpay webhook: capture could not be matched to an eligible order");
       }
-      logger.info({ event, eventId, orderId, status: 200 }, "Razorpay webhook: processed");
       res.sendStatus(200);
       return;
     }
@@ -122,18 +103,13 @@ router.post("/webhook", async (req, res) => {
     logger.info({ event, eventId, orderId, status: 200 }, "Razorpay webhook: processed");
     res.sendStatus(200);
   } catch (error) {
-    // Never surface a non-2xx to Razorpay for a database error: it triggers retries and, after
-    // 24 hours of failures, Razorpay disables the webhook outright. The row simply stays at its
-    // previous status, which the browser /verify path already handles safely. No error object,
-    // payload, or stack trace is logged - only these four fields.
     if (postgresErrorCode(error) === "23505") {
-      // payments_one_paid_per_user rejected this write: the user already has a 'paid' row and
-      // this capture could not be recorded against a second one. This is not a transient
-      // blip - it means the user was charged twice and only one charge is on record.
       logger.error({ event, eventId, orderId, status: 200 },
-        "Razorpay webhook: duplicate paid row for this user, capture could not be recorded, MANUAL RECONCILIATION REQUIRED");
+        "Razorpay webhook: payment ID is already recorded on another order, manual reconciliation required");
     } else {
-      logger.error({ event, eventId, orderId, status: 200 }, "Razorpay webhook: database operation failed");
+      logger.error({ event, eventId, orderId, status: 503 }, "Razorpay webhook: database operation failed");
+      res.sendStatus(503);
+      return;
     }
     res.sendStatus(200);
   }

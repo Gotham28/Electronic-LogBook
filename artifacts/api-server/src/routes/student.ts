@@ -12,6 +12,7 @@ import { eq, and, or, desc, count, sql, isNull, aliasedTable, inArray } from "dr
 import { splitLeaveDaysByYear } from "../lib/leave.js";
 import { requireAuth, requireRole, requireDepartment } from "../middlewares/auth.js";
 import { studentAccess } from "../middlewares/student-access.js";
+import { rejectExpiredResidentWrite, requireResidentWriteAccess } from "../middlewares/subscription-expiry.js";
 import { z } from "zod";
 import { dateOrRangeSchema, dateSchema, idSchema, nameSchema, validate } from "../lib/validation.js";
 import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
@@ -544,7 +545,7 @@ router.get("/:studentId/postings", async (req, res) => {
   }
 });
 
-router.post("/:studentId/postings", validate(z.object({ ward: nameSchema, startDate: dateSchema, endDate: dateSchema,
+router.post("/:studentId/postings", requireResidentWriteAccess, validate(z.object({ ward: nameSchema, startDate: dateSchema, endDate: dateSchema,
   supervisorId: idSchema.optional().nullable() }).strict().refine((v) => v.endDate >= v.startDate, "End date must be on or after start date")), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
@@ -740,7 +741,7 @@ router.get("/:studentId/attendance", requireAuth, async (req, res) => {
     res.status(500).json({ message: "Internal server error" });
   }
 });
-router.post("/:studentId/leave-records", validate(z.object({ startDate: dateSchema, endDate: dateSchema,
+router.post("/:studentId/leave-records", requireResidentWriteAccess, validate(z.object({ startDate: dateSchema, endDate: dateSchema,
   leaveType: z.string().trim().min(1),
   reason: z.string().trim().min(1).max(4000) }).strict().refine((v) => v.endDate >= v.startDate, "End date must be on or after start date")), async (req, res) => {
   try {
@@ -1045,7 +1046,7 @@ router.get("/:studentId/thesis", async (req, res) => {
 
 
 const optionalDate = z.union([dateSchema, z.literal(""), z.null()]).transform((v) => v || null);
-router.post("/:studentId/thesis", validate(z.object({ thesisTitle: z.string().trim().min(1).max(4000), guideId: idSchema,
+router.post("/:studentId/thesis", requireResidentWriteAccess, validate(z.object({ thesisTitle: z.string().trim().min(1).max(4000), guideId: idSchema,
   coGuideId: idSchema.nullable(), protocolSubmissionDate: optionalDate, iecClearanceDate: optionalDate,
   dataCollectionStartDate: optionalDate, dataCollectionEndDate: optionalDate, submissionDate: optionalDate }).strict()), async (req, res) => {
   const body = req.body;
@@ -1100,7 +1101,7 @@ router.get("/:studentId/certifications", async (req, res) => {
   }
 });
 
-router.post("/:studentId/certifications", validate(z.object({ title: nameSchema, provider: nameSchema, issueDate: dateSchema,
+router.post("/:studentId/certifications", requireResidentWriteAccess, validate(z.object({ title: nameSchema, provider: nameSchema, issueDate: dateSchema,
   expiryDate: dateSchema, certificateUrl: z.string().url().max(2000).refine((value) => new URL(value).protocol === "https:", "Use an HTTPS URL").optional()
 }).strict().refine((v) => v.expiryDate >= v.issueDate, "Expiry must be on or after issue date")), async (req, res) => {
   const [row] = await db.insert(certificationsTable).values({ ...req.body, studentId: Number(req.params.studentId),
@@ -1138,6 +1139,7 @@ router.put("/:studentId/certifications/:certId/file", requireAuth, express.raw({
     if (!isUuid(certId)) { res.status(404).json({ message: "Log not found" }); return; }
     const guard = await studentEditGuard(req, res, certificationsTable, certId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     // Same statuses as PATCH /certifications/:certId, which only updates pending rows.
     if (guard.log!.status !== "pending") { res.status(400).json({ message: "Only pending certificates can be changed" }); return; }
 
@@ -1789,7 +1791,7 @@ const caseCustomFieldsInputSchema = z
   .refine((val) => Object.keys(val).length <= 40, "At most 40 custom fields are allowed")
   .optional();
 
-router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema, date: dateSchema, patientAge: nameSchema,
+router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema, date: dateSchema, patientAge: nameSchema,
   patientGender: z.enum(["male", "female", "other"]), diagnosisFinal: z.string().trim().min(1).max(8000),
   patientUhid: optionalText, chiefComplaints: optionalText, diagnosisProvisional: optionalText, history: optionalText,
   examination: optionalText, investigations: optionalText, differentialDiagnosis: optionalText, managementPlan: optionalText,
@@ -1868,7 +1870,7 @@ router.post("/:studentId/case-logs", validate(z.object({ supervisorId: idSchema,
   }
 });
 
-router.post("/:studentId/procedure-logs", validate(z.object({
+router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z.object({
   supervisorId: idSchema,
   procedureGroup: nameSchema.optional(),
   procedureName: nameSchema,
@@ -2020,7 +2022,7 @@ router.post("/:studentId/procedure-logs", validate(z.object({
   }
 });
 
-router.post("/:studentId/academic-logs", validate(z.object({ supervisorId: idSchema, activityType: nameSchema,
+router.post("/:studentId/academic-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema, activityType: nameSchema,
   topic: z.string().trim().min(1).max(4000), date: dateSchema, presenter: optionalText,
   presentationType: z.string().max(160).nullable().optional(),
   description: z.string().max(20000).optional() }).strict()), async (req, res) => {
@@ -2059,7 +2061,7 @@ router.post("/:studentId/academic-logs", validate(z.object({ supervisorId: idSch
   }
 });
 
-router.post("/:studentId/conference-logs", validate(z.object({ supervisorId: idSchema.optional().nullable(), conferenceName: nameSchema,
+router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema.optional().nullable(), conferenceName: nameSchema,
   conferenceType: z.enum(["conference", "cme"]).default("conference"), level: optionalText.nullable(), category: optionalText.nullable(),
   role: z.enum(["attended", "presented"]), date: dateOrRangeSchema, location: optionalText.nullable(),
   certificateUrl: optionalText.nullable() }).strict()), async (req, res) => {
@@ -2109,6 +2111,8 @@ router.delete("/:studentId/case-logs/:logId", requireAuth, async (req, res) => {
       return;
     }
 
+    if (rejectExpiredResidentWrite(req, res)) return;
+
     if (log.status !== "pending") {
       res.status(400).json({ message: "Only pending logs can be deleted" });
       return;
@@ -2145,6 +2149,8 @@ router.delete("/:studentId/procedure-logs/:logId", requireAuth, async (req, res)
       res.status(404).json({ message: "Log not found" });
       return;
     }
+
+    if (rejectExpiredResidentWrite(req, res)) return;
 
     if (log.status !== "pending") {
       res.status(400).json({ message: "Only pending logs can be deleted" });
@@ -2233,7 +2239,7 @@ async function checkRadiologyFields(
   return null;
 }
 
-router.post("/:studentId/clinical-works", validate(clinicalWorkBody), async (req, res) => {
+router.post("/:studentId/clinical-works", requireResidentWriteAccess, validate(clinicalWorkBody), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
     const caller = req.user!;
@@ -2277,6 +2283,7 @@ router.patch("/:studentId/clinical-works/:logId", requireAuth, validate(clinical
     const [log] = await db.select().from(clinicalWorkLogsTable).where(and(eq(clinicalWorkLogsTable.id, logId),
       eq(clinicalWorkLogsTable.studentId, studentId), isNull(clinicalWorkLogsTable.deletedAt))).limit(1);
     if (!log) { res.status(404).json({ message: "Log not found" }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     if (log.status !== "pending" && log.status !== "rejected") {
       res.status(400).json({ message: "Only pending or rejected logs can be edited" }); return;
     }
@@ -2323,6 +2330,7 @@ router.delete("/:studentId/clinical-works/:logId", requireAuth, async (req, res)
     const [log] = await db.select({ status: clinicalWorkLogsTable.status }).from(clinicalWorkLogsTable).where(and(
       eq(clinicalWorkLogsTable.id, logId), eq(clinicalWorkLogsTable.studentId, studentId), isNull(clinicalWorkLogsTable.deletedAt))).limit(1);
     if (!log) { res.status(404).json({ message: "Log not found" }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     if (log.status !== "pending") { res.status(400).json({ message: "Only pending logs can be deleted" }); return; }
     await db.update(clinicalWorkLogsTable).set({ deletedAt: new Date() }).where(eq(clinicalWorkLogsTable.id, logId));
     res.json({ message: "Log deleted successfully" });
@@ -2351,6 +2359,7 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
       (log) => isPendingOrRejected(log) || (isPsychiatryShortCase(log) && log.status === "verified"),
     );
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     const currentLog = guard.log;
     if (!currentLog) { res.status(404).json({ message: "Log not found" }); return; }
     
@@ -2494,6 +2503,7 @@ router.patch("/:studentId/procedure-logs/:logId", requireAuth, validate(z.object
     const logId = parseInt(String(req.params.logId), 10);
     const guard = await studentEditGuard(req, res, procedureLogsTable, logId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     
     if (req.body.supervisorId) {
       if (!(await validateSupervisor(parseInt(req.body.supervisorId, 10), guard.caller.departmentId!))) {
@@ -2635,6 +2645,7 @@ router.patch("/:studentId/academic-logs/:logId", requireAuth, validate(z.object(
     const logId = parseInt(String(req.params.logId), 10);
     const guard = await studentEditGuard(req, res, academicLogsTable, logId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     
     if (req.body.supervisorId) {
       if (!(await validateSupervisor(parseInt(req.body.supervisorId, 10), guard.caller.departmentId!))) {
@@ -2683,6 +2694,7 @@ router.patch("/:studentId/conference-logs/:logId", requireAuth, validate(z.objec
     const logId = parseInt(String(req.params.logId), 10);
     const guard = await studentEditGuard(req, res, conferencesTable, logId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     
     if (req.body.supervisorId) {
       if (!(await validateSupervisor(parseInt(req.body.supervisorId, 10), guard.caller.departmentId!))) {
@@ -2713,6 +2725,7 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
     const guard = await studentEditGuard(req, res, postingsTable, postingId, studentId,
       (log) => isPendingOrRejected(log) || autoVerified(log));
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
     
     const effStartDate = req.body.startDate || guard.log!.startDate;
     const effEndDate = req.body.endDate || guard.log!.endDate;
@@ -2762,6 +2775,7 @@ router.patch("/:studentId/certifications/:certId", requireAuth, validate(z.objec
     if (!isUuid(certId)) { res.status(404).json({ message: "Log not found" }); return; }
     const guard = await studentEditGuard(req, res, certificationsTable, certId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
 
     const effIssueDateRaw = req.body.issueDate ? new Date(req.body.issueDate + "T00:00:00Z") : guard.log!.issueDate;
     const effExpiryDateRaw = req.body.expiryDate ? new Date(req.body.expiryDate + "T00:00:00Z") : guard.log!.expiryDate;
@@ -2810,7 +2824,7 @@ router.get("/:studentId/awards", async (req, res) => {
   }
 });
 
-router.post("/:studentId/awards", validate(z.object({ 
+router.post("/:studentId/awards", requireResidentWriteAccess, validate(z.object({
   date: dateSchema, 
   description: z.string().trim().min(1).max(2000)
 }).strict()), async (req, res) => {
@@ -2850,6 +2864,7 @@ router.patch("/:studentId/awards/:awardId", requireAuth, validate(z.object({
     const awardId = parseInt(String(req.params.awardId), 10);
     const guard = await studentEditGuard(req, res, awardsTable, awardId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
+    if (rejectExpiredResidentWrite(req, res)) return;
 
     const [updated] = await db.update(awardsTable).set(req.body)
       .where(and(eq(awardsTable.id, awardId), eq(awardsTable.studentId, studentId), eq((awardsTable as any).status, "pending"))).returning();

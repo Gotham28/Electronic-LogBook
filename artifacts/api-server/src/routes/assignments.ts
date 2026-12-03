@@ -4,6 +4,7 @@ import { and, eq, desc, inArray, ilike, lt } from "drizzle-orm";
 import { db, assignmentsTable as assignments, assignmentRecipientsTable as recipients,
   assignmentTypesTable as types, studentsTable as students, usersTable as users, auditTable, departmentsTable } from "@workspace/db";
 import { requireAuth, requireDepartment, requireRole } from "../middlewares/auth.js";
+import { isResidentSubscriptionExpired, rejectExpiredResidentWrite } from "../middlewares/subscription-expiry.js";
 import { idSchema, nameSchema, validate } from "../lib/validation.js";
 import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
 
@@ -90,6 +91,12 @@ router.post("/:recipientId/submit", requireRole(["student"]),
       .innerJoin(students, eq(students.id, recipients.studentId)).innerJoin(users, eq(students.userId, users.id))
       .where(and(eq(recipients.id, id.data), eq(students.userId, caller.id), eq(users.departmentId, caller.departmentId!),
         eq(assignments.departmentId, caller.departmentId!)));
+    const unavailable = { message: "Assignment is unavailable or is not accepting a submission" };
+    if (isResidentSubscriptionExpired(req)) {
+      const [owned] = await eligible.limit(1);
+      if (!owned) { res.status(409).json(unavailable); return; }
+      if (rejectExpiredResidentWrite(req, res)) return;
+    }
     const row = await db.transaction(async (tx) => {
       const [updated] = await tx.update(recipients).set({ response: req.body.response, status: "submitted", submittedAt: new Date(),
         feedback: null, reviewedAt: null, reviewedBy: null })
@@ -98,7 +105,7 @@ router.post("/:recipientId/submit", requireRole(["student"]),
         action: "UPDATE", performedById: caller.id, afterState: { status: updated.status } });
       return updated;
     });
-    if (!row) { res.status(409).json({ message: "Assignment is unavailable or is not accepting a submission" }); return; }
+    if (!row) { res.status(409).json(unavailable); return; }
     res.json(row);
   });
 

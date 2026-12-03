@@ -65,10 +65,10 @@ app.use(
 app.use(cookieParser());
 // The write routes that carry raw file bytes (route-level express.raw, real type sniffed server-side).
 // Only the JSON content-type requirement is waived for them; the Origin and cookie checks below still apply.
-const CERTIFICATE_FILE_UPLOAD = /^\/api\/students\/[^/]+\/certifications\/[^/]+\/file$/;
-const CASE_LOG_PHOTO_UPLOAD = /^\/api\/students\/[^/]+\/case-logs\/[^/]+\/file$/;
-const CONFERENCE_FILE_UPLOAD = /^\/api\/students\/[^/]+\/conference-logs\/[^/]+\/file$/;
-const POSTING_ATTACHMENT_UPLOAD = /^\/api\/students\/[^/]+\/postings\/[^/]+\/attachments\/?$/;
+const CERTIFICATE_FILE_UPLOAD = /^\/api\/students?\/[^/]+\/certifications\/[^/]+\/file$/;
+const CASE_LOG_PHOTO_UPLOAD = /^\/api\/students?\/[^/]+\/case-logs\/[^/]+\/file$/;
+const CONFERENCE_FILE_UPLOAD = /^\/api\/students?\/[^/]+\/conference-logs\/[^/]+\/file$/;
+const POSTING_ATTACHMENT_UPLOAD = /^\/api\/students?\/[^/]+\/postings\/[^/]+\/attachments\/?$/;
 const VOICE_LOG_EXTRACT = /^\/api\/students\/[^/]+\/voice-log\/extract$/;
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
