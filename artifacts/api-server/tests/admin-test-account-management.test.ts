@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { and, DrizzleQueryError, eq, inArray } from "drizzle-orm";
-import { setup, request, accounts as a, departmentIds, password } from "./support.js";
+import { setup, request, accounts as a, departmentIds, password, sentEmails } from "./support.js";
 import { engine, db, assignmentTypesTable, caseLogsTable, collegesTable, departmentsTable, studentsTable, usersTable, getTestCollegeId } from "./database.js";
 import { buildCanonicalMirrorEmails, buildMirrorSafeName, provisionDepartment } from "../src/lib/department-provisioning.js";
 
@@ -64,11 +64,11 @@ async function createMirrorResident(status: "approved" | "pending" = "approved")
 
 async function createMirrorProfessor() {
   const suffix = `${Date.now()}-${serial++}`;
-  const created = await apiRequest("/admin/professors", mirrorHod, "POST", {
+  const created = await call(`/superadmin/departments/${mirrorId}/faculty`, "admin", "POST", {
     fullName: "Synthetic Test Professor", email: `mirror-professor-${suffix}@example.test`,
   });
   assert.equal(created.status, 201);
-  return created.body.professor as { id: number; fullName: string };
+  return created.body.faculty as { id: number; fullName: string };
 }
 
 function evidence(t: TestContext, label: string, method: string, path: string, actor: string, response: { status: number; body: any }) {
@@ -153,7 +153,16 @@ test("admin can permanently delete a mirror resident without touching the parent
 });
 
 test("admin can delete a professor added by the test HOD and the cascade stays on that user", async () => {
-  const professor = await createMirrorProfessor();
+  const suffix = `${Date.now()}-${serial++}`;
+  const passwordHash = await bcrypt.hash(password, 10);
+  const [professor] = await db.insert(usersTable).values({
+    fullName: "Synthetic Legacy Test Professor",
+    email: `legacy-mirror-professor-${suffix}@example.test`,
+    passwordHash,
+    role: "professor",
+    status: "approved",
+    departmentId: mirrorId,
+  }).returning({ id: usersTable.id, fullName: usersTable.fullName });
   const resident = await createMirrorResident("approved");
   const [profile] = await db.select({ id: studentsTable.id }).from(studentsTable).where(eq(studentsTable.userId, resident.id));
   await db.insert(caseLogsTable).values({
@@ -798,4 +807,228 @@ test("restore-test-faculty and reset-test-credentials return retryable 409 on SQ
   } finally {
     (db as any).transaction = originalTransaction;
   }
+});
+
+test("test HODs cannot create faculty or resident accounts directly or via Superadmin impersonation", async (t) => {
+  const impersonation = await call(`/superadmin/users/${mirrorHod.id}/impersonate`, "admin", "POST", {});
+  assert.equal(impersonation.status, 200);
+  const impersonatedMirrorHod = {
+    id: mirrorHod.id,
+    token: impersonation.body.token,
+    role: "hod",
+    departmentId: mirrorId,
+  };
+  const meRes = await apiRequest("/auth/me", impersonatedMirrorHod);
+  assert.equal(meRes.status, 200);
+  assert.equal(meRes.body.impersonated, true);
+
+  const suffix = `${Date.now()}-${serial++}`;
+  const [standaloneTestDept] = await db.insert(departmentsTable).values({
+    name: `Standalone Test Dept ${suffix}`,
+    code: `TEST-STANDALONE-${suffix}`,
+    isTest: true,
+    configSourceDepartmentId: null,
+    collegeId: await getTestCollegeId(),
+  }).returning();
+  const passwordHash = await bcrypt.hash(password, 10);
+  const [standaloneHodRow] = await db.insert(usersTable).values({
+    fullName: "Standalone Test HOD",
+    email: `standalone-test-hod-${suffix}@example.test`,
+    passwordHash,
+    role: "hod",
+    status: "approved",
+    departmentId: standaloneTestDept.id,
+  }).returning({ id: usersTable.id });
+  const standaloneTestHod = {
+    id: standaloneHodRow.id,
+    token: jwt.sign({ id: standaloneHodRow.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+    role: "hod",
+    departmentId: standaloneTestDept.id,
+  };
+
+  const sessions = [
+    { label: "direct test HOD (mirror)", account: mirrorHod },
+    { label: "impersonated test HOD (mirror)", account: impersonatedMirrorHod },
+    { label: "direct test HOD (standalone)", account: standaloneTestHod },
+  ];
+
+  const emailStart = sentEmails.length;
+  const deniedEmails: string[] = [];
+  const deniedKuhsIds: string[] = [];
+
+  for (const [idx, session] of sessions.entries()) {
+    const profEmail = `denied-prof-${suffix}-${idx}@example.test`;
+    const studentEmail = `denied-student-${suffix}-${idx}@example.test`;
+    const studentKuhs = `DENIED-KUHS-${suffix}-${idx}`;
+    deniedEmails.push(profEmail, studentEmail);
+    deniedKuhsIds.push(studentKuhs);
+
+    const profRes = await apiRequest("/admin/professors", session.account, "POST", {
+      fullName: "Denied Test Faculty",
+      email: profEmail,
+    });
+    evidence(t, "test HOD professor creation denied", "POST", "/admin/professors", session.label, profRes);
+    assert.equal(profRes.status, 403);
+    assert.equal(profRes.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+
+    const studentRes = await apiRequest("/admin/students", session.account, "POST", {
+      fullName: "Denied Test Resident",
+      email: studentEmail,
+      password,
+      registrationNumber: `DENIED-REG-${suffix}-${idx}`,
+      batch: "2026",
+      dateOfJoining: "2026-01-01",
+      kuhsId: studentKuhs,
+    });
+    evidence(t, "test HOD student creation denied", "POST", "/admin/students", session.label, studentRes);
+    assert.equal(studentRes.status, 403);
+    assert.equal(studentRes.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+  }
+
+  // Department check must precede duplicate-email checks
+  const dupEmail = a.hod0.email;
+  const dupProf = await apiRequest("/admin/professors", mirrorHod, "POST", {
+    fullName: "Duplicate Email Test Prof",
+    email: dupEmail,
+  });
+  assert.equal(dupProf.status, 403);
+  assert.equal(dupProf.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+
+  const dupKuhs = `DENIED-DUP-KUHS-${suffix}`;
+  deniedKuhsIds.push(dupKuhs);
+  const dupStudent = await apiRequest("/admin/students", mirrorHod, "POST", {
+    fullName: "Duplicate Email Test Resident",
+    email: dupEmail,
+    password,
+    registrationNumber: `DENIED-DUP-REG-${suffix}`,
+    batch: "2026",
+    dateOfJoining: "2026-01-01",
+    kuhsId: dupKuhs,
+  });
+  assert.equal(dupStudent.status, 403);
+  assert.equal(dupStudent.body.message, "Test HOD accounts cannot create faculty or resident accounts.");
+
+  assert.equal((await db.select().from(usersTable).where(inArray(usersTable.email, deniedEmails))).length, 0);
+  assert.equal((await db.select().from(studentsTable).where(inArray(studentsTable.kuhsId, deniedKuhsIds))).length, 0);
+  assert.equal(
+    sentEmails.slice(emailStart).filter((email) => deniedEmails.includes(email.to) || email.to === dupEmail).length,
+    0,
+  );
+});
+
+test("catalog capability canCreateDepartmentAccounts is true only for real HODs and preserves catalog projection", async () => {
+  const realCatalog = await call(`/departments/${departmentIds[0]}/catalog`, "hod0");
+  assert.equal(realCatalog.status, 200);
+  assert.equal(realCatalog.body.canCreateDepartmentAccounts, true);
+  assert.equal(realCatalog.body.readOnlyConfig, false);
+  assert.equal(realCatalog.body.department.isTest, undefined);
+  assert.equal(realCatalog.body.department.configSourceDepartmentId, undefined);
+  assert.equal(realCatalog.body.isTest, undefined);
+  assert.equal(realCatalog.body.configSourceDepartmentId, undefined);
+  assert.deepEqual(Object.keys(realCatalog.body.department).sort(), ["code", "id", "name"]);
+
+  const mirrorCatalog = await apiRequest(`/departments/${mirrorId}/catalog`, mirrorHod);
+  assert.equal(mirrorCatalog.status, 200);
+  assert.equal(mirrorCatalog.body.canCreateDepartmentAccounts, false);
+  assert.equal(mirrorCatalog.body.readOnlyConfig, true);
+  assert.equal(mirrorCatalog.body.department.isTest, undefined);
+  assert.equal(mirrorCatalog.body.department.configSourceDepartmentId, undefined);
+  assert.equal(mirrorCatalog.body.isTest, undefined);
+  assert.equal(mirrorCatalog.body.configSourceDepartmentId, undefined);
+  assert.deepEqual(Object.keys(mirrorCatalog.body.department).sort(), ["code", "id", "name"]);
+  assert.deepEqual(mirrorCatalog.body.config, realCatalog.body.config);
+  assert.deepEqual(mirrorCatalog.body.procedures, realCatalog.body.procedures);
+  assert.deepEqual(mirrorCatalog.body.postings, realCatalog.body.postings);
+
+  const impersonation = await call(`/superadmin/users/${mirrorHod.id}/impersonate`, "admin", "POST", {});
+  assert.equal(impersonation.status, 200);
+  const impersonatedMirrorHod = {
+    id: mirrorHod.id,
+    token: impersonation.body.token,
+    role: "hod",
+    departmentId: mirrorId,
+  };
+  const impersonatedCatalog = await apiRequest(`/departments/${mirrorId}/catalog`, impersonatedMirrorHod);
+  assert.equal(impersonatedCatalog.status, 200);
+  assert.equal(impersonatedCatalog.body.canCreateDepartmentAccounts, false);
+  assert.equal(impersonatedCatalog.body.readOnlyConfig, true);
+  assert.equal(impersonatedCatalog.body.department.isTest, undefined);
+  assert.equal(impersonatedCatalog.body.department.configSourceDepartmentId, undefined);
+
+  for (const who of ["faculty0", "student0"] as const) {
+    const res = await call(`/departments/${departmentIds[0]}/catalog`, who);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.canCreateDepartmentAccounts, false);
+  }
+
+  const mirrorProf = await createMirrorProfessor();
+  const mirrorProfSession = {
+    id: mirrorProf.id,
+    token: jwt.sign({ id: mirrorProf.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+    role: "professor",
+    departmentId: mirrorId,
+  };
+  const mirrorProfCatalog = await apiRequest(`/departments/${mirrorId}/catalog`, mirrorProfSession);
+  assert.equal(mirrorProfCatalog.status, 200);
+  assert.equal(mirrorProfCatalog.body.canCreateDepartmentAccounts, false);
+
+  const mirrorResident = await createMirrorResident("approved");
+  const mirrorResidentSession = {
+    id: mirrorResident.id,
+    token: jwt.sign({ id: mirrorResident.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+    role: "student",
+    departmentId: mirrorId,
+  };
+  const mirrorResidentCatalog = await apiRequest(`/departments/${mirrorId}/catalog`, mirrorResidentSession);
+  assert.equal(mirrorResidentCatalog.status, 200);
+  assert.equal(mirrorResidentCatalog.body.canCreateDepartmentAccounts, false);
+});
+
+test("superadmin test resident creation and mirror HOD approval flow remain operational", async () => {
+  const autoResident = await createMirrorResident("approved");
+  assert.equal(autoResident.status, "approved");
+  const autoLogin = await apiRequest("/auth/login", undefined, "POST", {
+    username: autoResident.email,
+    password,
+  });
+  assert.equal(autoLogin.status, 200);
+
+  const pendingResident = await createMirrorResident("pending");
+  assert.equal(pendingResident.status, "pending");
+
+  const pendingList = await apiRequest("/admin/students/pending", mirrorHod);
+  assert.equal(pendingList.status, 200);
+  assert.equal(pendingList.body.some((entry: any) => entry.id === pendingResident.id), true);
+
+  const approved = await apiRequest(`/admin/students/${pendingResident.id}/approve`, mirrorHod, "POST", {});
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.message, "Student approved successfully");
+
+  const [approvedUser] = await db.select({ status: usersTable.status }).from(usersTable)
+    .where(eq(usersTable.id, pendingResident.id));
+  assert.equal(approvedUser.status, "approved");
+
+  const approvedLogin = await apiRequest("/auth/login", undefined, "POST", {
+    username: pendingResident.email,
+    password,
+  });
+  assert.equal(approvedLogin.status, 200);
+
+  // Also verify Superadmin impersonated mirror HOD can approve a pending test resident
+  const pendingForImpersonated = await createMirrorResident("pending");
+  const impersonation = await call(`/superadmin/users/${mirrorHod.id}/impersonate`, "admin", "POST", {});
+  assert.equal(impersonation.status, 200);
+  const impersonatedMirrorHod = {
+    id: mirrorHod.id,
+    token: impersonation.body.token,
+    role: "hod",
+    departmentId: mirrorId,
+  };
+  const approvedByImpersonated = await apiRequest(
+    `/admin/students/${pendingForImpersonated.id}/approve`,
+    impersonatedMirrorHod,
+    "POST",
+    {},
+  );
+  assert.equal(approvedByImpersonated.status, 200);
 });

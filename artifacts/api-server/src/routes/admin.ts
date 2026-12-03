@@ -315,11 +315,37 @@ router.delete("/users/:id", async (req, res) => {
 });
 
 
+const TEST_HOD_ACCOUNT_CREATION_MESSAGE = "Test HOD accounts cannot create faculty or resident accounts.";
+
+async function resolveAccountCreationDepartment(
+  departmentId: number,
+): Promise<{ ok: true; name: string } | { ok: false; status: 403 | 404; message: string }> {
+  const [dept] = await db
+    .select({ name: departmentsTable.name, isTest: departmentsTable.isTest })
+    .from(departmentsTable)
+    .where(eq(departmentsTable.id, departmentId))
+    .limit(1);
+
+  if (!dept) {
+    return { ok: false, status: 404, message: "Department not found" };
+  }
+  if (dept.isTest !== false) {
+    return { ok: false, status: 403, message: TEST_HOD_ACCOUNT_CREATION_MESSAGE };
+  }
+  return { ok: true, name: dept.name };
+}
+
 // POST /api/admin/professors
 // Create a new professor account
 router.post("/professors", validate(z.object({ fullName: nameSchema, email: emailSchema }).strict()), async (req, res) => {
   try {
     const { fullName, email } = req.body;
+    const departmentId = req.user!.departmentId!;
+    const department = await resolveAccountCreationDepartment(departmentId);
+    if (!department.ok) {
+      res.status(department.status).json({ message: department.message });
+      return;
+    }
 
     const existingUser = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
     if (existingUser.length > 0) {
@@ -336,16 +362,13 @@ router.post("/professors", validate(z.object({ fullName: nameSchema, email: emai
       passwordHash,
       role: "professor",
       status: "approved", // Professors created by HOD are auto-approved
-      departmentId: req.user!.departmentId!
+      departmentId
     }).returning();
 
     let emailAccepted = false;
     let emailFailure: ReturnType<typeof getEmailFailure> | undefined;
     try {
-      const [dept] = await db.select({ name: departmentsTable.name }).from(departmentsTable)
-        .where(eq(departmentsTable.id, req.user!.departmentId!)).limit(1);
-        
-      await sendAccountCreatedEmail(email, fullName, initialPassword, "professor", dept?.name);
+      await sendAccountCreatedEmail(email, fullName, initialPassword, "professor", department.name);
       emailAccepted = true;
     } catch (error) {
       // Id only: the welcome email carries the plaintext password, so its error is never logged.
@@ -393,6 +416,13 @@ router.post("/students", validate(z.object({
       return;
     }
 
+    const departmentId = req.user!.departmentId!;
+    const department = await resolveAccountCreationDepartment(departmentId);
+    if (!department.ok) {
+      res.status(department.status).json({ message: department.message });
+      return;
+    }
+
     const existingUser = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
     if (existingUser.length > 0) {
       res.status(400).json({ message: "Email already registered" });
@@ -401,9 +431,6 @@ router.post("/students", validate(z.object({
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const [dept] = await db.select({ name: departmentsTable.name }).from(departmentsTable)
-      .where(eq(departmentsTable.id, req.user!.departmentId!)).limit(1);
-
     const newStudent = await db.transaction(async (tx) => {
       const [user] = await tx.insert(usersTable).values({
         fullName,
@@ -411,7 +438,7 @@ router.post("/students", validate(z.object({
         passwordHash,
         role: "student",
         status: "approved", // Students created by HOD are auto-approved
-        departmentId: req.user!.departmentId!
+        departmentId
       }).returning();
       
       await tx.insert(studentsTable).values({
@@ -420,14 +447,14 @@ router.post("/students", validate(z.object({
         batch,
         dateOfJoining,
         kuhsId,
-        specialty: dept?.name || ""
+        specialty: department.name || ""
       });
 
       return user;
     });
 
     try {
-      await sendAccountCreatedEmail(email, fullName, password, "student", dept?.name);
+      await sendAccountCreatedEmail(email, fullName, password, "student", department.name);
     } catch {
       // Id only: the welcome email carries the plaintext password, so its error is never logged.
       req.log.error({ userId: newStudent.id, status: 201 }, "Student welcome email failed");

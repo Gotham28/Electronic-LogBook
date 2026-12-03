@@ -38,7 +38,7 @@ router.get("/:departmentId/catalog", async (req, res) => {
     const configSourceId = await resolveConfigDepartmentId(departmentId);
     step = "load-catalog";
     const [department, hod, config, procedures, catalog, postingSchedule, academicLogbook, labelRows] = await Promise.all([
-      db.select({ id: departmentsTable.id, name: departmentsTable.name, code: departmentsTable.code }).from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1),
+      db.select({ id: departmentsTable.id, name: departmentsTable.name, code: departmentsTable.code, isTest: departmentsTable.isTest }).from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1),
       db.select({ id: usersTable.id, name: usersTable.fullName }).from(usersTable)
         .where(and(eq(usersTable.departmentId, departmentId), eq(usersTable.role, "hod"), eq(usersTable.status, "approved"))).limit(1),
       db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configSourceId)).limit(1),
@@ -54,7 +54,9 @@ router.get("/:departmentId/catalog", async (req, res) => {
         .where(eq(departmentLabelOverridesTable.departmentId, configSourceId)),
     ]);
     const labels = Object.fromEntries(labelRows.map((row) => [row.key, row.value]));
-    const deptInfo = department[0];
+    const deptRow = department[0];
+    const deptInfo = deptRow ? { id: deptRow.id, name: deptRow.name, code: deptRow.code } : undefined;
+    const canCreateDepartmentAccounts = req.user!.role === "hod" && deptRow?.isTest === false;
     // The stored configuration is the only source of behaviour: no defaults are keyed on the name or code.
     const resolvedConfig = config[0] ? { ...config[0], enabledFeatures: { ...((config[0].enabledFeatures as Record<string, boolean>) || {}) } } : null;
     const dynamicProcedureFields = Boolean((resolvedConfig?.enabledFeatures as Record<string, boolean> | undefined)?.dynamicProcedureFields);
@@ -81,6 +83,7 @@ router.get("/:departmentId/catalog", async (req, res) => {
 
     res.json({ department: deptInfo, hod: hod[0] || null, config: resolvedConfig, procedures,
       procedureFields, caseLogFields: config[0]?.caseLogFields ?? [], readOnlyConfig: configSourceId !== departmentId,
+      canCreateDepartmentAccounts,
       postings: catalog.filter((item) => item.kind === "posting"), academics: catalog.filter((item) => item.kind === "academic"), caseCategories: catalog.filter((item) => item.kind === "case_category"),
       competencyLevels,
       leaveTypes: catalog.filter((item) => item.kind === "leave_type"),
