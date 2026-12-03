@@ -28,8 +28,17 @@ export interface VoiceLogRecorderProps {
 
 type RecorderState = "idle" | "recording" | "processing" | "success" | "error";
 
+const MAX_RECORDING_SECONDS = 120;
+const MIN_AUDIO_BYTES = 128;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const DEFAULT_AUDIO_LEVELS = [20, 25, 20, 25, 20];
+
 function getSupportedMimeType(): string | undefined {
-  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
+  if (
+    typeof window === "undefined" ||
+    typeof MediaRecorder === "undefined" ||
+    typeof MediaRecorder.isTypeSupported !== "function"
+  ) {
     return undefined;
   }
   const candidates = [
@@ -39,11 +48,90 @@ function getSupportedMimeType(): string | undefined {
     "audio/ogg;codecs=opus",
   ];
   for (const candidate of candidates) {
-    if (MediaRecorder.isTypeSupported(candidate)) {
-      return candidate;
+    try {
+      if (MediaRecorder.isTypeSupported(candidate)) {
+        return candidate;
+      }
+    } catch {
+      // Ignore candidate checks that throw in older browsers
     }
   }
   return undefined;
+}
+
+/**
+ * Negotiate a supported MediaRecorder format and fall back to the browser
+ * default constructor when explicit MIME selection fails.
+ */
+function createRecorderForStream(stream: MediaStream): {
+  recorder: MediaRecorder;
+  acceptedMimeType: string | undefined;
+} {
+  const candidateMimeType = getSupportedMimeType();
+  if (candidateMimeType) {
+    try {
+      return {
+        recorder: new MediaRecorder(stream, { mimeType: candidateMimeType }),
+        acceptedMimeType: candidateMimeType,
+      };
+    } catch {
+      // Browser rejected explicit MIME selection; fall back to browser default
+    }
+  }
+  return {
+    recorder: new MediaRecorder(stream),
+    acceptedMimeType: undefined,
+  };
+}
+
+/**
+ * Prefer the recorder's actual MIME type, then the first typed nonempty chunk,
+ * then the accepted candidate; leave unknown types untyped for generic upload.
+ */
+function buildRecordedBlob(
+  recorder: MediaRecorder,
+  chunks: Blob[],
+  acceptedMimeType: string | undefined
+): Blob {
+  const recorderMime = typeof recorder.mimeType === "string" ? recorder.mimeType.trim() : "";
+  const firstTypedChunk = chunks.find(
+    (chunk) => chunk.size > 0 && typeof chunk.type === "string" && chunk.type.trim().length > 0
+  );
+  const chunkMime = firstTypedChunk ? firstTypedChunk.type.trim() : "";
+  const candidateMime = typeof acceptedMimeType === "string" ? acceptedMimeType.trim() : "";
+  const resolvedMimeType = recorderMime || chunkMime || candidateMime;
+
+  return resolvedMimeType ? new Blob(chunks, { type: resolvedMimeType }) : new Blob(chunks);
+}
+
+function stopMediaStream(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  stream.getTracks().forEach((track) => {
+    try {
+      track.stop();
+    } catch {
+      // Ignore track stop errors during cleanup
+    }
+  });
+}
+
+function detachRecorderHandlers(recorder: MediaRecorder | null | undefined): void {
+  if (!recorder) return;
+  recorder.ondataavailable = null;
+  recorder.onstop = null;
+  recorder.onerror = null;
+}
+
+function getStartRecordingErrorMessage(err: unknown): string {
+  const errName =
+    err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
+  if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+    return "Microphone access was denied. Please allow microphone permissions in your browser settings.";
+  }
+  if (errName === "NotFoundError" || errName === "DevicesNotFoundError") {
+    return "No microphone detected. Please connect an audio input device.";
+  }
+  return "Could not start audio recording. Please check your microphone.";
 }
 
 function formatTimer(seconds: number): string {
@@ -64,13 +152,19 @@ export function VoiceLogRecorder({
 }: VoiceLogRecorderProps) {
   const [state, setState] = React.useState<RecorderState>("idle");
   const [duration, setDuration] = React.useState(0);
-  const [audioLevels, setAudioLevels] = React.useState<number[]>([20, 25, 20, 25, 20]);
+  const [audioLevels, setAudioLevels] = React.useState<number[]>(DEFAULT_AUDIO_LEVELS);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [errorRetryable, setErrorRetryable] = React.useState(false);
   const [cachedBlob, setCachedBlob] = React.useState<Blob | null>(null);
   const [lastResult, setLastResult] = React.useState<VoiceLogExtractResponse | null>(null);
   const [isTranscriptExpanded, setIsTranscriptExpanded] = React.useState(false);
 
+  const isMountedRef = React.useRef(true);
+  const stateRef = React.useRef<RecorderState>("idle");
+  const attemptIdRef = React.useRef(0);
+  const pendingMicAttemptIdRef = React.useRef<number | null>(null);
+  const submittingAttemptIdRef = React.useRef<number | null>(null);
+  const uploadIdRef = React.useRef(0);
   const mediaStreamRef = React.useRef<MediaStream | null>(null);
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const audioContextRef = React.useRef<AudioContext | null>(null);
@@ -78,7 +172,16 @@ export function VoiceLogRecorder({
   const animationFrameRef = React.useRef<number | null>(null);
   const timerIntervalRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const abortControllerRef = React.useRef<AbortController | null>(null);
-  const chunksRef = React.useRef<Blob[]>([]);
+  const onExtractedRef = React.useRef(onExtracted);
+
+  React.useEffect(() => {
+    onExtractedRef.current = onExtracted;
+  }, [onExtracted]);
+
+  const setRecorderState = React.useCallback((next: RecorderState) => {
+    stateRef.current = next;
+    setState(next);
+  }, []);
 
   // Feature detection
   const isSupported =
@@ -89,158 +192,350 @@ export function VoiceLogRecorder({
       typeof MediaRecorder !== "undefined"
     );
 
-  const cleanup = React.useCallback(() => {
+  const stopCaptureMonitoring = React.useCallback(() => {
     if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
     }
-    if (animationFrameRef.current) {
+    if (animationFrameRef.current !== null) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      try {
-        mediaRecorderRef.current.stop();
-      } catch {
-        // Ignore
-      }
-    }
-    mediaRecorderRef.current = null;
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-      try {
-        audioContextRef.current.close();
-      } catch {
-        // Ignore
-      }
-    }
-    audioContextRef.current = null;
     analyserRef.current = null;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
+    const audioCtx = audioContextRef.current;
+    audioContextRef.current = null;
+    if (audioCtx && audioCtx.state !== "closed") {
+      try {
+        Promise.resolve(audioCtx.close()).catch(() => {});
+      } catch {
+        // Ignore AudioContext close failures
+      }
     }
   }, []);
 
-  // Reset when resetKey changes
-  React.useEffect(() => {
-    cleanup();
-    setState("idle");
+  const releaseMediaResources = React.useCallback(() => {
+    stopCaptureMonitoring();
+
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder) {
+      detachRecorderHandlers(recorder);
+      if (recorder.state !== "inactive") {
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore stop failures when discarding a recording
+        }
+      }
+    }
+
+    const stream = mediaStreamRef.current;
+    mediaStreamRef.current = null;
+    stopMediaStream(stream);
+  }, [stopCaptureMonitoring]);
+
+  const discardActiveAttempt = React.useCallback(() => {
+    attemptIdRef.current += 1;
+    uploadIdRef.current += 1;
+    pendingMicAttemptIdRef.current = null;
+    submittingAttemptIdRef.current = null;
+
+    const abortController = abortControllerRef.current;
+    abortControllerRef.current = null;
+    if (abortController) {
+      abortController.abort();
+    }
+
+    releaseMediaResources();
+  }, [releaseMediaResources]);
+
+  // Track mount status and invalidate active work at commit before passive effects run
+  React.useLayoutEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      discardActiveAttempt();
+    };
+  }, [discardActiveAttempt]);
+
+  // Reset at commit when resetKey changes; cleanup invalidates prior attempt during mutation phase
+  React.useLayoutEffect(() => {
+    discardActiveAttempt();
+    setRecorderState("idle");
     setDuration(0);
+    setAudioLevels(DEFAULT_AUDIO_LEVELS);
     setErrorMessage(null);
     setErrorRetryable(false);
     setCachedBlob(null);
     setLastResult(null);
     setIsTranscriptExpanded(false);
-  }, [resetKey, cleanup]);
-
-  // Cleanup on unmount
-  React.useEffect(() => {
     return () => {
-      cleanup();
+      discardActiveAttempt();
     };
-  }, [cleanup]);
+  }, [resetKey, discardActiveAttempt, setRecorderState]);
 
-  const uploadAudio = async (blob: Blob) => {
-    if (blob.size < 128) {
-      setState("error");
-      setErrorMessage("Recording was too short. Try speaking for a moment longer.");
-      setErrorRetryable(false);
-      return;
-    }
-    if (blob.size > 10 * 1024 * 1024) {
-      setState("error");
-      setErrorMessage("Recording exceeded the 10 MB limit. Keep dictations under 2 minutes.");
-      setErrorRetryable(false);
-      return;
-    }
-    if (!studentId) {
-      setState("error");
-      setErrorMessage("Student session not found. Please refresh and try again.");
-      setErrorRetryable(false);
-      return;
-    }
-
-    setState("processing");
-    setErrorMessage(null);
-    setErrorRetryable(false);
-
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-
-    try {
-      const result = await apiPostAudio<VoiceLogExtractResponse>(
-        `/api/students/${studentId}/voice-log/extract?logType=${logType}`,
-        blob,
-        { signal: abortController.signal }
-      );
-      setState("success");
-      setLastResult(result);
-      onExtracted(result);
-    } catch (err: any) {
-      if (abortController.signal.aborted) {
-        setState("idle");
+  const uploadAudio = React.useCallback(
+    async (blob: Blob, expectedAttemptId?: number) => {
+      if (!isMountedRef.current) {
         return;
       }
-      setState("error");
-      setCachedBlob(blob);
-      setErrorRetryable(true);
-      if (err instanceof ApiError) {
-        if (err.status === 429) {
-          setErrorMessage(err.message || "Voice log rate limit reached. Please try again later.");
-        } else if (err.status === 413) {
-          setErrorMessage("Recording exceeded the 10 MB limit. Keep dictations under 2 minutes.");
-          setErrorRetryable(false);
-        } else if (err.status === 502 || err.status === 503) {
-          setErrorMessage(err.message || "Voice logging service is currently unavailable.");
-        } else {
-          setErrorMessage(err.message || "Failed to process audio recording.");
-        }
-      } else {
-        setErrorMessage(err.message || "Network error. Please check your connection and retry.");
+      if (expectedAttemptId !== undefined && expectedAttemptId !== attemptIdRef.current) {
+        return;
       }
-    } finally {
-      abortControllerRef.current = null;
-    }
-  };
+      if (blob.size < MIN_AUDIO_BYTES) {
+        setCachedBlob(null);
+        setErrorMessage("Recording was too short. Try speaking for a moment longer.");
+        setErrorRetryable(false);
+        setRecorderState("error");
+        return;
+      }
+      if (blob.size > MAX_AUDIO_BYTES) {
+        setCachedBlob(null);
+        setErrorMessage("Recording exceeded the 10 MB limit. Keep dictations under 2 minutes.");
+        setErrorRetryable(false);
+        setRecorderState("error");
+        return;
+      }
+      if (!studentId) {
+        setCachedBlob(null);
+        setErrorMessage("Student session not found. Please refresh and try again.");
+        setErrorRetryable(false);
+        setRecorderState("error");
+        return;
+      }
+
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+
+      const uploadId = ++uploadIdRef.current;
+      const requestAttemptId = attemptIdRef.current;
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
+
+      setRecorderState("processing");
+      setErrorMessage(null);
+      setErrorRetryable(false);
+
+      const isCurrentUpload = () =>
+        isMountedRef.current &&
+        uploadId === uploadIdRef.current &&
+        requestAttemptId === attemptIdRef.current &&
+        !abortController.signal.aborted;
+
+      try {
+        const result = await apiPostAudio<VoiceLogExtractResponse>(
+          `/api/students/${studentId}/voice-log/extract?logType=${logType}`,
+          blob,
+          { signal: abortController.signal }
+        );
+        if (!isCurrentUpload()) {
+          return;
+        }
+        setCachedBlob(null);
+        setLastResult(result);
+        setRecorderState("success");
+        onExtractedRef.current(result);
+      } catch (err: unknown) {
+        if (!isCurrentUpload()) {
+          return;
+        }
+        setRecorderState("error");
+        if (err instanceof ApiError) {
+          if (err.status === 413) {
+            setCachedBlob(null);
+            setErrorRetryable(false);
+            setErrorMessage("Recording exceeded the 10 MB limit. Keep dictations under 2 minutes.");
+            return;
+          }
+          setCachedBlob(blob);
+          setErrorRetryable(true);
+          if (err.status === 429) {
+            setErrorMessage(err.message || "Voice log rate limit reached. Please try again later.");
+          } else if (err.status === 502 || err.status === 503) {
+            setErrorMessage(err.message || "Voice logging service is currently unavailable.");
+          } else {
+            setErrorMessage(err.message || "Failed to process audio recording.");
+          }
+        } else {
+          setCachedBlob(blob);
+          setErrorRetryable(true);
+          const message =
+            err &&
+            typeof err === "object" &&
+            "message" in err &&
+            typeof (err as { message?: unknown }).message === "string"
+              ? (err as { message: string }).message
+              : "";
+          setErrorMessage(message || "Network error. Please check your connection and retry.");
+        }
+      } finally {
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
+      }
+    },
+    [logType, setRecorderState, studentId]
+  );
+
+  const stopAttemptAndSubmit = React.useCallback(
+    (targetAttemptId: number) => {
+      if (!isMountedRef.current || targetAttemptId !== attemptIdRef.current) {
+        return;
+      }
+      if (submittingAttemptIdRef.current === targetAttemptId) {
+        return;
+      }
+
+      const recorder = mediaRecorderRef.current;
+      if (!recorder) {
+        return;
+      }
+
+      stopCaptureMonitoring();
+
+      if (recorder.state === "inactive") {
+        attemptIdRef.current += 1;
+        submittingAttemptIdRef.current = null;
+        releaseMediaResources();
+        setCachedBlob(null);
+        setErrorRetryable(false);
+        setErrorMessage("Could not finish recording. Please try again.");
+        setRecorderState("error");
+        return;
+      }
+
+      submittingAttemptIdRef.current = targetAttemptId;
+      setRecorderState("processing");
+
+      try {
+        recorder.stop();
+      } catch {
+        if (!isMountedRef.current || targetAttemptId !== attemptIdRef.current) {
+          return;
+        }
+        attemptIdRef.current += 1;
+        submittingAttemptIdRef.current = null;
+        releaseMediaResources();
+        setCachedBlob(null);
+        setErrorRetryable(false);
+        setErrorMessage("Could not finish recording. Please try again.");
+        setRecorderState("error");
+      }
+    },
+    [releaseMediaResources, setRecorderState, stopCaptureMonitoring]
+  );
 
   const stopRecordingAndSubmit = React.useCallback(() => {
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    if (animationFrameRef.current) {
-      cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = null;
-    }
-    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-      try {
-        audioContextRef.current.close();
-      } catch {
-        // Ignore
-      }
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
-      mediaRecorderRef.current.stop();
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-  }, []);
+    stopAttemptAndSubmit(attemptIdRef.current);
+  }, [stopAttemptAndSubmit]);
 
   const startRecording = async () => {
-    cleanup();
+    if (
+      disabled ||
+      pendingMicAttemptIdRef.current !== null ||
+      stateRef.current === "recording" ||
+      stateRef.current === "processing"
+    ) {
+      return;
+    }
+
+    discardActiveAttempt();
+    const attemptId = ++attemptIdRef.current;
+    pendingMicAttemptIdRef.current = attemptId;
+
     setErrorMessage(null);
     setErrorRetryable(false);
-    chunksRef.current = [];
+    setCachedBlob(null);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (pendingMicAttemptIdRef.current === attemptId) {
+        pendingMicAttemptIdRef.current = null;
+      }
+      if (!isMountedRef.current || attemptId !== attemptIdRef.current) {
+        stopMediaStream(stream);
+        return;
+      }
+
       mediaStreamRef.current = stream;
+
+      const { recorder, acceptedMimeType } = createRecorderForStream(stream);
+      const chunks: Blob[] = [];
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (
+          !isMountedRef.current ||
+          attemptId !== attemptIdRef.current ||
+          mediaRecorderRef.current !== recorder
+        ) {
+          return;
+        }
+        if (e.data && e.data.size > 0) {
+          chunks.push(e.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        if (
+          !isMountedRef.current ||
+          attemptId !== attemptIdRef.current ||
+          mediaRecorderRef.current !== recorder
+        ) {
+          return;
+        }
+
+        attemptIdRef.current += 1;
+        submittingAttemptIdRef.current = null;
+        releaseMediaResources();
+        setCachedBlob(null);
+        setErrorRetryable(false);
+        setErrorMessage("Audio recording ran into a problem. Please try again.");
+        setRecorderState("error");
+      };
+
+      recorder.onstop = () => {
+        if (
+          !isMountedRef.current ||
+          attemptId !== attemptIdRef.current ||
+          mediaRecorderRef.current !== recorder
+        ) {
+          return;
+        }
+
+        const isExplicitSubmission = submittingAttemptIdRef.current === attemptId;
+        submittingAttemptIdRef.current = null;
+
+        const recordedBlob = isExplicitSubmission
+          ? buildRecordedBlob(recorder, chunks, acceptedMimeType)
+          : null;
+
+        detachRecorderHandlers(recorder);
+        mediaRecorderRef.current = null;
+        stopCaptureMonitoring();
+        const streamToStop = mediaStreamRef.current;
+        mediaStreamRef.current = null;
+        stopMediaStream(streamToStop);
+
+        if (!isExplicitSubmission || !recordedBlob) {
+          attemptIdRef.current += 1;
+          setCachedBlob(null);
+          setErrorRetryable(false);
+          setErrorMessage("Recording stopped unexpectedly. Please try again.");
+          setRecorderState("error");
+          return;
+        }
+
+        void uploadAudio(recordedBlob, attemptId);
+      };
+
+      recorder.start(250); // collect chunks every 250ms
+
+      if (!isMountedRef.current || attemptId !== attemptIdRef.current) {
+        return;
+      }
 
       // Audio analysis for live bars
       try {
@@ -256,7 +551,13 @@ export function VoiceLogRecorder({
 
           const dataArray = new Uint8Array(analyser.frequencyBinCount);
           const updateLevels = () => {
-            if (!analyserRef.current) return;
+            if (
+              !isMountedRef.current ||
+              attemptId !== attemptIdRef.current ||
+              !analyserRef.current
+            ) {
+              return;
+            }
             analyserRef.current.getByteFrequencyData(dataArray);
             const step = Math.floor(dataArray.length / 5) || 1;
             const levels = [0, 1, 2, 3, 4].map((i) => {
@@ -272,65 +573,52 @@ export function VoiceLogRecorder({
         // Fall back to CSS pulse
       }
 
-      const mimeType = getSupportedMimeType();
-      const recorderOptions: MediaRecorderOptions = mimeType ? { mimeType } : {};
-      const recorder = new MediaRecorder(stream, recorderOptions);
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          chunksRef.current.push(e.data);
-        }
-      };
-
-      recorder.onstop = () => {
-        const recordedBlob = new Blob(chunksRef.current, {
-          type: mimeType || "audio/webm",
-        });
-        setCachedBlob(recordedBlob);
-        uploadAudio(recordedBlob);
-      };
-
-      recorder.start(250); // collect chunks every 250ms
-      setState("recording");
+      setRecorderState("recording");
       setDuration(0);
 
+      let elapsedSeconds = 0;
       timerIntervalRef.current = setInterval(() => {
-        setDuration((prev) => {
-          if (prev + 1 >= 120) {
-            stopRecordingAndSubmit();
-            return 120;
-          }
-          return prev + 1;
-        });
+        if (!isMountedRef.current || attemptId !== attemptIdRef.current) {
+          return;
+        }
+        elapsedSeconds += 1;
+        if (elapsedSeconds >= MAX_RECORDING_SECONDS) {
+          setDuration(MAX_RECORDING_SECONDS);
+          stopAttemptAndSubmit(attemptId);
+          return;
+        }
+        setDuration(elapsedSeconds);
       }, 1000);
-    } catch (err: any) {
-      cleanup();
-      setState("error");
-      setErrorRetryable(false);
-      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-        setErrorMessage("Microphone access was denied. Please allow microphone permissions in your browser settings.");
-      } else if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") {
-        setErrorMessage("No microphone detected. Please connect an audio input device.");
-      } else {
-        setErrorMessage("Could not start audio recording. Please check your microphone.");
+    } catch (err: unknown) {
+      if (pendingMicAttemptIdRef.current === attemptId) {
+        pendingMicAttemptIdRef.current = null;
       }
+      if (!isMountedRef.current || attemptId !== attemptIdRef.current) {
+        return;
+      }
+      discardActiveAttempt();
+      setCachedBlob(null);
+      setErrorRetryable(false);
+      setErrorMessage(getStartRecordingErrorMessage(err));
+      setRecorderState("error");
     }
   };
 
   const handleCancel = () => {
-    cleanup();
-    setState("idle");
+    discardActiveAttempt();
+    setRecorderState("idle");
     setDuration(0);
+    setAudioLevels(DEFAULT_AUDIO_LEVELS);
     setErrorMessage(null);
     setErrorRetryable(false);
     setCachedBlob(null);
   };
 
   const handleRetry = () => {
-    if (cachedBlob) {
-      uploadAudio(cachedBlob);
+    if (!cachedBlob || stateRef.current === "processing" || pendingMicAttemptIdRef.current !== null) {
+      return;
     }
+    void uploadAudio(cachedBlob);
   };
 
   if (!isSupported) {
