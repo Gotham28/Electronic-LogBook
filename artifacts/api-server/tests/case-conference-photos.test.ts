@@ -137,33 +137,43 @@ async function getFile(path: string, who?: Account) {
 const caseFilePath = (studentId: number, logId: number) => `/students/${studentId}/case-logs/${logId}/file`;
 const confFilePath = (studentId: number, logId: number) => `/students/${studentId}/conference-logs/${logId}/file`;
 
-test("migration 0045 enables caseLogPhotos and conferencePhotos for source Microbiology only", async () => {
+test("migration 0046 enables caseLogPhotos and conferencePhotos for Kannur source Microbiology only", async () => {
   const pg = new PGlite();
   try {
     await applyMigrations(migrationConnection(pg));
     await pg.query(
+      `INSERT INTO colleges (id, name, code) VALUES (2, 'Kozhikode Medical College', 'kozhikode-medical-college')`,
+    );
+    await pg.query(
       `INSERT INTO departments (id, name, code, college_id, is_test, config_source_department_id) VALUES
          (101, 'Microbiology', 'MIC', 1, false, NULL),
          (102, 'Pediatrics', 'PED', 1, false, NULL),
-         (103, 'Microbiology', 'TEST-101', 1, true, 101)`,
+         (103, 'Microbiology', 'TEST-101', 1, true, 101),
+         (104, 'Microbiology', 'MIC-KZD', 2, false, NULL)`,
     );
     await pg.query(
       `INSERT INTO department_configs (department_id, enabled_features) VALUES
          (101, '{"postingAttachments": true}'::jsonb),
-         (102, '{}'::jsonb)`,
+         (102, '{}'::jsonb),
+         (104, '{}'::jsonb)`,
     );
     const { readFile } = await import("node:fs/promises");
-    const sql0045 = await readFile(new URL("../../../lib/db/migrations/0046_case_and_conference_photo_uploads.sql", import.meta.url), "utf8");
-    const doBlock = sql0045.slice(sql0045.indexOf("DO $$"));
+    const sql0046 = await readFile(new URL("../../../lib/db/migrations/0046_case_and_conference_photo_uploads.sql", import.meta.url), "utf8");
+    const doBlock = sql0046.slice(sql0046.indexOf("DO $$"));
     await pg.exec(doBlock);
 
     const { rows } = await pg.query(`SELECT department_id, enabled_features FROM department_configs ORDER BY department_id`);
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].department_id, 101);
     assert.deepEqual(rows[0].enabled_features, {
       postingAttachments: true,
       caseLogPhotos: true,
       conferencePhotos: true,
     });
+    assert.equal(rows[1].department_id, 102);
     assert.deepEqual(rows[1].enabled_features, {});
+    assert.equal(rows[2].department_id, 104);
+    assert.deepEqual(rows[2].enabled_features, {});
   } finally {
     await pg.close();
   }

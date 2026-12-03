@@ -24,12 +24,14 @@ BEGIN
   SELECT count(*)::integer, min(d.id)
   INTO microbiology_department_count, microbiology_department_id
   FROM departments d
+  JOIN colleges c ON c.id = d.college_id
   WHERE d.name ~* '^[[:space:]]*microbiology[[:space:]]*$'
+    AND c.code = 'kannur-medical-college'
     AND d.is_test = false
     AND d.config_source_department_id IS NULL;
 
   IF microbiology_department_count > 1 THEN
-    RAISE EXCEPTION '0045: expected exactly one source Microbiology department; found %', microbiology_department_count;
+    RAISE EXCEPTION '0046: expected exactly one source Microbiology department at kannur-medical-college; found %', microbiology_department_count;
   END IF;
 
   IF microbiology_department_count = 1 THEN
