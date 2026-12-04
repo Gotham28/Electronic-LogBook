@@ -2719,11 +2719,7 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
     const freeTextPostings = !!features.freeTextPostingUnit;
     const allowOtherPosting = features.postingOtherOption === true;
-    // A verified posting stays editable only when it was verified automatically (no supervisor
-    // named). One a faculty member verified is locked, as it is in every other department.
-    const autoVerified = (log: any) => freeTextPostings && log.status === "verified" && log.supervisorId === null;
-    const guard = await studentEditGuard(req, res, postingsTable, postingId, studentId,
-      (log) => isPendingOrRejected(log) || autoVerified(log));
+    const guard = await studentEditGuard(req, res, postingsTable, postingId, studentId);
     if (guard.error) { res.status(guard.error).json({ message: guard.message }); return; }
     if (rejectExpiredResidentWrite(req, res)) return;
     
@@ -2747,15 +2743,15 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
       req.body.supervisorId = parseInt(req.body.supervisorId, 10);
     }
 
-    // Re-checked in the update itself so a review landing in between still locks the row.
-    const statusCond = freeTextPostings
-      ? or(eq(postingsTable.status, "pending"), and(eq(postingsTable.status, "verified"), isNull(postingsTable.supervisorId)))
-      : eq(postingsTable.status, "pending");
-    // Naming a supervisor sends the posting to them for review, as it does on create.
-    const updateSet = req.body.supervisorId ? { ...req.body, status: "pending" as const } : req.body;
+    // Rejected entries return to the reviewer. Preserve their supervisor when the optional
+    // free-text supervisor field is left blank during resubmission.
+    const resubmittingRejected = guard.log!.status === "rejected";
+    const updateSet = resubmittingRejected
+      ? { ...req.body, supervisorId: req.body.supervisorId ?? guard.log!.supervisorId, status: "pending" as const }
+      : req.body.supervisorId ? { ...req.body, status: "pending" as const } : req.body;
 
     const [updated] = await db.update(postingsTable).set(updateSet)
-      .where(and(eq(postingsTable.id, postingId), eq(postingsTable.studentId, studentId), statusCond)).returning();
+      .where(and(eq(postingsTable.id, postingId), eq(postingsTable.studentId, studentId), inArray(postingsTable.status, ["pending", "rejected"]))).returning();
     if (!updated) { res.status(400).json({ message: "Log no longer editable or not found" }); return; }
     res.json(updated);
   } catch (error) {

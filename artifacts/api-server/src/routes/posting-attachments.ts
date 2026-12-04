@@ -39,8 +39,8 @@ function fileName(header: string | undefined, extension: string) {
   return `${Array.from(base).slice(0, 120).join("") || "attachment"}.${extension}`;
 }
 
-function editable(status: string, supervisorId: number | null, freeText: boolean) {
-  return status === "pending" || status === "rejected" || (freeText && status === "verified" && supervisorId === null);
+function editable(status: string) {
+  return status === "pending" || status === "rejected";
 }
 
 function postingQuery(database: Pick<typeof db, "select">, postingId: number) {
@@ -77,9 +77,8 @@ async function authorize(req: Request, write = false) {
   if (!withinScope(req, posting, studentId.data, write)) throw new AttachmentError(403, "Posting is outside your access scope");
   const { features } = await getDepartmentFeatures(posting.departmentId!);
   if (features.postingAttachments !== true) throw new AttachmentError(403, "Posting attachments are disabled for this department");
-  const freeText = features.freeTextPostingUnit === true;
-  if (write && !editable(posting.status, posting.supervisorId, freeText)) throw new AttachmentError(409, "This posting is locked");
-  return { postingId: posting.id, studentId: studentId.data, freeText };
+  if (write && !editable(posting.status)) throw new AttachmentError(409, "This posting is locked");
+  return { postingId: posting.id, studentId: studentId.data };
 }
 
 function respondToError(req: Request, res: Response, error: unknown) {
@@ -122,7 +121,7 @@ router.get("/:attachmentId", async (req, res) => {
 
 router.post("/", express.raw({ type: "application/octet-stream", limit: MAX_PDF_BYTES }), async (req, res) => {
   try {
-    const { postingId, studentId, freeText } = await authorize(req, true);
+    const { postingId, studentId } = await authorize(req, true);
     if (rejectExpiredResidentWrite(req, res)) return;
     const bytes = req.body;
     if (!Buffer.isBuffer(bytes) || !bytes.length) throw new AttachmentError(400, "Choose a file to upload");
@@ -142,7 +141,7 @@ router.post("/", express.raw({ type: "application/octet-stream", limit: MAX_PDF_
       const [posting] = await postingQuery(tx, postingId).for("update", { of: postingsTable });
       if (!posting) throw new AttachmentError(404, "Posting not found");
       if (!withinScope(req, posting, studentId, true)) throw new AttachmentError(403, "Posting is outside your access scope");
-      if (!editable(posting.status, posting.supervisorId, freeText)) throw new AttachmentError(409, "This posting is locked");
+      if (!editable(posting.status)) throw new AttachmentError(409, "This posting is locked");
       const [total] = await tx.select({ value: count() }).from(postingAttachmentsTable)
         .where(eq(postingAttachmentsTable.postingId, postingId));
       if (total.value >= MAX_ATTACHMENTS) throw new AttachmentError(409, "This posting already has five attachments");
@@ -164,7 +163,7 @@ router.post("/", express.raw({ type: "application/octet-stream", limit: MAX_PDF_
 
 router.delete("/:attachmentId", async (req, res) => {
   try {
-    const { postingId, studentId, freeText } = await authorize(req, true);
+    const { postingId, studentId } = await authorize(req, true);
     const filter = attachmentFilter(postingId, req.params.attachmentId);
     if (isResidentSubscriptionExpired(req)) {
       const [attachment] = await db.select({ id: postingAttachmentsTable.id }).from(postingAttachmentsTable).where(filter);
@@ -175,7 +174,7 @@ router.delete("/:attachmentId", async (req, res) => {
       const [posting] = await postingQuery(tx, postingId).for("update", { of: postingsTable });
       if (!posting) throw new AttachmentError(404, "Posting not found");
       if (!withinScope(req, posting, studentId, true)) throw new AttachmentError(403, "Posting is outside your access scope");
-      if (!editable(posting.status, posting.supervisorId, freeText)) throw new AttachmentError(409, "This posting is locked");
+      if (!editable(posting.status)) throw new AttachmentError(409, "This posting is locked");
       const [deleted] = await tx.delete(postingAttachmentsTable).where(filter).returning({ id: postingAttachmentsTable.id });
       if (!deleted) throw new AttachmentError(404, "Attachment not found");
     });
