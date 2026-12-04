@@ -1,7 +1,5 @@
-// In a department that logs postings as free text (the freeTextPostingUnit setting, which
-// Dermatology has on), a posting with no supervisor is verified automatically, so the resident
-// may keep editing it. A posting a faculty member verified is locked, as in every other
-// department. The rules follow the setting, never a department id (AGENTS.md sec 5).
+// Accepted postings are locked, including free-text postings verified automatically. Pending
+// postings can be edited, and rejected postings can be resubmitted to their reviewer.
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
@@ -38,7 +36,7 @@ async function patch(label: string, who: Account | undefined, postingId: number,
   return res;
 }
 
-test("PATCH an auto-verified free-text posting: 401 / 403 / 200 / 404", async () => {
+test("PATCH an auto-verified free-text posting is locked after acceptance", async () => {
   const created = await request(runtime.base, `/students/${derm.owner.studentId}/postings`, derm.owner, "POST",
     { ward: "Free-text ward", startDate: "2026-02-01", endDate: "2026-02-10" });
   assert.equal(created.status, 201);
@@ -47,10 +45,11 @@ test("PATCH an auto-verified free-text posting: 401 / 403 / 200 / 404", async ()
 
   assert.equal((await patch("unauthenticated", undefined, id, { endDate: "2026-02-11" })).status, 401);
   assert.equal((await patch("wrong owner (another resident, same department)", derm.other, id, { endDate: "2026-02-11" })).status, 403);
-  const own = await patch("correct owner", derm.owner, id, { endDate: "2026-02-11" });
-  assert.equal(own.status, 200);
-  assert.equal(own.body.status, "verified");
-  assert.equal(own.body.endDate, "2026-02-11");
+  const own = await patch("correct owner (accepted posting)", derm.owner, id, { endDate: "2026-02-11" });
+  assert.equal(own.status, 400);
+  const [unchanged] = await db.select().from(postingsTable).where(eq(postingsTable.id, id));
+  assert.equal(unchanged.status, "verified");
+  assert.equal(unchanged.endDate, "2026-02-10");
   assert.equal((await patch("nonexistent posting", derm.owner, 999999, { endDate: "2026-02-11" })).status, 404);
 });
 
@@ -65,15 +64,27 @@ test("a free-text posting verified by a faculty member cannot be edited by the r
   assert.equal(after.status, "verified");
 });
 
-test("naming a supervisor on an auto-verified posting sends it to that supervisor for review", async () => {
+test("a rejected posting can be edited and resubmitted to its existing reviewer", async () => {
+  const [rejected] = await db.insert(postingsTable).values({ studentId: derm.owner.studentId!, ward: "Rejected ward",
+    startDate: "2026-05-01", endDate: "2026-05-10", supervisorId: derm.faculty.id, status: "rejected" }).returning();
+
+  const res = await patch("resubmits rejected posting", derm.owner, rejected.id, { endDate: "2026-05-12" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.status, "pending");
+  assert.equal(res.body.supervisorId, derm.faculty.id);
+  assert.equal(res.body.endDate, "2026-05-12");
+});
+
+test("an accepted auto-verified posting cannot be reassigned to a supervisor", async () => {
   const created = await request(runtime.base, `/students/${derm.owner.studentId}/postings`, derm.owner, "POST",
     { ward: "Another ward", startDate: "2026-05-01", endDate: "2026-05-10" });
   assert.equal(created.body.posting.status, "verified");
 
   const res = await patch("adds a supervisor", derm.owner, created.body.posting.id, { supervisorId: derm.faculty.id });
-  assert.equal(res.status, 200);
-  assert.equal(res.body.status, "pending");
-  assert.equal(res.body.supervisorId, derm.faculty.id);
+  assert.equal(res.status, 400);
+  const [unchanged] = await db.select().from(postingsTable).where(eq(postingsTable.id, created.body.posting.id));
+  assert.equal(unchanged.status, "verified");
+  assert.equal(unchanged.supervisorId, null);
 });
 
 test("without the setting a verified posting stays locked even with no supervisor", async () => {

@@ -48,6 +48,8 @@ export function PostingsPage() {
   const postingLabelLower = label("postings.unitPhrase");
   const [open, setOpen] = React.useState(false);
   const [postings, setPostings] = React.useState<Posting[]>([]);
+  const [isSavingPosting, setIsSavingPosting] = React.useState(false);
+  const postingSubmitInFlight = React.useRef(false);
   const user = React.useMemo(() => getCurrentUser(), []);
   useLogCreateIntent(["posting"], () => {
     setEditId(null);
@@ -80,6 +82,7 @@ export function PostingsPage() {
   const [endDate, setEndDate] = React.useState(todayForInput());
   const [supervisorId, setSupervisorId] = React.useState("");
   const [editId, setEditId] = React.useState<number | null>(null);
+  const isResubmitting = editId !== null && postings.some((item) => item.id === editId && item.status === "rejected");
 
   const isFreeTextWard = Boolean(config?.enabledFeatures?.freeTextPostingUnit);
   const allowOtherPosting = !isFreeTextWard && config?.enabledFeatures?.postingOtherOption === true;
@@ -116,6 +119,7 @@ export function PostingsPage() {
 
   const handleAddPosting = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (postingSubmitInFlight.current) return;
     if (!user?.studentProfileId) return;
 
     const finalWard = isOtherSelected ? otherWard.trim() : ward;
@@ -124,22 +128,27 @@ export function PostingsPage() {
       return;
     }
 
+    postingSubmitInFlight.current = true;
+    setIsSavingPosting(true);
     try {
       const finalSupervisorId = isFreeTextWard ? (supervisorId && supervisorId !== "none" ? supervisorId : undefined) : supervisorId;
       if (editId) {
         await apiPatch(`/api/students/${user.studentProfileId}/postings/${editId}`, { ward: finalWard, startDate, endDate, supervisorId: finalSupervisorId });
-        toast.success("Posting updated successfully");
+        toast.success(isResubmitting ? "Posting resubmitted for review" : "Posting updated successfully");
       } else {
         await apiPost(`/api/students/${user.studentProfileId}/postings`, { ward: finalWard, startDate, endDate, supervisorId: finalSupervisorId });
         toast.success("Posting added successfully");
       }
+      await fetchPostings();
       setOpen(false);
       setEditId(null);
-      fetchPostings();
       setStartDate(todayForInput());
       setEndDate(todayForInput());
     } catch (e: any) {
       toast.error(e.message || "Failed to add posting");
+    } finally {
+      postingSubmitInFlight.current = false;
+      setIsSavingPosting(false);
     }
   };
 
@@ -162,9 +171,9 @@ export function PostingsPage() {
           </DialogTrigger>
           <DialogContent className="sm:max-w-[425px]">
             <DialogHeader>
-              <DialogTitle>{editId ? "Edit Posting" : "Add Posting"}</DialogTitle>
+              <DialogTitle>{isResubmitting ? "Resubmit Posting" : editId ? "Edit Posting" : "Add Posting"}</DialogTitle>
               <DialogDescription>
-                Log a new {postingLabelLower}.
+                {isResubmitting ? "Update the posting details and send it back for review." : editId ? "Update this pending posting before it is accepted." : `Log a new ${postingLabelLower}.`}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleAddPosting} className="space-y-4">
@@ -235,7 +244,9 @@ export function PostingsPage() {
               )}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                <Button type="submit">Save Posting</Button>
+                <Button type="submit" disabled={isSavingPosting}>
+                  {isSavingPosting ? "Saving…" : isResubmitting ? "Resubmit for review" : editId ? "Save changes" : "Save Posting"}
+                </Button>
               </DialogFooter>
             </form>
           </DialogContent>
@@ -297,13 +308,13 @@ export function PostingsPage() {
                     {showAttachments && user?.studentProfileId && (
                       <TableCell>
                         <PostingAttachments studentId={user.studentProfileId} postingId={item.id}
-                          editable={item.status === "pending" || item.status === "rejected" || (isFreeTextWard && item.status === "verified" && item.supervisorId === null)} />
+                          editable={item.status === "pending" || item.status === "rejected"} />
                       </TableCell>
                     )}
                     <TableCell className="text-right max-w-[220px]">
-                      {/* Auto-verified postings (no supervisor) stay editable; faculty-verified ones are locked. */}
-                      {(item.status === "pending" || (!item.supervisorId || item.status === "verified")) ? (
-                        <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {
+                      {item.status === "pending" || item.status === "rejected" ? (
+                        <div className="flex flex-col items-end gap-1">
+                          <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {
                           setEditId(item.id);
                           if (!isFreeTextWard && postingOptions.length > 0 && !catalogValues.has(item.ward)) {
                             setWard(OTHER_POSTING);
@@ -314,18 +325,22 @@ export function PostingsPage() {
                           }
                           setStartDate(item.startDate);
                           setEndDate(item.endDate);
-                          setSupervisorId(String(item.supervisorId));
+                          setSupervisorId(item.supervisorId === null ? "none" : String(item.supervisorId));
                           setOpen(true);
                         }}>
-                          <Edit3 className="h-4 w-4" /> Edit
-                        </Button>
+                            <Edit3 className="h-4 w-4" /> {item.status === "rejected" ? "Resubmit" : "Edit"}
+                          </Button>
+                          {item.status === "rejected" && item.facultyRemarks && (
+                            <span title={item.facultyRemarks} className="block max-w-[220px] truncate text-xs text-status-foreground">
+                              Reviewer: {item.facultyRemarks}
+                            </span>
+                          )}
+                        </div>
                       ) : !isFreeTextWard ? (
                         (item as any).facultyRemarks ? (
                           <span
                             title={(item as any).facultyRemarks}
-                            className={`block truncate cursor-help text-sm font-medium ${
-                              item.status === "rejected" ? "text-status-foreground" : "text-soft-ink"
-                            }`}
+                            className="block truncate cursor-help text-sm font-medium text-soft-ink"
                           >
                             {(item as any).facultyRemarks}
                           </span>

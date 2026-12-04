@@ -211,7 +211,14 @@ test("reviewed postings stay locked and a failed upload never becomes visible", 
   const reviewed = await createPosting({ status: "verified" });
   assert.equal((await upload(pathFor(reviewed), accounts.student0)).status, 409);
   const autoVerified = await createPosting({ status: "verified", supervisorId: null });
-  const path = pathFor(autoVerified);
+  const acceptedPath = pathFor(autoVerified);
+  assert.equal((await upload(acceptedPath, accounts.student0)).status, 409);
+
+  const rejected = await createPosting({ status: "rejected" });
+  assert.equal((await upload(pathFor(rejected), accounts.student0)).status, 201);
+
+  const pending = await createPosting({ status: "pending" });
+  const path = pathFor(pending);
   const before = new Set(objects.keys());
   failPut = true;
   try { assert.equal((await upload(path, accounts.student0)).status, 500); } finally { failPut = false; }
