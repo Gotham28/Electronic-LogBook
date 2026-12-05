@@ -19,7 +19,7 @@ let session: typeof import("../src/lib/demoSession");
 let auth: typeof import("../src/lib/session");
 let handle: typeof import("../src/lib/demoData")["handleDemoRequest"];
 const configuration: DemoConfiguration = {
-  sourceCollege: { code: "kannur-medical-college", name: "Kannur Medical College" }, fetchedAt: "2026-12-03T10:00:00Z",
+  sourceCollege: { code: "kannur-medical-college", name: "Government Medical College Kannur" }, fetchedAt: "2026-12-03T10:00:00Z",
   departments: [41, 52, 63].map((id, index) => ({
     department: { id, code: `D-${id}`, name: ["Pediatrics", "Radiology", "Psychiatry"][index] },
     config: { requiredCases: 12 + index, requiredProcedures: 8, requiredAcademic: 5,

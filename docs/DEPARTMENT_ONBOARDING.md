@@ -177,7 +177,7 @@ pnpm --dir artifacts/api-server test
 ## 10. Public Interactive Demo Workspace
 
 The public demo loads the current configuration of every real department at
-Kannur Medical College (`kannur-medical-college`). It copies configuration only:
+Government Medical College Kannur (`kannur-medical-college`). It copies configuration only:
 targets, procedure types, catalog options, feature flags, menu order, case and
 procedure fields, academic logbook forms, posting schedules, and wording.
 

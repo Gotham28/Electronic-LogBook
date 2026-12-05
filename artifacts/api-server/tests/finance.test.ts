@@ -216,7 +216,7 @@ test("summary excludes created, failed, uncaptured and test rows and keeps curre
     [departmentIds[0], "Pediatrics", 2, [{ currency: "INR", amountPaise: 150000 }, { currency: "USD", amountPaise: 2500 }]],
     [departmentIds[1], "Dermatology", 1, [{ currency: "INR", amountPaise: 60000 }]],
   ]);
-  assert.ok(current.mix.affiliations.every((row: any) => row.collegeName === "Kannur Medical College"));
+  assert.ok(current.mix.affiliations.every((row: any) => row.collegeName === "Government Medical College Kannur"));
 
   // The previous window (29 January to 1 March) holds only the payment later marked refunded.
   assert.equal(body.previous.gross.inrPaise, 50000);
