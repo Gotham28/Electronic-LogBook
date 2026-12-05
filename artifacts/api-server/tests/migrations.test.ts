@@ -1,6 +1,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { applyMigrations } from "../../../lib/db/src/migrations.js";
@@ -55,7 +56,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 45);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -74,7 +75,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     assert.equal((await database.query("SELECT to_regclass('department_logbook_sections') AS table_name")).rows[0].table_name, "department_logbook_sections");
     assert.equal((await database.query("SELECT to_regclass('maintenance_announcements') AS table_name")).rows[0].table_name, "maintenance_announcements");
     assert.equal((await database.query("SELECT * FROM departments")).rows.length, 0);
-    assert.equal((await database.query<any>("SELECT name, code FROM colleges")).rows[0].name, "Kannur Medical College");
+    assert.equal((await database.query<any>("SELECT name, code FROM colleges")).rows[0].name, "Government Medical College Kannur");
     assert.equal((await database.query<any>("SELECT is_nullable FROM information_schema.columns WHERE table_name = 'departments' AND column_name = 'college_id'")).rows[0].is_nullable, "NO");
     assert.equal((await database.query("SELECT * FROM assignment_recipients")).rows.length, 0);
     assert.equal((await database.query<any>("SELECT column_default, is_nullable FROM information_schema.columns WHERE table_name = 'students' AND column_name = 'admin_provisioned'")).rows[0].column_default, "false");
@@ -101,6 +102,148 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     await database.query("UPDATE elogbook_migrations SET checksum = 'tampered' WHERE name = '0002_departments_assignments.sql'");
     await assert.rejects(applyMigrations(migrationConnection(database)), /checksum differs/);
   } finally { await database.close(); }
+});
+
+async function setupPre0047Database() {
+  const migration47 = "0047_rename_kannur_college.sql";
+  const migrationSql = await readFile(
+    new URL(`../../../lib/db/migrations/${migration47}`, import.meta.url),
+    "utf8",
+  );
+  const expectedChecksum = createHash("sha256").update(migrationSql.replaceAll("\r\n", "\n")).digest("hex");
+  const database = new PGlite();
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({
+      query: async (statement, values) => {
+        if (
+          statement === migrationSql ||
+          (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration47)
+        ) {
+          return { rows: [] };
+        }
+        return connection.query(statement, values);
+      },
+    });
+    return { database, connection, migration47, expectedChecksum };
+  } catch (error) {
+    await database.close();
+    throw error;
+  }
+}
+
+test("0047 upgrades the target college display name while leaving other colleges, flags, and links intact", async () => {
+  const { database, connection, migration47, expectedChecksum } = await setupPre0047Database();
+  try {
+    const beforeTarget = await database.query<{
+      id: number;
+      name: string;
+      code: string;
+      accepting_registrations: boolean;
+    }>("SELECT id, name, code, accepting_registrations FROM colleges WHERE code = 'kannur-medical-college'");
+    assert.equal(beforeTarget.rows.length, 1);
+    const targetBefore = beforeTarget.rows[0];
+    assert.equal(targetBefore.name, "Kannur Medical College");
+    assert.equal(targetBefore.accepting_registrations, true);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 45);
+
+    const deptBefore = (await database.query<{ id: number; college_id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
+      [targetBefore.id],
+    )).rows[0];
+
+    const otherBefore = (await database.query<{
+      id: number;
+      name: string;
+      code: string;
+      accepting_registrations: boolean;
+    }>(
+      "INSERT INTO colleges (name, code, accepting_registrations) VALUES ('Kannur Medical College', 'other-college', false) RETURNING id, name, code, accepting_registrations",
+    )).rows[0];
+
+    await applyMigrations(connection);
+    await applyMigrations(connection);
+
+    const afterTarget = await database.query<{
+      id: number;
+      name: string;
+      code: string;
+      accepting_registrations: boolean;
+    }>("SELECT id, name, code, accepting_registrations FROM colleges WHERE code = 'kannur-medical-college'");
+    assert.deepEqual(afterTarget.rows, [{
+      id: targetBefore.id,
+      name: "Government Medical College Kannur",
+      code: targetBefore.code,
+      accepting_registrations: targetBefore.accepting_registrations,
+    }]);
+
+    const afterDept = await database.query<{ id: number; college_id: number }>(
+      "SELECT id, college_id FROM departments WHERE id = $1",
+      [deptBefore.id],
+    );
+    assert.deepEqual(afterDept.rows, [deptBefore]);
+
+    const afterOther = await database.query<{
+      id: number;
+      name: string;
+      code: string;
+      accepting_registrations: boolean;
+    }>("SELECT id, name, code, accepting_registrations FROM colleges WHERE code = 'other-college'");
+    assert.deepEqual(afterOther.rows, [otherBefore]);
+
+    const ledgerRows = await database.query<{ name: string; checksum: string }>(
+      "SELECT name, checksum FROM elogbook_migrations WHERE name = $1",
+      [migration47],
+    );
+    assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46);
+  } finally {
+    await database.close();
+  }
+});
+
+test("0047 is a no-op when the target college is already renamed, custom-named, or missing", async () => {
+  const cases = [
+    {
+      label: "already-renamed target",
+      setupSql: "UPDATE colleges SET name = 'Government Medical College Kannur' WHERE code = 'kannur-medical-college'",
+    },
+    {
+      label: "custom-named target",
+      setupSql: "UPDATE colleges SET name = 'Custom Kannur College Name' WHERE code = 'kannur-medical-college'",
+    },
+    {
+      label: "missing target",
+      setupSql: "DELETE FROM colleges WHERE code = 'kannur-medical-college'",
+    },
+  ];
+
+  for (const testCase of cases) {
+    const { database, connection, migration47, expectedChecksum } = await setupPre0047Database();
+    try {
+      await database.exec(testCase.setupSql);
+      const before = await database.query<{ id: number; name: string; code: string; accepting_registrations: boolean }>(
+        "SELECT id, name, code, accepting_registrations FROM colleges ORDER BY id",
+      );
+
+      await applyMigrations(connection);
+      await applyMigrations(connection);
+
+      const after = await database.query<{ id: number; name: string; code: string; accepting_registrations: boolean }>(
+        "SELECT id, name, code, accepting_registrations FROM colleges ORDER BY id",
+      );
+      assert.deepEqual(after.rows, before.rows, testCase.label);
+
+      const ledgerRows = await database.query<{ name: string; checksum: string }>(
+        "SELECT name, checksum FROM elogbook_migrations WHERE name = $1",
+        [migration47],
+      );
+      assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46, testCase.label);
+    } finally {
+      await database.close();
+    }
+  }
 });
 
 test("legacy migration preserves users, requirements and logs and backfills catalog from actual records", async () => {
@@ -228,7 +371,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 45);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -367,7 +510,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
 
       await applyMigrations(connection);
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 45, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
