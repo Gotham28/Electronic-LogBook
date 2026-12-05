@@ -22,6 +22,7 @@ import supportRouter from "./support.js";
 import departmentLabelsRouter from "./department-labels.js";
 import psychiatryRouter from "./psychiatry.js";
 import demoRouter from "./demo.js";
+import financeRouter from "./finance.js";
 
 const router: IRouter = Router();
 
@@ -35,6 +36,7 @@ router.use("/admin/department/logbook-sections", logbookSectionsRouter);
 router.use("/admin/department/labels", departmentLabelsRouter);
 router.use("/admin/department/config/settings", departmentConfigSettingsRouter);
 router.use("/admin", adminRouter);
+router.use("/superadmin/finance", financeRouter);
 router.use("/superadmin", superadminRouter);
 router.use("/support", supportRouter);
 router.use("/announcements", announcementsRouter);
