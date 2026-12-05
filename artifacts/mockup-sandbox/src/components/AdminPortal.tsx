@@ -2,10 +2,10 @@ import {apiDelete, apiPost} from "@/lib/apiClient";
 import { MaintenanceAnnouncements } from './MaintenanceAnnouncements';
 import { SupportTicketsAdmin } from './SupportTicketsAdmin';
 import { SUPPORT_FEATURE_ENABLED } from './SupportWidget';
-import { Link } from "wouter";
-import { useEffect, useState, useMemo, useRef } from "react";
+import { Link, useLocation } from "wouter";
+import { lazy, Suspense, useEffect, useState, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { Building2, Users, UserCheck, UserX, Plus, GraduationCap, ArrowRight, XCircle, ChevronDown, ChevronRight, Info, UserPlus, Trash2, AlertTriangle, Pencil, LifeBuoy } from "lucide-react";
+import { Building2, Users, UserCheck, UserX, Plus, GraduationCap, ArrowRight, XCircle, ChevronDown, ChevronRight, Info, UserPlus, Trash2, AlertTriangle, Pencil, LifeBuoy, IndianRupee } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,8 @@ import {
   type AdminCollege,
   type AdminUserRow
 } from "@/lib/apiClient";
+
+const FinancePage = lazy(() => import("@/components/admin/FinancePage").then((module) => ({ default: module.FinancePage })));
 
 function generateDefaultResidentForm() {
   return {
@@ -86,6 +88,9 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
 
   const [adminTab, setAdminTab] = useState<"departments" | "support">("departments");
   const [openTicketCount, setOpenTicketCount] = useState<number>(0);
+  // Finance is the one tab with its own address, so it can be linked, reloaded and left with Back.
+  const [location, setLocation] = useLocation();
+  const isFinance = location === "/admin/finance";
 
   useEffect(() => {
     adminMountedRef.current = true;
@@ -374,7 +379,8 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
     };
   }, [departments, deptCounts, failedDepts]);
 
-  if (loading && departments.length === 0) {
+  // Finance does not depend on the department list, so its loading and error states do not cover it.
+  if (!isFinance && loading && departments.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center">
         <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8"></div>
@@ -382,7 +388,7 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
     );
   }
 
-  if (error) {
+  if (!isFinance && error) {
     return (
       <div className="flex h-64 flex-col items-center justify-center space-y-4 text-center" role="alert">
         <p className="text-sm font-medium text-status-foreground">{error}</p>
@@ -429,15 +435,19 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
       </div>
 
       {/* Admin Top-Level Navigation */}
-      <Tabs value={adminTab} onValueChange={(val) => setAdminTab(val as "departments" | "support")}>
-        {SUPPORT_FEATURE_ENABLED && (
-          <TabsList className="bg-sage p-1">
-            <TabsTrigger value="departments" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
-              <Building2 className="mr-2 h-4 w-4" />
-              Departments & Roster
-            </TabsTrigger>
-            <TabsTrigger value="support" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">
-              <LifeBuoy className="mr-2 h-4 w-4 text-forest" />
+      <Tabs value={isFinance ? "finance" : adminTab} onValueChange={(val) => {
+        if (val === "finance") { setLocation("/admin/finance"); return; }
+        if (isFinance) setLocation("/");
+        setAdminTab(val as "departments" | "support");
+      }}>
+        <TabsList className="max-w-full justify-start overflow-x-auto bg-sage p-1">
+          <TabsTrigger value="departments" className="px-2 data-[state=active]:bg-white data-[state=active]:shadow-sm sm:px-3">
+            <Building2 className="mr-2 h-4 w-4 max-sm:hidden" />
+            Departments & Roster
+          </TabsTrigger>
+          {SUPPORT_FEATURE_ENABLED && (
+            <TabsTrigger value="support" className="px-2 data-[state=active]:bg-white data-[state=active]:shadow-sm sm:px-3">
+              <LifeBuoy className="mr-2 h-4 w-4 text-forest max-sm:hidden" />
               Support
               {openTicketCount > 0 && (
                 <span className="ml-2 inline-flex items-center justify-center rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-white leading-none">
@@ -445,10 +455,14 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
                 </span>
               )}
             </TabsTrigger>
-          </TabsList>
-        )}
+          )}
+          <TabsTrigger value="finance" className="px-2 data-[state=active]:bg-white data-[state=active]:shadow-sm sm:px-3">
+            <IndianRupee className="mr-2 h-4 w-4 max-sm:hidden" />
+            Finance
+          </TabsTrigger>
+        </TabsList>
 
-        <TabsContent value="departments" className={SUPPORT_FEATURE_ENABLED ? "space-y-4 mt-3" : "space-y-4"}>
+        <TabsContent value="departments" className="space-y-4 mt-3">
           {/* Hero */}
           <div className="space-y-1">
         <p className="text-xs font-bold uppercase tracking-wider text-forest">College administration</p>
@@ -693,6 +707,12 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
             <SupportTicketsAdmin onOpenCountChange={setOpenTicketCount} />
           </TabsContent>
         )}
+
+        <TabsContent value="finance" className="mt-3">
+          <Suspense fallback={<p role="status" className="text-sm text-helper">Loading Finance…</p>}>
+            <FinancePage />
+          </Suspense>
+        </TabsContent>
       </Tabs>
     </div>
   );

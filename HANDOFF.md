@@ -1,28 +1,13 @@
-# Handoff — Psychiatry Task 3: sign-off workflow (dispatches 01–03)
-
-Branch: `feat/psychiatry-signoff-workflow` in `D:\Electronic-LogBook-main\.claude\worktrees\psychiatry-signoff-output-d3601d` (base `36e8984`).
-
-## Dispatches 01–02 (core workflow)
-- Schema & migration: `lib/db/migrations/0043_psychiatry_signoff_workflow.sql:1-39`, `lib/db/src/migrations.ts:30`, `lib/db/src/schema/psychiatry.ts:16,23-24,39-45`, `artifacts/api-server/tests/migrations.test.ts:16,186-236`.
-- Shared rules & helper: `lib/api-zod/src/psychiatry-workspace.ts:60-61,94,103,118,150-153,182`; `artifacts/api-server/src/lib/psychiatry-unit-chiefs.ts:4-21`.
-- Routes & tests: `artifacts/api-server/src/routes/psychiatry.ts:53-94,124-197,231-264,282-438,458-470`; `student.ts:1588-1611,2115-2235`; `tests/psychiatry-workspace.test.ts:1504-2029`.
-- Client & docs: `PsychiatryUnitChiefs.tsx:14-175`, `PsychiatryWorkspace.tsx:55-57,129-141,362,468,518-567,797,857-938`, `PsychiatryShortCasesPage.tsx:135,205,242-247,299`, `docs/DEPARTMENT_ONBOARDING.md:124`.
-
-## Fix round 1 (dispatch 03)
-- **M1/M2**: `0043_psychiatry_signoff_workflow.sql:20-21,28,30-31,37-38` & `schema/psychiatry.ts:16,23,40,42-43` set `CASCADE` on unit-chief `department_id`/`user_id` and `SET NULL` on `updated_by`/`consultant_id`/`previous_verified_by`. Tests: `hard-delete.test.ts:244-288`, `mirror-department.test.ts:294-391`.
-- **M3/M4**: `PsychiatryWorkspace.tsx:678` prints `customFields?.psychiatryConsultantName ?? supervisorName`; `:713` maps `reviewerId` to `consultantName ?? reviewerName` and labels `psy-month` as `"Verifier"`.
-- **M5 (pushback + test)**: `student.ts:2187-2191` already matches `res.json` `reviewedAt` (`logs.ts:164`) via `.toISOString()`; earlier log lines 64 vs 68 differed because `createdAt` used PG `DEFAULT now()` session TZ while `reviewedAt` was UTC. Asserted strict equality at `psychiatry-workspace.test.ts:1946-1947`.
-- **M6**: `student.ts:2226` nulls `reviewedBy`/`reviewedAt` only when `isShortCase && currentLog.status === "verified"`. Rejected short-case test: `psychiatry-workspace.test.ts:1965-1987`.
-- **M7**: `psychiatry-workspace.test.ts:1532-1534` (`GET /faculty` cross-dept), `:1542` (`PATCH /unit-chiefs` cross-dept), `:1604-1611` (`GET /reviews`), `:1795-1828` (`POST`/`PATCH psy-intervention` + month reset), `:1854-1865` (`PATCH psy-month/:id`).
-- **m1**: missing-chief `409` on edit tests at `psychiatry-workspace.test.ts:1589-1594` (long) & `:2006-2028` (short); comment message asserted at `:1734-1747`.
-- **m4**: `student.ts:2155-2182` sets `supervisorId` to `changes.supervisorId ?? stored psychiatryConsultantId ?? currentLog.supervisorId` and drops unit/consultant snapshot when `unit` is absent; test at `psychiatry-workspace.test.ts:1989-2004`.
-- **m7**: `PsychiatryUnitChiefs.tsx:130` adds `aria-label={`${unit} chief`}`; `psychiatry-workspace.ts:118` labels `psy-month` `reviewerId` `"Verifier (faculty)"`.
-- **m8**: `psychiatry-workspace.test.ts:24` removes `"PUT"` from `evidence()` method union.
-
-## Pushback & scope notes
-- M2 non-mirror: `superadmin.ts:881-888` catches `23503` as `409` (not `500`) and consultant/previous-verifier IDs are same-department, though 0043 `ON DELETE` rules prevent FK errors on all deletes.
-- M7 `POST /entries/psy-intervention`: derives `studentId` from `req.user` (`psychiatry.ts:278`), so same-dept wrong-owner `403` is N/A (creates own entry -> `201`); role `403` logged.
-- Dispatch 02 coordinator-authorized expansions: `0043` in `migrations.ts:30`, `PATCH /unit-chiefs`, and client prefill/`Retry` handling.
-
-## Skipped
-- All shell, git, DB, typecheck, test, and browser runs skipped per no-shell sandbox constraint; coordinator runs verification.
+# Handoff — Finance Task 1, second fix round (2026-12-05). Branch `feat/admin-finance-slice`, base/HEAD `5dd38a8`, uncommitted; no commit, push or PR. Stopped.
+- Tier: Standard, medium effort (direct executor, Claude Sonnet 5.5; unratcheted, no independent executor tier). Suggested review: Standard, medium. No §15 Opus trigger.
+- Done: captured-only detail test; not-started range has no coverage change and says "previous period not finished" (`summary.ts`, `routes/finance.ts`, `FinancePage.tsx`); limitation covers estimated term dates. Minor findings 5–15, 17, 18 unchanged; F9 as built; F8 accepted.
+- Verified (DATABASE_URL unset, PGlite): typecheck exit 0; full suite 641/641 (619 before the task); finance 22/22; the new capture test fails with `captured &&` removed (file restored, same hash 3337497). Brand scan: no matches.
+- Browser (localhost, fixtures; each screenshot has an injected label showing URL, tab, load type, width): desktop 1024 one click `/admin/finance`, Back `/`, direct `/admin/finance`, reload; same at 375px, scrollWidth 375.
+- Commands, repo root: `pnpm run typecheck`; `pnpm --dir artifacts/api-server test`; `grep -rnE "✨|Sparkles|sparkles|fa-sparkles|Unleash|Supercharge|Revolutionize|gradient|#[0-9a-fA-F]{6}" artifacts/mockup-sandbox/src/components/admin`; `git diff 5dd38a8 -- artifacts/mockup-sandbox/src/components/AdminPortal.tsx | grep "^+" | grep -E "✨|Sparkles|sparkles|fa-sparkles|Unleash|Supercharge|Revolutionize|gradient|#[0-9a-fA-F]{6}"`
+- Commands in `artifacts/api-server`: `pnpm exec tsx --tsconfig tests/tsconfig.json --test tests/finance.test.ts`; `pnpm exec tsx --tsconfig tests/tsconfig.json C:/Users/aravi/AppData/Local/Temp/claude/s/942509222813/scratchpad/finance-fixture.mts serve`; web: preview `admin-portal`. Git: `git status --short`, `git stash list`, `git rev-parse HEAD`, `git diff --cached --name-only`, `git hash-object artifacts/api-server/src/routes/finance.ts`.
+- Screenshots in `C:\Users\aravi\.claude\projects\D--Electronic-LogBook-main\768c9c1b-b77b-4aa3-b296-457815431487\tool-results\`. Desktop: `mcp-Claude_Browser-blob-1796461046774-5j0iva.jpg` home, `mcp-Claude_Browser-blob-1796461081901-yty8y2.jpg` one click, `mcp-Claude_Browser-blob-1796461081902-jk06br.jpg` Back, `mcp-Claude_Browser-blob-1796461081902-kiyurw.jpg` direct, `mcp-Claude_Browser-blob-1796461081902-u53lnx.jpg` reload, `mcp-Claude_Browser-blob-1796461110172-gumhel.jpg` future range, `mcp-Claude_Browser-blob-1796461110172-x3iw9w.jpg` limitations.
+- 375px: `mcp-Claude_Browser-blob-1796461110172-2fiuga.jpg` home, `mcp-Claude_Browser-blob-1796461146194-qywoww.jpg` one tap, `mcp-Claude_Browser-blob-1796461146194-f4xlxl.jpg` Back, `mcp-Claude_Browser-blob-1796461146194-cjwfcj.jpg` direct, `mcp-Claude_Browser-blob-1796461146194-x3btjy.jpg` reload. Error-state shots from the first fix round stand (`b0627a`, `8ip6r6`, `qql779`).
+- Logs (temporary): `C:\Users\aravi\AppData\Local\Temp\claude\s\942509222813\scratchpad\fix2-{typecheck,test-full,brand}.log`. 401/403 matrix: `review2-evidence.log` (before this round; auth code unchanged, auth test passed again).
+- Stashes (untouched): `stash@{0}: On feat/psychiatry-form-revisions: backup: checkout cleanup before Mochi voice investigation (2026-12-03)`; `stash@{1}: On main: backup: superseded seven-part UI task (pre-PR#188 revision) 2026-11-28`.
+- Unverified: 60s visible-only poll; "load more" failure text; non-INR schedule in browser; server-side errors (forced via `fetch` earlier); production totals.
+- Note: for a not-started range, gross and seat changes still compare with the unfinished previous period (labelled so). Task 2 (F4): hard delete (`lib/hard-delete-user.ts:206`) removes payment history; file unchanged. Blockers: none.
