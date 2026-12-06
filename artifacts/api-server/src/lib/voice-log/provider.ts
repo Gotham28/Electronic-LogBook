@@ -70,7 +70,7 @@ function computeMissingRequired(
 
     if (!procFields.date) missing.push("date");
     if (!procFields.procedureName) missing.push("procedureName");
-    if (!procCtx.freeTextProcedures && !procFields.group) missing.push("group");
+    if ((!procCtx.freeTextProcedures || procCtx.freeTextProcedureGroups) && !procFields.group) missing.push("group");
 
     if (procCtx.dynamicProcedureFields) {
       for (const field of procCtx.procedureFields) {
@@ -359,7 +359,12 @@ export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<
     }
   } else {
     const procCtx = departmentContext.procedure;
-    if (procCtx.freeTextProcedures) {
+    const allowedGroups = [...new Set(procCtx.procedures.map((p) => p.group).filter(Boolean))];
+    if (procCtx.freeTextProcedures && procCtx.freeTextProcedureGroups) {
+      specificInstructions.push(
+        `Procedures can be entered as free text, and you MUST match the group strictly to one of these allowed procedure groups: ${allowedGroups.join(", ")} (or return null for group if unclear).`
+      );
+    } else if (procCtx.freeTextProcedures) {
       specificInstructions.push("Procedures can be entered as free text.");
     } else {
       specificInstructions.push(
@@ -583,7 +588,16 @@ export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<
     let procedureName = cleanString(rawFields.procedureName);
     let group = cleanString(rawFields.group);
 
-    if (!procCtx.freeTextProcedures && procedureName) {
+    if (procCtx.freeTextProcedures && procCtx.freeTextProcedureGroups && group) {
+      const allowedGroups = [...new Set(procCtx.procedures.map((p) => p.group).filter(Boolean))];
+      const matchedGroup = allowedGroups.find((g) => g.toLowerCase() === group!.toLowerCase());
+      if (matchedGroup) {
+        group = matchedGroup;
+      } else {
+        warnings.push(`Procedure group "${group}" does not match configured department procedure groups.`);
+        group = null;
+      }
+    } else if (!procCtx.freeTextProcedures && procedureName) {
       const matched = procCtx.procedures.find(
         (p) =>
           p.name.toLowerCase() === procedureName?.toLowerCase() ||

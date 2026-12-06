@@ -171,7 +171,7 @@ function isRouteActionEligible(
     case "conference":
       return targetPath === "/conferences" && Boolean(features.attendedConferences);
     case "posting":
-      return targetPath === "/postings";
+      return targetPath === "/postings" && !features.hidePostings;
     case "award":
       return targetPath === "/awards" && Boolean(features.awards) && (!academicsFirstMode || Boolean(features.academicsFirstInNav));
     case "certification":

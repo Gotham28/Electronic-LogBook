@@ -172,7 +172,10 @@ export function mergeProcedureVoiceFields(
 
     if (options.isFreeTextProcedures) {
       resolvedProc = candidateProc;
-      resolvedGroup = candidateGroup || currentForm.group || "";
+      const matchedGroup = candidateGroup
+        ? Object.keys(options.procedureGroups).find((g) => g.toLowerCase() === candidateGroup.toLowerCase())
+        : undefined;
+      resolvedGroup = matchedGroup || (Object.keys(options.procedureGroups).length === 0 ? candidateGroup : undefined) || currentForm.group || "";
     } else {
       // Check if matches within requested group
       if (candidateGroup && options.procedureGroups[candidateGroup]?.includes(candidateProc)) {

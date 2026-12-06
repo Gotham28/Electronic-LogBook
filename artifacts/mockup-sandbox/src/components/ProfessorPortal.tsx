@@ -372,10 +372,14 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
       }
 
       // Fetch postings — professors are scoped to their supervisorId
-      try {
-        const postingResp = await apiGet(`/api/students/${selectedMentee.id}/postings`);
-        if (mounted) setMenteePostings(postingResp.data || []);
-      } catch { failed("postings", "Could not load this student's postings. Close and reopen to try again."); }
+      if (!config?.enabledFeatures?.hidePostings) {
+        try {
+          const postingResp = await apiGet(`/api/students/${selectedMentee.id}/postings`);
+          if (mounted) setMenteePostings(postingResp.data || []);
+        } catch { failed("postings", "Could not load this student's postings. Close and reopen to try again."); }
+      } else if (mounted) {
+        setMenteePostings([]);
+      }
 
       // Fetch thesis — professors are scoped to guide/co-guide
       try {
@@ -1233,7 +1237,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                   {!config?.enabledFeatures?.hideProcedureLogs && <TabsTrigger value="proc-logs" className="text-xs whitespace-nowrap">Procedure Logs</TabsTrigger>}
                   {config?.enabledFeatures?.clinicalWorks && <TabsTrigger value="clinical-works" className="text-xs whitespace-nowrap">Clinical Work</TabsTrigger>}
                   <TabsTrigger value="acad-logs" className="text-xs whitespace-nowrap">Academic Activity</TabsTrigger>
-                  <TabsTrigger value="postings" className="text-xs whitespace-nowrap">Postings</TabsTrigger>
+                  {!config?.enabledFeatures?.hidePostings && <TabsTrigger value="postings" className="text-xs whitespace-nowrap">Postings</TabsTrigger>}
                   <TabsTrigger value="thesis" className="text-xs whitespace-nowrap">Thesis</TabsTrigger>
                   <TabsTrigger value="certifications" className="text-xs whitespace-nowrap">Certifications</TabsTrigger>
                   {config?.enabledFeatures?.awards && (
@@ -1766,6 +1770,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                 </TabsContent>
 
                 {/* ── Postings Tab ──────────────────────────────────────────── */}
+                {!config?.enabledFeatures?.hidePostings && (
                 <TabsContent value="postings" className="pt-3">
                   {menteeLoadErrors.postings ? (
                     <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
@@ -1816,6 +1821,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                     </div>
                   )}
                 </TabsContent>
+                )}
 
                 {/* ── Awards Tab ────────────────────────────────────────────── */}
                 {config?.enabledFeatures?.awards && (

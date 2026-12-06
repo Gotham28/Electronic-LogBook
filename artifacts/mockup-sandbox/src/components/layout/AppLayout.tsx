@@ -184,7 +184,9 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
       dermItems.push({ title: resolveDepartmentLabel("nav.milestones", overrides), icon: Award, href: "/milestones" });
     }
     dermItems.push({ title: "Assessments", icon: ClipboardCheck, href: "/assessments" });
-    dermItems.push({ title: postingsTitle, icon: CalendarDays, href: "/postings" });
+    if (!features.hidePostings) {
+      dermItems.push({ title: postingsTitle, icon: CalendarDays, href: "/postings" });
+    }
     if (config?.enabledFeatures?.splitThesisAndCertifications) {
       dermItems.push({ title: "Certifications", icon: Award, href: "/certifications" });
     }
@@ -197,8 +199,10 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
 
   const items: NavigationItem[] = [
     { title: "Dashboard", icon: LayoutDashboard, href: "/" },
-    { title: postingsTitle, icon: CalendarDays, href: "/postings" },
   ];
+  if (!features.hidePostings) {
+    items.push({ title: postingsTitle, icon: CalendarDays, href: "/postings" });
+  }
   if (!features.hideCaseLogs) {
     items.push({ title: "Case Logs", icon: FileText, href: "/cases", badge: getCount("cases"), badgeLoading: loadingBadges });
   }

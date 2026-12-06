@@ -12,9 +12,11 @@ import { DEPARTMENT_SETTING_TIERS } from "../../../../lib/api-zod/src/department
 const featureOptions = [
   { key: "hideCaseLogs", label: "Hide case logs" },
   { key: "hideProcedureLogs", label: "Hide procedure logs" },
+  { key: "hidePostings", label: "Hide postings" },
   { key: "clinicalWorks", label: "Clinical work logs" },
   { key: "procedureExperience", label: "Procedure experience tracking" },
   { key: "freeTextProcedures", label: "Free-text procedures" },
+  { key: "freeTextProcedureGroups", label: "Procedure groups for free-text procedures" },
   { key: "freeTextPostingUnit", label: "Free-text postings" },
   { key: "freeTextPostingSupervisor", label: "Supervisor on free-text postings" },
   { key: "procedureDetailsField", label: "Procedure details field" },
@@ -46,7 +48,7 @@ function ResidentPreview({ features }: { features: Record<string, boolean> }) {
       ? [features.useThesisAndPublicationsLabel ? "Thesis and Publications" : "Thesis", "Certifications"]
       : ["Thesis and Certifications"]),
     "Assessments",
-    "Postings",
+    ...(!features.hidePostings ? ["Postings"] : []),
     ...(features.awards ? ["Awards"] : []),
   ];
   const details = [

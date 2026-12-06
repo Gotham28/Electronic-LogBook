@@ -1,0 +1,24 @@
+{
+  "features": {
+    "hidePostings": true,
+    "freeTextProcedures": true,
+    "freeTextProcedureGroups": true,
+    "procedureExperience": true,
+    "splitThesisAndCertifications": true
+  },
+  "catalog": [
+    { "kind": "academic", "name": "Lectures", "value": "Lectures" },
+    { "kind": "academic", "name": "Seminar", "value": "Seminar" },
+    { "kind": "academic", "name": "Case presentation", "value": "Case presentation" },
+    { "kind": "academic", "name": "Journal club", "value": "Journal club" },
+    { "kind": "academic", "name": "Group discussion", "value": "Group discussion" },
+    { "kind": "academic", "name": "Conferences presentations", "value": "Conferences presentations" },
+    { "kind": "academic", "name": "Conference attended", "value": "Conference attended" },
+    { "kind": "academic", "name": "Undergraduate teaching", "value": "Undergraduate teaching" },
+    { "kind": "competency_level", "name": "Observed / procedure seen", "value": "observed" },
+    { "kind": "competency_level", "name": "Assisted", "value": "assisted" },
+    { "kind": "competency_level", "name": "Performed under supervision", "value": "performed_under_supervision" },
+    { "kind": "competency_level", "name": "Performed independently", "value": "performed_independently" }
+  ],
+  "postingSchedule": []
+}

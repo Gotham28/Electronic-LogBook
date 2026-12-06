@@ -495,7 +495,7 @@ function App() {
           <Route path="/academics/:category">{(params) => <AcademicLogsPage key={`${currentUser?.departmentId}-${params.category}`} categoryId={params.category} />}</Route>
           <Route path="/academics">{() => <AcademicLogsPage key={`${currentUser?.departmentId}-all`} />}</Route>
           <Route path="/conferences" component={ConferencesPage} />
-          <Route path="/postings" component={PostingsPage} />
+          <Route path="/postings">{() => <FeatureGate hiddenBy="hidePostings"><PostingsPage /></FeatureGate>}</Route>
           <Route path="/attendance" component={AttendancePage} />
           <Route path="/assessments" component={AssessmentsPage} />
           <Route path="/milestones" component={MilestonesPage} />
