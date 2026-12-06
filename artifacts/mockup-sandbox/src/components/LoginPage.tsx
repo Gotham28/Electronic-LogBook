@@ -15,7 +15,6 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { toast } from "sonner";
 import { apiPost, ApiError } from "@/lib/apiClient";
 import { BotanicalBackground } from "@/components/BotanicalBackground";
-import { LoginProductPreview } from "@/components/LoginProductPreview";
 import { clearMaintenanceNoticeSession, saveToken } from "@/lib/session";
 import { PaymentStep } from "@/components/PaymentStep";
 import { unlockDemoAudio } from "@/lib/demoSounds";
@@ -286,7 +285,7 @@ export function LoginPage({
           <BrandLockup />
         </header>
 
-        {/* Left Column: Editorial Brand & Clinical Preview (desktop) */}
+        {/* Left Column: Editorial Brand (desktop) */}
         <section className="hidden lg:flex lg:flex-col lg:items-start lg:pr-4">
           <BrandLockup />
 
@@ -298,8 +297,6 @@ export function LoginPage({
           <p className="mt-4 max-w-md text-base leading-relaxed text-[#4A5F53]">
             Cases, procedures, academic work, and faculty verifications in one place.
           </p>
-
-          <LoginProductPreview />
         </section>
 
         {/* Right Column: Elevated White Sign-In Card */}
