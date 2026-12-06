@@ -92,6 +92,7 @@ export function ProcedureLogsPage() {
   const user = React.useMemo(() => getCurrentUser(), []);
   const hideUhid = !recordDetailsEnabled;
   const isFreeTextProcedures = Boolean(config?.enabledFeatures?.freeTextProcedures);
+  const showProcedureGroups = !isFreeTextProcedures || Boolean(config?.enabledFeatures?.freeTextProcedureGroups);
   const catalogLayoutEnabled = config?.enabledFeatures?.suggestLogbookCatalogOptions === true;
   const showCatalogSuggestions = isFreeTextProcedures && catalogLayoutEnabled;
   const hasProcedureTarget = config?.requiredProcedures !== null && config?.requiredProcedures !== undefined;
@@ -359,9 +360,11 @@ export function ProcedureLogsPage() {
   );
 
   const setGroup = (group: ProcedureGroup) => {
-    setForm({ ...form, group, procedureName: "" });
+    setForm({ ...form, group, ...(isFreeTextProcedures ? {} : { procedureName: "" }) });
     recordManualEdit("group");
-    recordManualEdit("procedureName");
+    if (!isFreeTextProcedures) {
+      recordManualEdit("procedureName");
+    }
   };
 
   const [professors, setProfessors] = React.useState<any[]>([]);
@@ -414,6 +417,10 @@ export function ProcedureLogsPage() {
       toast.error("Please select a procedure");
       return;
     }
+    if (isFreeTextProcedures && showProcedureGroups && !form.group) {
+      toast.error("Please select a procedure group");
+      return;
+    }
     if (!form.supervisorId) {
       toast.error("Please select a reviewing faculty member");
       return;
@@ -451,7 +458,7 @@ export function ProcedureLogsPage() {
         if (dynamicError) throw new Error(dynamicError);
 
         const payload = {
-          procedureGroup: isFreeTextProcedures ? undefined : form.group,
+          procedureGroup: !showProcedureGroups ? undefined : form.group,
           procedureName: form.procedureName,
           date: form.date,
           patientUhid: validationEntry.patientUhid || "N/A",
@@ -471,7 +478,7 @@ export function ProcedureLogsPage() {
         }
       } else {
         const payload = {
-          procedureGroup: isFreeTextProcedures ? undefined : form.group,
+          procedureGroup: !showProcedureGroups ? undefined : form.group,
           procedureName: form.procedureName,
           date: form.date,
           patientUhid: hideUhid ? "N/A" : form.patientUhid.trim() || "N/A",
@@ -573,10 +580,10 @@ export function ProcedureLogsPage() {
               )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Date" isAiFilled={aiFilledFields.has("date")}><Input type="date" value={form.date} onChange={(e) => { setForm({ ...form, date: e.target.value }); recordManualEdit("date"); }} required /></Field>
-                {!isFreeTextProcedures && (
+                {showProcedureGroups && (
                 <Field label="Procedure group" isAiFilled={aiFilledFields.has("group")}>
                   <Select value={form.group} onValueChange={(value: ProcedureGroup) => setGroup(value)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Select a procedure group" /></SelectTrigger>
                     <SelectContent>{Object.keys(PROCEDURE_GROUPS).map((group) => <SelectItem key={group} value={group}>{group}</SelectItem>)}</SelectContent>
                   </Select>
                 </Field>
@@ -729,7 +736,7 @@ export function ProcedureLogsPage() {
                   <div className={`grid gap-4 ${hideUhid ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
                     {isFreeTextProcedures && !procedureDetailsField && !recordDetailsEnabled && (
                       <>
-                        <Field label="Diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} placeholder="e.g. Tinea Corporis" required /></Field>
+                        <Field label="Diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} placeholder={showProcedureGroups ? "Enter diagnosis" : "e.g. Tinea Corporis"} required /></Field>
                         <Field label="Sex" isAiFilled={aiFilledFields.has("sex")}><Input value={form.sex} onChange={(e) => { setForm({ ...form, sex: e.target.value }); recordManualEdit("sex"); }} placeholder="e.g. Male" required /></Field>
                       </>
                     )}
@@ -838,12 +845,12 @@ export function ProcedureLogsPage() {
           </div>}
 
 
-          {(!hideUhid || hasProcedureTarget) && <div className="flex items-center gap-3 rounded-2xl border border-status-border bg-status p-4">
+          {!isFreeTextProcedures && (!hideUhid || hasProcedureTarget) && <div className="flex items-center gap-3 rounded-2xl border border-status-border bg-status p-4">
             <AlertCircle className="h-5 w-5 text-status-foreground" />
             <p className="text-xs text-status-foreground"><strong>{logs.length}/{REQUIRED_PROCEDURE_COUNT}</strong> required procedures logged. Continue adding procedures from the departmental list.</p>
           </div>}
 
-          {(!hideUhid || hasProcedureTarget) && <Card>
+          {!isFreeTextProcedures && (!hideUhid || hasProcedureTarget) && <Card>
             <CardHeader className="border-b border-line-soft">
               <CardTitle className="text-lg">Number of procedures required</CardTitle>
               <p className="text-xs text-helper">The total is calculated from the procedure targets configured by your HOD.</p>
@@ -943,7 +950,7 @@ export function ProcedureLogsPage() {
                           )}
                         </div>
                         <p className="mt-1 font-semibold text-ink">{log.procedureName}</p>
-                        {!isFreeTextProcedures && (
+                        {showProcedureGroups && (
                           <Badge variant="outline" className="mt-1.5 border-line-soft bg-mist text-forest">
                             {groupNames[log.procedureGroup as ProcedureGroup] || log.procedureGroup}
                           </Badge>
@@ -990,13 +997,13 @@ export function ProcedureLogsPage() {
               </div>
               <div className="hidden md:block">
                 <Table>
-              <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Date</TableHead>{!isFreeTextProcedures && <TableHead>Group</TableHead>}<TableHead>Procedure</TableHead>{procedureDetailsField && <TableHead>Details</TableHead>}{!hideProcedureAge && <TableHead>{ageField?.label || "Age"}</TableHead>}{showProcedureExperience && <TableHead>{roleField?.label || "Competency level"}</TableHead>}{showProcedureExperience && <TableHead>Verified competency</TableHead>}<TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Date</TableHead>{showProcedureGroups && <TableHead>Group</TableHead>}<TableHead>Procedure</TableHead>{procedureDetailsField && <TableHead>Details</TableHead>}{!hideProcedureAge && <TableHead>{ageField?.label || "Age"}</TableHead>}{showProcedureExperience && <TableHead>{roleField?.label || "Competency level"}</TableHead>}{showProcedureExperience && <TableHead>Verified competency</TableHead>}<TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="font-bold">{log.number}</TableCell>
                     <TableCell>{formatLogbookDate(log.date)}</TableCell>
-                    {!isFreeTextProcedures && <TableCell><Badge variant="outline" className="border-line-soft bg-mist text-forest">{groupNames[log.procedureGroup as ProcedureGroup] || log.procedureGroup}</Badge></TableCell>}
+                    {showProcedureGroups && <TableCell><Badge variant="outline" className="border-line-soft bg-mist text-forest">{groupNames[log.procedureGroup as ProcedureGroup] || log.procedureGroup}</Badge></TableCell>}
                     <TableCell className="font-semibold">{log.procedureName}
                       {recordDetailsEnabled && (!dynamicProcedureFields || activeProcedureFields.length > 0) && (
                         <details className="mt-2">

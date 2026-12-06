@@ -509,6 +509,10 @@ router.get("/:studentId/postings", async (req, res) => {
     const caller = req.user!;
     // studentAccess has already confirmed the student is in the caller's department.
     const { features } = await getDepartmentFeatures(caller.departmentId!);
+    if (features.hidePostings) {
+      res.json({ options: [], data: [] });
+      return;
+    }
     // A department that logs postings as free text (freeTextPostingUnit) names no supervisor,
     // so its postings cannot be scoped per faculty member: its faculty see them all.
     const facultySeesAllPostings = !!features.freeTextPostingUnit;
@@ -552,6 +556,10 @@ router.post("/:studentId/postings", requireResidentWriteAccess, validate(z.objec
     const { ward, postingName, startDate, endDate, supervisorId } = req.body;
     // Free-text postings name no catalog ward and need no supervisor; without one, they are verified.
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.hidePostings) {
+      res.status(403).json({ message: "Postings are disabled for your department" });
+      return;
+    }
     const freeTextPostings = !!features.freeTextPostingUnit;
     const allowOtherPosting = features.postingOtherOption === true;
     
@@ -1262,6 +1270,10 @@ router.put("/:studentId/case-logs/:logId/file", requireAuth, express.raw({ type:
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.hidePostings) {
+      res.status(403).json({ message: "Postings are disabled for your department" });
+      return;
+    }
     if (features.caseLogPhotos !== true) {
       res.status(403).json({ message: "Case log photo uploads are not enabled for your department" });
       return;
@@ -1361,6 +1373,10 @@ router.put("/:studentId/conference-logs/:logId/file", requireAuth, express.raw({
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.hidePostings) {
+      res.status(403).json({ message: "Postings are disabled for your department" });
+      return;
+    }
     if (features.conferencePhotos !== true) {
       res.status(403).json({ message: "Conference photo uploads are not enabled for your department" });
       return;
@@ -1893,13 +1909,26 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
     }
 
     // Free-text procedures are typed in, not chosen from the department's procedure types.
+    // Departments with freeTextProcedureGroups still classify free-text entries under configured groups.
     const { configSourceId, features: enabledFeatures, procedureLogFields } = await getDepartmentFeatures(req.user!.departmentId!);
     const freeTextProcedures = !!enabledFeatures.freeTextProcedures;
-    const finalProcedureGroup = freeTextProcedures ? "N/A" : procedureGroup;
+    const freeTextProcedureGroups = freeTextProcedures && !!enabledFeatures.freeTextProcedureGroups;
+    const finalProcedureGroup = freeTextProcedures && !freeTextProcedureGroups ? "N/A" : procedureGroup;
     let requiredLogFields: string[] = [];
     let procedureTypeId: number | null = null;
 
-    if (!freeTextProcedures) {
+    if (freeTextProcedureGroups) {
+      if (!finalProcedureGroup || finalProcedureGroup === "N/A") {
+        res.status(400).json({ message: "Select a procedure group from your department" });
+        return;
+      }
+      const [groupOption] = await db.select({ id: procedureTypesTable.id }).from(procedureTypesTable).where(and(
+        eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.group, finalProcedureGroup))).limit(1);
+      if (!groupOption) {
+        res.status(400).json({ message: "Select a procedure group from your department" });
+        return;
+      }
+    } else if (!freeTextProcedures) {
       const options = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
         eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, procedureName), eq(procedureTypesTable.group, finalProcedureGroup))).limit(2);
       const [option] = options;
@@ -2514,10 +2543,20 @@ router.patch("/:studentId/procedure-logs/:logId", requireAuth, validate(z.object
 
     const { configSourceId, features: enabledFeatures, procedureLogFields } = await getDepartmentFeatures(guard.caller.departmentId!);
     const freeTextProcedures = !!enabledFeatures.freeTextProcedures;
+    const freeTextProcedureGroups = freeTextProcedures && !!enabledFeatures.freeTextProcedureGroups;
     const resulting = { ...guard.log, ...req.body };
     let requiredLogFields: string[] = [];
     let procedureTypeId: number | null = null;
-    if (!freeTextProcedures) {
+    if (freeTextProcedureGroups) {
+      if ("procedureGroup" in req.body) {
+        if (!resulting.procedureGroup || resulting.procedureGroup === "N/A") {
+          res.status(400).json({ message: "Select a procedure group from your department" }); return;
+        }
+        const [groupOption] = await db.select({ id: procedureTypesTable.id }).from(procedureTypesTable).where(and(
+          eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.group, resulting.procedureGroup))).limit(1);
+        if (!groupOption) { res.status(400).json({ message: "Select a procedure group from your department" }); return; }
+      }
+    } else if (!freeTextProcedures) {
       const options = await db.select({ id: procedureTypesTable.id, requiredLogFields: procedureTypesTable.requiredLogFields }).from(procedureTypesTable).where(and(
         eq(procedureTypesTable.departmentId, configSourceId), eq(procedureTypesTable.name, resulting.procedureName), eq(procedureTypesTable.group, resulting.procedureGroup))).limit(2);
       const [option] = options;
@@ -2528,7 +2567,7 @@ router.patch("/:studentId/procedure-logs/:logId", requireAuth, validate(z.object
         procedureTypeId = option.id;
       }
     }
-    if (freeTextProcedures && (req.body.procedureName || req.body.procedureGroup)) req.body.procedureGroup = "N/A";
+    if (freeTextProcedures && !freeTextProcedureGroups && (req.body.procedureName || req.body.procedureGroup)) req.body.procedureGroup = "N/A";
 
     const dynamicEnabled = !!enabledFeatures.dynamicProcedureFields;
     let updateBody: Record<string, any>;
@@ -2717,6 +2756,10 @@ router.patch("/:studentId/postings/:postingId", requireAuth, validate(z.object({
     const studentId = parseInt(String(req.params.studentId), 10);
     const postingId = parseInt(String(req.params.postingId), 10);
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (features.hidePostings) {
+      res.status(403).json({ message: "Postings are disabled for your department" });
+      return;
+    }
     const freeTextPostings = !!features.freeTextPostingUnit;
     const allowOtherPosting = features.postingOtherOption === true;
     const guard = await studentEditGuard(req, res, postingsTable, postingId, studentId);

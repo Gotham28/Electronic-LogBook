@@ -365,7 +365,7 @@ export function PrintableLogbook() {
         </div>
 
         {/* ── 1. Postings ───────────────────────────────── */}
-        <div className="mb-12 no-break">
+        {!features.hidePostings && <div className="mb-12 no-break">
           <SectionHeader number={nextSection()} title="Postings & Rotations" />
           {(() => { const rows = data.postings.filter((p: any) => p.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <>
@@ -388,7 +388,7 @@ export function PrintableLogbook() {
               <AggregateSummary rows={data.postings} label="Postings" />
             </>
           ); })()}
-        </div>
+        </div>}
 
         {/* ── Case Logs ─────────────────────────────────── */}
         {!features.hideCaseLogs && <div className="mb-12 break-before-page">

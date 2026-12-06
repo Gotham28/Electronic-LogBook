@@ -13,6 +13,7 @@ export interface DepartmentCaseContext {
 
 export interface DepartmentProcedureContext {
   freeTextProcedures: boolean;
+  freeTextProcedureGroups: boolean;
   dynamicProcedureFields: boolean;
   procedureFields: ProcedureFieldDefinition[];
   procedures: Array<{ group: string; name: string; requiredLogFields: string[] }>;
@@ -85,6 +86,7 @@ export async function loadVoiceLogDepartmentContext(departmentId: number): Promi
 
   const procedureContext: DepartmentProcedureContext = {
     freeTextProcedures: Boolean(features.freeTextProcedures),
+    freeTextProcedureGroups: Boolean(features.freeTextProcedures && features.freeTextProcedureGroups),
     dynamicProcedureFields,
     procedureFields,
     procedures,

@@ -482,7 +482,7 @@ router.get("/:professorId/review-queue", async (req, res) => {
         ...clinicalWorks.map(({ log }) => log.studentId),
       ])];
       const [postings, procedureTypes] = await Promise.all([
-        ids.length > 0 ? db.select({ studentId: postingsTable.studentId, start: postingsTable.startDate, end: postingsTable.endDate })
+        ids.length > 0 && !features.hidePostings ? db.select({ studentId: postingsTable.studentId, start: postingsTable.startDate, end: postingsTable.endDate })
           .from(postingsTable)
           .innerJoin(studentsTable, eq(postingsTable.studentId, studentsTable.id))
           .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
@@ -526,7 +526,7 @@ router.get("/:professorId/review-queue", async (req, res) => {
         const foundMissing = item.kind === "case"
           ? [item.log.date, item.log.patientAge, item.log.patientGender, item.log.diagnosisFinal].some(isBlank)
           : [item.log.date, item.log.procedureName].some(isBlank) ||
-            (!features.freeTextProcedures && isBlank(item.log.procedureGroup)) ||
+            ((!features.freeTextProcedures || features.freeTextProcedureGroups) && isBlank(item.log.procedureGroup)) ||
             (!features.dynamicProcedureFields &&
               [item.log.patientUhid, item.log.patientAge, item.log.competencyLevel].some(isBlank)) ||
             (requiredByProcedure.get(`${item.log.procedureGroup}\0${item.log.procedureName}`) ?? []).some((field) => {
@@ -604,7 +604,11 @@ router.get("/:professorId/review-queue", async (req, res) => {
         patientInfo: p.log.patientAge,
         patientAge: p.log.patientAge,
         setting: p.log.setting,
-        detail: features.freeTextProcedures ? ((p.log as any).diagnosis ? `${p.log.procedureName} - ${(p.log as any).diagnosis}` : p.log.procedureName) : `${p.log.procedureGroup} procedure`,
+        detail: features.freeTextProcedures
+          ? (features.freeTextProcedureGroups && p.log.procedureGroup
+            ? `${p.log.procedureGroup} — ${(p.log as any).diagnosis ? `${p.log.procedureName} - ${(p.log as any).diagnosis}` : p.log.procedureName}`
+            : ((p.log as any).diagnosis ? `${p.log.procedureName} - ${(p.log as any).diagnosis}` : p.log.procedureName))
+          : `${p.log.procedureGroup} procedure`,
         declaredCompetency: p.log.competencyLevel,
         diagnosis: (p.log as any).diagnosis,
         sex: (p.log as any).sex,
