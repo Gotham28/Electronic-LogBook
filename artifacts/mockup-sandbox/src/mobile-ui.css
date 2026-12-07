@@ -379,6 +379,12 @@
     .cookie-consent-banner {
     bottom: calc(4rem + 2px + env(safe-area-inset-bottom));
   }
+
+  /* Lift the floating Help button clear of the bottom navigation bar. */
+  html:not([data-mobile-keyboard]) body:has(.mobile-bottom-nav):not(:has([role="dialog"][data-state="open"]))
+    .support-widget-floating {
+    bottom: calc(4rem + 2px + 0.75rem + env(safe-area-inset-bottom));
+  }
 }
 
 @media screen and (max-width: 767px),
