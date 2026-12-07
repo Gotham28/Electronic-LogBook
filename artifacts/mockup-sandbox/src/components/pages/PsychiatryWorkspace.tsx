@@ -12,6 +12,7 @@ import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { useDepartment } from "@/lib/department-context";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { localDateValue } from "@/lib/quarterly-appraisal";
+import { formatLogbookDate } from "@/lib/logbook-config";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -616,7 +617,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
     {returnedCount > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-900"><div><p className="font-semibold">{returnedCount} {returnedCount === 1 ? "entry" : "entries"} returned for revision</p><p className="text-sm">Review the consultant’s remarks and resubmit.</p></div><Button variant="outline" asChild><Link href={returnedHref}>Review &amp; resubmit</Link></Button></div>}
     <section className="grid items-center gap-4 rounded-2xl bg-[#104e4d] p-6 text-white md:grid-cols-[1.3fr_1fr]"><div><p className="text-xs font-semibold uppercase tracking-wide text-teal-100">{department.name}</p>
       <h1 className="mt-1 text-3xl font-bold text-white">Welcome back, {user?.name}</h1></div>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", data.profile.dateOfJoining]].map(([label, value]) =>
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", formatLogbookDate(data.profile.dateOfJoining?.slice(0, 10))]].map(([label, value]) =>
         <div key={label}><dt className="text-xs uppercase tracking-wide text-teal-100">{label}</dt><dd className="font-semibold">{value || "—"}</dd></div>)}</dl>
     </section>
     <div className="grid gap-3 sm:grid-cols-3">
