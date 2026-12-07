@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, Bell, BookOpen, CalendarDays, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, Stethoscope, X } from "lucide-react";
+import { Activity, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, Stethoscope, X } from "lucide-react";
 import {
   PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
@@ -861,6 +861,7 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
         <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
         <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>
         <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-10 place-items-center rounded-2xl bg-teal-700 text-white"><Plus className="size-5" /></span>Add</button>
+        <Link href={entryLink("summary")} aria-current={section === "summary" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><ChartNoAxesCombined className="size-5" />Summary</Link>
         <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Menu className="size-5" />More</button>
       </nav>}
       <PsychiatryAddSheet open={addOpen} onOpenChange={setAddOpen} iconFor={iconFor} />
