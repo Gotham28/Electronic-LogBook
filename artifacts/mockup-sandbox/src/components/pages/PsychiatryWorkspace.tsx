@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, Bell, BookOpen, CalendarDays, ClipboardList, FileText, Home, LogOut, Menu, Printer, Stethoscope, X } from "lucide-react";
+import { Activity, Bell, BookOpen, CalendarDays, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, Stethoscope, X } from "lucide-react";
 import {
   PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
@@ -22,6 +22,7 @@ import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
 import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
+import { PsychiatryAddSheet } from "@/components/pages/PsychiatryAddSheet";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
@@ -763,6 +764,7 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
   const [notifications, setNotifications] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [section = "home", action, extra] = location.startsWith(`${PSYCHIATRY_BASE}/`) ? location.slice(PSYCHIATRY_BASE.length + 1).split("/") : [];
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -783,7 +785,7 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-  useEffect(() => { setMenu(false); setNotifications(false); }, [location]);
+  useEffect(() => { setMenu(false); setNotifications(false); setAddOpen(false); }, [location]);
 
   function saved() {
     navigate(entryLink(parentSection(section)));
@@ -858,9 +860,10 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
       {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-teal-100 bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
         <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
         <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>
-        <Link href={Object.hasOwn(psychiatryPages, section) ? `${entryLink(section)}/new` : `${SHORT_CASES_PATH}/new`} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-9 place-items-center rounded-xl bg-teal-700 text-white"><ClipboardList className="size-5" /></span>Add</Link>
+        <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-10 place-items-center rounded-2xl bg-teal-700 text-white"><Plus className="size-5" /></span>Add</button>
         <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Menu className="size-5" />More</button>
       </nav>}
+      <PsychiatryAddSheet open={addOpen} onOpenChange={setAddOpen} iconFor={iconFor} />
     </div>
   </div>;
 }
