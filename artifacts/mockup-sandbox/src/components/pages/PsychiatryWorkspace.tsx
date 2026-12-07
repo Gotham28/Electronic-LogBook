@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, Bell, BookOpen, CalendarDays, ClipboardList, FileText, Home, LogOut, Menu, Printer, Stethoscope, X } from "lucide-react";
+import { Activity, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, Stethoscope, X } from "lucide-react";
 import {
   PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
@@ -12,6 +12,8 @@ import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { useDepartment } from "@/lib/department-context";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { localDateValue } from "@/lib/quarterly-appraisal";
+import { formatLogbookDate } from "@/lib/logbook-config";
+import { cn } from "@/lib/utils";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -21,6 +23,7 @@ import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
 import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
+import { PsychiatryAddSheet } from "@/components/pages/PsychiatryAddSheet";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
@@ -615,18 +618,18 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
   return <div className="space-y-5">
     {returnedCount > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-900"><div><p className="font-semibold">{returnedCount} {returnedCount === 1 ? "entry" : "entries"} returned for revision</p><p className="text-sm">Review the consultant’s remarks and resubmit.</p></div><Button variant="outline" asChild><Link href={returnedHref}>Review &amp; resubmit</Link></Button></div>}
     <section className="grid items-center gap-4 rounded-2xl bg-[#104e4d] p-6 text-white md:grid-cols-[1.3fr_1fr]"><div><p className="text-xs font-semibold uppercase tracking-wide text-teal-100">{department.name}</p>
-      <h1 className="mt-1 text-3xl font-bold">Welcome back, {user?.name}</h1></div>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", data.profile.dateOfJoining]].map(([label, value]) =>
+      <h1 className="mt-1 text-3xl font-bold text-white">Welcome back, {user?.name}</h1></div>
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", formatLogbookDate(data.profile.dateOfJoining?.slice(0, 10))]].map(([label, value]) =>
         <div key={label}><dt className="text-xs uppercase tracking-wide text-teal-100">{label}</dt><dd className="font-semibold">{value || "—"}</dd></div>)}</dl>
     </section>
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="hidden gap-3 md:grid md:grid-cols-3">
       {[["Add short case", SHORT_CASES_PATH], ["Add long case", entryLink("long")], ["Add C-L month", entryLink("cl")]].map(([title, href]) =>
         <Link key={href} href={`${href}/new`} className={`${box} flex items-center gap-2 font-semibold text-teal-900 hover:bg-teal-50`}><ClipboardList className="size-5" />{title}</Link>)}
     </div>
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-3 gap-2 sm:gap-3">
       {[["Long cases", records.filter((row) => row.section === "long" && row.own && row.status !== "draft" && row.status !== "rejected").length, null],
         ["Short cases", short.filter((row) => row.status !== "rejected").length, config?.requiredCases], ["Academics presented", academics.length, config?.requiredAcademic]].map(([title, count, target]) =>
-        <section className={box} key={title}><p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</p><p className="mt-1 text-3xl font-bold">{count}</p>
+        <section className={cn(box, "p-3 sm:p-5")} key={title}><p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</p><p className="mt-1 text-2xl font-bold sm:text-3xl">{count}</p>
           {typeof target === "number" && target > 0 && <><progress className="h-2 w-full accent-teal-700" value={Number(count)} max={target} aria-label={`${title} progress`} /><p className="text-xs text-slate-600">{count} of {target}</p></>}</section>)}
     </div>
     <section className="space-y-3"><h2 className="text-lg font-semibold">Added to your logbook by others</h2><Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, ...(psychiatrySessionTitle(row.values) ? { topic: psychiatrySessionTitle(row.values) } : {}), id: row.id, status: row.status, shared: true }))} /></section>
@@ -762,6 +765,7 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
   const [error, setError] = useState("");
   const [menu, setMenu] = useState(false);
   const [notifications, setNotifications] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [section = "home", action, extra] = location.startsWith(`${PSYCHIATRY_BASE}/`) ? location.slice(PSYCHIATRY_BASE.length + 1).split("/") : [];
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -782,7 +786,7 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-  useEffect(() => { setMenu(false); setNotifications(false); }, [location]);
+  useEffect(() => { setMenu(false); setNotifications(false); setAddOpen(false); }, [location]);
 
   function saved() {
     navigate(entryLink(parentSection(section)));
@@ -857,9 +861,11 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
       {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-teal-100 bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
         <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
         <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>
-        <Link href={Object.hasOwn(psychiatryPages, section) ? `${entryLink(section)}/new` : `${SHORT_CASES_PATH}/new`} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-9 place-items-center rounded-xl bg-teal-700 text-white"><ClipboardList className="size-5" /></span>Add</Link>
+        <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-10 place-items-center rounded-2xl bg-teal-700 text-white"><Plus className="size-5" /></span>Add</button>
+        <Link href={entryLink("summary")} aria-current={section === "summary" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><ChartNoAxesCombined className="size-5" />Summary</Link>
         <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Menu className="size-5" />More</button>
       </nav>}
+      <PsychiatryAddSheet open={addOpen} onOpenChange={setAddOpen} iconFor={iconFor} />
     </div>
   </div>;
 }
