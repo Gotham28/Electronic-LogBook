@@ -1,0 +1,18 @@
+// Java/Gradle do not automatically use the HTTPS_PROXY environment variable.
+// Honor an explicitly configured proxy without printing or persisting credentials.
+['http', 'https'].each { scheme ->
+    def configured = System.getenv(scheme.toUpperCase() + '_PROXY')
+            ?: System.getenv(scheme + '_proxy')
+    if (configured) {
+        def proxy = new URI(configured)
+        if (proxy.host) {
+            System.setProperty(scheme + '.proxyHost', proxy.host)
+            System.setProperty(scheme + '.proxyPort', String.valueOf(proxy.port > 0 ? proxy.port : 80))
+            if (proxy.userInfo) {
+                def credentials = proxy.userInfo.split(':', 2)
+                System.setProperty(scheme + '.proxyUser', credentials[0])
+                if (credentials.length > 1) System.setProperty(scheme + '.proxyPassword', credentials[1])
+            }
+        }
+    }
+}
