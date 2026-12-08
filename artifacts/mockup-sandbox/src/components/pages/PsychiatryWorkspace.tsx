@@ -212,7 +212,11 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
     ) : null}
     {hasMonthlyRows ? (monthCards?.length ? monthCards : <p className={cn(box, "text-sm text-helper")}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert" className="rounded-xl border border-terracotta-border bg-terracotta-soft p-3 text-sm text-terracotta">{error}</p> : departmentWide && !departmentRecords ?
       <p role="status" className="text-sm text-helper">Loading department sessions…</p> : <Table columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
-        actions={(id) => <Link className="font-semibold text-forest underline-offset-4 hover:underline" href={`${entryLink(section)}/${id}`}>{page.shared && records.some((row) => row.id === id && !row.own && !row.coPresenter) ? "Open attended session" : "Open"}</Link>} />}
+        actions={(id) => {
+          const row = page.shared ? records.find((entry) => entry.id === id) : undefined;
+          const label = row?.coPresenter ? "Open co-presented session" : row && !row.own ? "Open attended session" : "Open";
+          return <Link className="font-semibold text-forest underline-offset-4 hover:underline" href={`${entryLink(section)}/${id}`}>{label}</Link>;
+        }} />}
   </div>;
 }
 
@@ -748,8 +752,9 @@ function sumDiagnosisRowCounts(entries: Entry[]) {
 }
 
 function summarizeResidentProgress(records: Entry[], shortCases: ResidentData["caseLogs"]): ResidentProgressSummary {
-  const ownRecords = records.filter((row) => row.own);
-  const attendedAcademics = records.filter((row) => !row.own && row.section.startsWith("a_")).length;
+  // Resident's own and co-presented rows count toward progress.
+  const ownRecords = records.filter((row) => row.own || row.coPresenter);
+  const attendedAcademics = records.filter((row) => !row.own && !row.coPresenter && row.section.startsWith("a_")).length;
 
   const sectionSpecs: Array<{
     key: string;
@@ -874,7 +879,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
   const returnedCount = returned.length + returnedShort.length;
   const returnedHref = returned.length ? `${entryLink(returned[0].section)}/${returned[0].id}` : returnedShort.length ? `${SHORT_CASES_PATH}/${returnedShort[0].id}/edit` : SHORT_CASES_PATH;
   const academics = records.filter((row) => ["recorded", "verified"].includes(row.status) && psychiatryPresentedByMe(row));
-  const added = records.filter((row) => !row.own && row.section.startsWith("a_"));
+  const added = records.filter((row) => !row.own && !row.coPresenter && row.section.startsWith("a_"));
   return <div className="space-y-6">
     {returnedCount > 0 && (
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm sm:flex-row sm:items-center">
