@@ -564,7 +564,7 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, childr
   if (activeRole === "Student" && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
-    if (psychiatryPath) return <>{demo && <div className="print:hidden px-3 py-2"><DemoBanner /></div>}<Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} /></Suspense></>;
+    if (psychiatryPath) return <Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} demoBanner={demo ? <DemoBanner /> : undefined} /></Suspense>;
   }
   if (location === "/print" && activeRole === "Student") {
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;

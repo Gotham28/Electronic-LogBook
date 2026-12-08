@@ -33,14 +33,14 @@ function DiagnosisBranch({ item, expanded, onSelect }: { item: Group; expanded: 
   return <li>
     <div className="flex items-start gap-0.5">
       {branch && <button type="button" aria-expanded={open} aria-label={diagnosis ? `${open ? "Collapse" : "Expand"} ${diagnosis.code}` : undefined}
-        className="shrink-0 rounded px-1.5 py-1 text-left text-sm font-semibold text-teal-900 hover:bg-teal-50" onClick={() => setOpen(!open)}>
+        className="shrink-0 rounded-md px-1.5 py-1 text-left text-sm font-semibold text-forest transition-colors hover:bg-mist" onClick={() => setOpen(!open)}>
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>{!diagnosis && <> {item.name}</>}
       </button>}
-      {diagnosis && <button type="button" data-diagnosis-code={diagnosis.code} className="w-full rounded-md px-2 py-1 text-left text-sm hover:bg-teal-50 focus-visible:bg-teal-50" onClick={() => onSelect(diagnosis.code)}>
-        <span className="font-semibold">{diagnosis.code}</span> {diagnosis.title}
+      {diagnosis && <button type="button" data-diagnosis-code={diagnosis.code} className="w-full rounded-md px-2 py-1 text-left text-sm text-ink transition-colors hover:bg-mist focus-visible:bg-mist" onClick={() => onSelect(diagnosis.code)}>
+        <span className="font-semibold text-forest">{diagnosis.code}</span> {diagnosis.title}
       </button>}
     </div>
-    {branch && open && <div className="my-1 ml-2 border-l border-teal-200 pl-2"><DiagnosisGroup group={item} expanded={expanded} onSelect={onSelect} /></div>}
+    {branch && open && <div className="my-1 ml-2 border-l border-line-soft pl-2"><DiagnosisGroup group={item} expanded={expanded} onSelect={onSelect} /></div>}
   </li>;
 }
 
@@ -49,8 +49,8 @@ export function Chapter06DiagnosisPicker({ code, onSelect }: { code: string; onS
   const textId = useId();
   const mode = code.startsWith("text:") ? "text" : code === "other" || code === "evaluation" ? code : "icd11";
   return <div className="space-y-3">
-    <label htmlFor={modeId} className="block text-sm font-medium">Diagnosis type</label>
-    <select id={modeId} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm" value={mode}
+    <label htmlFor={modeId} className="block text-sm font-medium text-ink">Diagnosis type</label>
+    <select id={modeId} className="h-10 w-full rounded-xl border border-line-soft bg-white px-3 text-base text-ink focus:border-forest focus:outline-none focus:ring-2 focus:ring-ring/20 sm:text-sm" value={mode}
       onChange={(event) => onSelect(event.target.value === "icd11" ? "" : event.target.value === "text" ? "text:" : event.target.value)}>
       <option value="icd11">ICD-11 diagnosis</option>
       <option value="other">{psychiatryDiagnosisOptions.other}</option>
@@ -59,8 +59,8 @@ export function Chapter06DiagnosisPicker({ code, onSelect }: { code: string; onS
     </select>
     {mode === "icd11" && <Icd11Search code={code} onSelect={onSelect} />}
     {mode === "text" && <div className="space-y-1.5">
-      <label htmlFor={textId} className="text-sm font-medium">Psychiatric diagnosis</label>
-      <Input id={textId} value={code.slice(5)} maxLength={psychiatryDiagnosisTextLimit}
+      <label htmlFor={textId} className="text-sm font-medium text-ink">Psychiatric diagnosis</label>
+      <Input id={textId} className="rounded-xl border-line-soft bg-white focus-visible:border-forest" value={code.slice(5)} maxLength={psychiatryDiagnosisTextLimit}
         onChange={(event) => onSelect(`text:${event.target.value}`)} />
     </div>}
   </div>;
@@ -111,8 +111,8 @@ function Icd11Search({ code, onSelect }: { code: string; onSelect: (code: string
   return <div ref={picker} className="relative space-y-1.5" onKeyDown={(event) => {
     if (event.key === "Escape" && open) { event.preventDefault(); close(true); }
   }}>
-    <label htmlFor={inputId} className="text-sm font-medium">ICD-11 diagnosis</label>
-    <Input ref={input} id={inputId} className="rounded-[10px] border-[#d9e6e2]" autoComplete="off" placeholder="Type code or name"
+    <label htmlFor={inputId} className="text-sm font-medium text-ink">ICD-11 diagnosis</label>
+    <Input ref={input} id={inputId} className="rounded-xl border-line-soft bg-white focus-visible:border-forest" autoComplete="off" placeholder="Type code or name"
       aria-controls={open ? resultsId : undefined} aria-describedby={`${inputId}-source`}
       value={open ? query : selected ? `${selected.code} ${selected.title}` : query}
       onFocus={() => { if (!restoringFocus.current) { setQuery(selected?.code ?? query); setOpen(true); } }}
@@ -132,10 +132,10 @@ function Icd11Search({ code, onSelect }: { code: string; onSelect: (code: string
           (visible("[data-diagnosis-code]") ?? visible("button"))?.focus();
         }
       }} />
-    {open && tree && <section id={resultsId} aria-label="ICD-11 Chapter 06 results" className="max-h-72 overflow-auto rounded-lg border border-teal-200 bg-white p-2 shadow-lg">
+    {open && tree && <section id={resultsId} aria-label="ICD-11 Chapter 06 results" className="max-h-72 overflow-auto rounded-xl border border-line-soft bg-white p-2 shadow-lg">
       {matches.length ? <DiagnosisGroup key={query} group={tree} expanded={Boolean(query.trim())} onSelect={choose} /> :
-        <p role="status" className="px-2 py-2 text-sm text-slate-600">No Chapter 06 diagnoses match.</p>}
+        <p role="status" className="px-2 py-2 text-sm text-helper">No Chapter 06 diagnoses match.</p>}
     </section>}
-    <p id={`${inputId}-source`} className="text-xs text-slate-500">WHO ICD-11 MMS 2026-01 · Chapter 06 · <a className="underline" href="https://icd.who.int/docs/icd-api/license/" target="_blank" rel="noreferrer">CC BY-ND 3.0 IGO</a></p>
+    <p id={`${inputId}-source`} className="text-xs text-helper">WHO ICD-11 MMS 2026-01 · Chapter 06 · <a className="underline text-forest" href="https://icd.who.int/docs/icd-api/license/" target="_blank" rel="noreferrer">CC BY-ND 3.0 IGO</a></p>
   </div>;
 }
