@@ -45,9 +45,9 @@ function scopedToDepartment(departmentId: number) {
   ));
 }
 
-async function describe(rows: Entry[], departmentId: number, studentId?: number) {
+async function describe(rows: Entry[], departmentId: number, studentId?: number, callerUserId?: number) {
   if (!rows.length) return [];
-  const memberRows = await db.select({ entryId: psychiatryAttendeesTable.entryId, id: usersTable.id, name: usersTable.fullName, role: usersTable.role })
+  const memberRows = await db.select({ entryId: psychiatryAttendeesTable.entryId, id: usersTable.id, name: usersTable.fullName, role: usersTable.role, membership: psychiatryAttendeesTable.role })
     .from(psychiatryAttendeesTable).innerJoin(usersTable, eq(psychiatryAttendeesTable.userId, usersTable.id)).where(and(
       inArray(psychiatryAttendeesTable.entryId, rows.map((row) => row.id)), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"),
     ));
@@ -60,28 +60,36 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number)
     .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id)).where(and(eq(usersTable.departmentId, departmentId),
       eq(usersTable.status, "approved"), inArray(studentsTable.id, [...new Set(rows.map((row) => row.studentId))]))) : [];
   const residentNames = new Map(residents.map((resident) => [resident.id, resident.name]));
-  const attendeesByEntry = new Map<number, Array<{ id: number; name: string; role: string }>>();
+  type Member = { id: number; name: string; role: string };
+  const attendeesByEntry = new Map<number, Member[]>();
+  const coPresentersByEntry = new Map<number, Member[]>();
   for (const row of memberRows) {
-    const namesForEntry = attendeesByEntry.get(row.entryId) ?? [];
+    const target = row.membership === "co_presenter" ? coPresentersByEntry : attendeesByEntry;
+    const namesForEntry = target.get(row.entryId) ?? [];
     namesForEntry.push({ id: row.id, name: row.name, role: row.role });
-    attendeesByEntry.set(row.entryId, namesForEntry);
+    target.set(row.entryId, namesForEntry);
   }
   return rows.map(({ departmentId: _department, studentId: ownerId, ...entry }) => {
     const { recordNumber: _legacyPatientId, ...values } = entry.values;
     const own = studentId === ownerId;
     const attendees = attendeesByEntry.get(entry.id) ?? [];
+    const coPresenters = coPresentersByEntry.get(entry.id) ?? [];
+    const pgCoPresenters = coPresenters.filter(({ role }) => role === "student");
     const reviewer = staffInfo.get(entry.reviewerId ?? 0);
     if (studentId !== undefined && !own) {
       const { date, journal } = entry.values;
       const topic = psychiatrySessionTitle(entry.values);
       const verified = entry.status === "verified" || entry.status === "recorded";
-      return { id: entry.id, section: entry.section, status: entry.status, own, values: { date, topic, journal },
+      const coPresenter = callerUserId !== undefined && coPresenters.some(({ id }) => id === callerUserId);
+      return { id: entry.id, section: entry.section, status: entry.status, own, coPresenter, values: { date, topic, journal },
         reviewerName: verified ? reviewer?.name : undefined,
         reviewerRole: verified ? reviewer?.role : undefined,
-        attendeeNames: verified ? attendees.map(({ name }) => name) : [] };
+        attendeeNames: verified ? attendees.map(({ name }) => name) : [],
+        ...(coPresenter ? { coPresenterNames: pgCoPresenters.map(({ name }) => name) } : {}) };
     }
     const facultyAttendees = attendees.filter(({ role }) => role === "professor" || role === "hod");
     const pgAttendees = attendees.filter(({ role }) => role === "student");
+    const facultyCoPresenters = coPresenters.filter(({ role }) => role === "professor" || role === "hod");
     const consultant = entry.consultantId !== null ? staffInfo.get(entry.consultantId) : undefined;
     const previousVerifier = entry.previousVerifiedBy !== null ? staffInfo.get(entry.previousVerifiedBy) : undefined;
     return {
@@ -96,10 +104,14 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number)
       attendeeNames: attendees.map(({ name }) => name),
       facultyAttendeeNames: facultyAttendees.map(({ name }) => name),
       pgAttendeeNames: pgAttendees.map(({ name }) => name),
+      coPresenterNames: pgCoPresenters.map(({ name }) => name),
+      facultyCoPresenterNames: facultyCoPresenters.map(({ name }) => name),
       ...(own ? {
         attendeeIds: attendees.map(({ id }) => id),
         facultyAttendeeIds: facultyAttendees.map(({ id }) => id),
         pgAttendeeIds: pgAttendees.map(({ id }) => id),
+        coPresenterIds: pgCoPresenters.map(({ id }) => id),
+        facultyCoPresenterIds: facultyCoPresenters.map(({ id }) => id),
       } : {}),
     };
   });
@@ -214,7 +226,7 @@ router.get("/entries", studentOnly, async (req, res) => {
   const rows = await db.select().from(psychiatryEntriesTable).where(and(scope, or(eq(psychiatryEntriesTable.studentId, student.id),
     and(inArray(psychiatryEntriesTable.section, sharedSections), participant))))
     .orderBy(desc(psychiatryEntriesTable.id));
-  res.json(await describe(rows, caller.departmentId!, student.id));
+  res.json(await describe(rows, caller.departmentId!, student.id, caller.id));
 });
 
 router.get("/sessions/:section/:entryId", studentOnly, async (req, res) => {
@@ -296,35 +308,51 @@ async function writeEntry(req: Request, res: Response) {
   const pgAttendeeIds = Array.isArray(input.data.values.attendees) ? input.data.values.attendees.map(Number) : [];
   const facultyAttendeeIds = Array.isArray(input.data.values.facultyAttendees) ? input.data.values.facultyAttendees.map(Number) : [];
   const attendeeIds = [...new Set([...pgAttendeeIds, ...facultyAttendeeIds])];
+  const coPresentersField = page.fields.find((field) => field.key === "coPresenters");
+  const facultyCoPresentersField = page.fields.find((field) => field.key === "facultyCoPresenters");
+  const pgCoPresenterIds = coPresentersField && psychiatryFieldVisible(coPresentersField, input.data.values) && Array.isArray(input.data.values.coPresenters)
+    ? input.data.values.coPresenters.map(Number) : [];
+  const facultyCoPresenterIds = facultyCoPresentersField && psychiatryFieldVisible(facultyCoPresentersField, input.data.values) && Array.isArray(input.data.values.facultyCoPresenters)
+    ? input.data.values.facultyCoPresenters.map(Number) : [];
+  const coPresenterIds = [...new Set([...pgCoPresenterIds, ...facultyCoPresenterIds])];
   const facultyToCheck = [...(reviewerId ? [reviewerId] : []), ...(consultantId ? [consultantId] : [])];
-  const userIds = [...new Set([...attendeeIds, ...facultyToCheck])];
+  const userIds = [...new Set([...attendeeIds, ...coPresenterIds, ...facultyToCheck])];
   if (userIds.length) {
     const roster = await db.select({ id: usersTable.id, role: usersTable.role }).from(usersTable).where(and(
       inArray(usersTable.id, userIds), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"),
       inArray(usersTable.role, ["student", "professor", "hod"]),
     ));
     const rolesById = new Map(roster.map((user) => [user.id, user.role]));
+    const isFacultyRole = (role: string | undefined) => role === "professor" || role === "hod";
     if (
       roster.length !== userIds.length ||
-      facultyToCheck.some((id) => {
-        const role = rolesById.get(id);
-        return role !== "professor" && role !== "hod";
-      }) ||
-      facultyAttendeeIds.some((id) => {
-        const role = rolesById.get(id);
-        return role !== "professor" && role !== "hod";
-      }) ||
-      pgAttendeeIds.some((id) => rolesById.get(id) !== "student")
+      [...facultyToCheck, ...facultyAttendeeIds, ...facultyCoPresenterIds].some((id) => !isFacultyRole(rolesById.get(id))) ||
+      [...pgAttendeeIds, ...pgCoPresenterIds].some((id) => rolesById.get(id) !== "student")
     ) {
       res.status(400).json({ message: "Select active participants from your department" }); return;
     }
   }
+  const hasNonEmptyValue = (value: unknown) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== "";
+  const hiddenCoPresenter = [coPresentersField, facultyCoPresentersField].some(
+    (field) => field && !psychiatryFieldVisible(field, input.data.values) && hasNonEmptyValue(input.data.values[field.key]),
+  );
+  const coPresenterIssue = hiddenCoPresenter
+    ? "Co-presenters apply only to paper or poster presentations."
+    : coPresenterIds.includes(caller.id)
+      ? "You cannot list yourself as a co-presenter."
+      : coPresenterIds.some((id) => attendeeIds.includes(id))
+        ? "A person cannot be both a co-presenter and an attendee."
+        : reviewerId !== null && coPresenterIds.includes(reviewerId)
+          ? "The verifying faculty member cannot be a co-presenter."
+          : undefined;
+  if (!entryId && coPresenterIssue) { res.status(400).json({ message: coPresenterIssue }); return; }
   const status = input.data.draft ? "draft" : page.review ? "pending" : "recorded";
   const preserveDiagnosis = (raw: string) => resolvePsychiatryDiagnosis(raw)!;
+  const skippedValueKeys = new Set(["attendees", "facultyAttendees", "coPresenters", "facultyCoPresenters", "reviewerId"]);
   const values: Entry["values"] = {};
   for (const field of page.fields) {
     const value = input.data.values[field.key];
-    if (value === undefined || (field.legacyOptional && value === "") || field.key === "attendees" || field.key === "facultyAttendees" || field.key === "reviewerId" || !psychiatryFieldVisible(field, input.data.values)) continue;
+    if (value === undefined || (field.legacyOptional && value === "") || skippedValueKeys.has(field.key) || !psychiatryFieldVisible(field, input.data.values)) continue;
     values[field.key] = field.kind === "diagnosis" && typeof value === "string" && value
       ? preserveDiagnosis(value)
       : field.kind === "chips" && Array.isArray(value)
@@ -355,6 +383,11 @@ async function writeEntry(req: Request, res: Response) {
   const baseRecord = { departmentId, studentId: student.id, section, status, values, diagnosisRows, consultantId,
     month: page.monthly ? String(values.month) : null } as const;
 
+  const participantRows = (targetEntryId: number) => [
+    ...attendeeIds.map((userId) => ({ userId, entryId: targetEntryId, role: "attendee" as const })),
+    ...coPresenterIds.map((userId) => ({ userId, entryId: targetEntryId, role: "co_presenter" as const })),
+  ];
+
   if (entryId?.success) {
     const [row] = await db.select({ id: psychiatryEntriesTable.id, studentId: psychiatryEntriesTable.studentId, status: psychiatryEntriesTable.status,
       revision: psychiatryEntriesTable.revision, departmentId: psychiatryEntriesTable.departmentId, values: psychiatryEntriesTable.values,
@@ -369,6 +402,7 @@ async function writeEntry(req: Request, res: Response) {
     if (row.revision !== input.data.revision) { res.status(409).json({ message: "This entry changed. Reload it and try again." }); return; }
     const legacyIssue = validatePsychiatryEntry(page, input.data, { existingValues: row.values });
     if (legacyIssue) { res.status(400).json({ message: legacyIssue }); return; }
+    if (coPresenterIssue) { res.status(400).json({ message: coPresenterIssue }); return; }
     if (page.reviewer === "hod") {
       reviewerId = await resolveHodReviewerId(departmentId);
       if (!reviewerId) {
@@ -407,7 +441,8 @@ async function writeEntry(req: Request, res: Response) {
         scopedToDepartment(departmentId), eq(psychiatryEntriesTable.studentId, student.id), eq(psychiatryEntriesTable.revision, row.revision))).returning({ id: psychiatryEntriesTable.id });
       if (!result) return false;
       await tx.delete(psychiatryAttendeesTable).where(eq(psychiatryAttendeesTable.entryId, row.id));
-      if (attendeeIds.length) await tx.insert(psychiatryAttendeesTable).values(attendeeIds.map((userId) => ({ userId, entryId: row.id })));
+      const members = participantRows(row.id);
+      if (members.length) await tx.insert(psychiatryAttendeesTable).values(members);
       if (section === "psy-intervention" || section === "psy-assessment") {
         const affectedMonths = [...new Set([
           typeof row.values.month === "string" ? row.values.month : null,
@@ -432,7 +467,8 @@ async function writeEntry(req: Request, res: Response) {
   const id = await db.transaction(async (tx) => {
     const [created] = await tx.insert(psychiatryEntriesTable).values({ ...baseRecord, reviewerId }).onConflictDoNothing()
       .returning({ id: psychiatryEntriesTable.id });
-    if (created && attendeeIds.length) await tx.insert(psychiatryAttendeesTable).values(attendeeIds.map((userId) => ({ userId, entryId: created.id })));
+    const members = created ? participantRows(created.id) : [];
+    if (members.length) await tx.insert(psychiatryAttendeesTable).values(members);
     if (created && (section === "psy-intervention" || section === "psy-assessment") && typeof values.month === "string" && values.month) {
       await resetVerifiedPsychologySignoffs(tx, departmentId, student.id, [values.month]);
     }
