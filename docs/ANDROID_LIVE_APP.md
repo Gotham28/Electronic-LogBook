@@ -49,8 +49,9 @@ that private copy if future test APK updates are built from another computer.
 
 Output: `.local/releases/GOTHOS-Elogbook-live-debug.apk`. This is a **debug-signed
 test APK**, matching the type of APK already shared. It keeps package
-`com.gothoslabs.elogbook.dev` and increases version code to 3 (the first TWA test
-build was version 2). A debug key
+`com.gothoslabs.elogbook.dev` and uses version code 4, version name `1.1.2-live`.
+This includes the native startup fix; people with versions 1-3 can install it as
+an update when the signing key matches. A debug key
 differs between computers; another developer's debug APK may not update an
 existing installation and will not be trusted by the website unless its signing
 certificate has been deliberately authorized there.
@@ -145,11 +146,20 @@ connect to user accounts:
 
 ```powershell
 .\artifacts\android-live\tests\verify-live.Tests.ps1
+.\artifacts\android-live\tests\manifest.Tests.ps1
 ```
 
 These fixture checks are distinct from the real production check in
 `verify-live.ps1`. The build helper checks JDK compatibility before invoking
 Gradle; JDK 25 is rejected in favor of an installed JDK 21 when available.
+
+The build helper checks the source and compiled merged manifest for required
+Browser Helper components. In particular, `ManageDataLauncherActivity`, its
+production `MANAGE_SPACE_URL`, and the application's `manageSpaceActivity`
+declaration are required. Browser Helper updates that component during launch;
+omitting it caused the version-3 app to crash on the first physical phone test.
+The manifest regression suite includes removing the component to ensure the
+build check rejects that configuration before another APK is distributed.
 
 ## References
 

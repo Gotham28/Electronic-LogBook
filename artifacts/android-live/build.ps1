@@ -8,6 +8,8 @@ $ErrorActionPreference = 'Stop'
 $projectDir = $PSScriptRoot
 $repoDir = (Resolve-Path (Join-Path $projectDir '..\..')).Path
 $privateDir = Join-Path $repoDir '.local'
+Import-Module (Join-Path $projectDir 'manifest-check.psm1') -Force
+Assert-TwaManifest ([xml](Get-Content (Join-Path $projectDir 'app\src\main\AndroidManifest.xml') -Raw))
 function Test-CompatibleJdk([string]$Path) {
     if (-not $Path -or -not (Test-Path (Join-Path $Path 'bin\java.exe')) -or
             -not (Test-Path (Join-Path $Path 'release'))) { return $false }
@@ -68,6 +70,10 @@ if ($Offline) { $arguments += '--offline' }
 & $gradleBin @arguments
 if ($LASTEXITCODE -ne 0) { throw 'Android build failed. See Gradle output above.' }
 $variantDir = $Variant.ToLowerInvariant()
+$mergedManifest = Get-ChildItem (Join-Path $projectDir "app\build\intermediates\merged_manifests\$variantDir") -Recurse -Filter AndroidManifest.xml -File |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $mergedManifest) { throw 'The built Android manifest is missing.' }
+Assert-TwaManifest ([xml](Get-Content $mergedManifest.FullName -Raw))
 $apk = Join-Path $projectDir "app\build\outputs\apk\$variantDir\app-$variantDir.apk"
 if (-not (Test-Path $apk)) { throw 'A signed APK was not produced.' }
 $buildTools = Get-ChildItem (Join-Path $SdkPath 'build-tools') -Directory |
