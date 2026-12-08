@@ -184,6 +184,9 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
       dermItems.push({ title: resolveDepartmentLabel("nav.milestones", overrides), icon: Award, href: "/milestones" });
     }
     dermItems.push({ title: "Assessments", icon: ClipboardCheck, href: "/assessments" });
+    if (features.summaryPage) {
+      dermItems.push({ title: "Summary", icon: FileText, href: "/summary" });
+    }
     if (!features.hidePostings) {
       dermItems.push({ title: postingsTitle, icon: CalendarDays, href: "/postings" });
     }
@@ -220,6 +223,10 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
 
   items.push({ title: "Assessments", icon: ClipboardCheck, href: "/assessments" });
 
+  if (features.summaryPage) {
+    items.push({ title: "Summary", icon: FileText, href: "/summary" });
+  }
+
   if (config?.enabledFeatures?.splitThesisAndCertifications) {
     items.push({ title: (config?.enabledFeatures?.useThesisAndPublicationsLabel || config?.enabledFeatures?.publicationsOnly) ? "Thesis and Publications" : "Thesis", icon: FileText, href: "/thesis" });
     items.push({ title: "Certifications", icon: Award, href: "/certifications" });
@@ -241,6 +248,7 @@ function assistantWorkflowForPath(path: string, role: RoleType): string | undefi
     "/cases": "cases", "/procedures": "procedures", "/clinical-works": "clinical-work",
     "/academics": "academics", "/conferences": "conferences", "/postings": "postings",
     "/assessments": role === "Student" ? "assessments" : "quarterly-appraisal",
+    "/summary": "dashboard",
     "/milestones": "milestones", "/thesis": "thesis", "/certifications": "certifications",
     "/awards": "awards", "/mentees": role === "Faculty" ? "student-progress" : "department-dashboard",
     "/review-queue": "review-queue", "/roster": "department-dashboard", "/student-access": "student-approval",
@@ -499,7 +507,7 @@ export function AppLayout({
     };
 
     const addForRoute = (href: string, labelText: string, icon: React.ComponentType<{ className?: string }>) => {
-      if (href === "/" || href === "/dashboard" || href === "/assessments") return;
+      if (href === "/" || href === "/dashboard" || href === "/assessments" || href === "/summary") return;
       if (href === "/cases") {
         tryPush("case", labelText, href, "case", icon);
         return;

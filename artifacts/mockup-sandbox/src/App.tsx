@@ -24,6 +24,7 @@ import { CertificationsPage } from "@/components/pages/CertificationsPage";
 import { AwardsPage } from "@/components/pages/AwardsPage";
 import { ClinicalWorksPage } from "@/components/pages/ClinicalWorksPage";
 import { AssessmentsPage } from "@/components/pages/AssessmentsPage";
+import { SummaryPage } from "@/components/pages/SummaryPage";
 import { PrintableLogbook } from "@/components/pages/PrintableLogbook";
 import { PrivacyPolicyPage } from "@/components/pages/PrivacyPolicyPage";
 import { GrievanceOfficerPage } from "@/components/pages/GrievanceOfficerPage";
@@ -498,6 +499,7 @@ function App() {
           <Route path="/postings">{() => <FeatureGate hiddenBy="hidePostings"><PostingsPage /></FeatureGate>}</Route>
           <Route path="/attendance" component={AttendancePage} />
           <Route path="/assessments" component={AssessmentsPage} />
+          <Route path="/summary">{() => <FeatureGate requires="summaryPage"><SummaryPage /></FeatureGate>}</Route>
           <Route path="/milestones" component={MilestonesPage} />
           <Route path="/thesis" component={ThesisPage} />
           <Route path="/certifications" component={CertificationsPage} />

@@ -6,7 +6,7 @@ import {
   caseLogsTable, procedureLogsTable, academicLogsTable,
   leaveRecordsTable, postingsTable, researchTable,
   assessmentsTable, attendanceLogsTable, leaveApplicationsTable,
-  thesisMilestonesTable, appraisalsTable, auditTable,
+  thesisMilestonesTable, appraisalsTable, monthlyAssessmentsTable, auditTable,
   departmentCatalogTable, procedureTypesTable, conferencesTable, awardsTable, certificationsTable,
   departmentNameChangeNotificationsTable, nameChangeEmailOutboxTable, getTestCollegeId,
 } from "./database.js";
@@ -161,6 +161,14 @@ test("mirror department with rows in all 12 checked tables deletes cleanly via i
     quarter: 1, year: 2026, scholasticGrade: "A", patientCareGrade: "A",
     professionalAttributesGrade: "A",
   });
+  // 11b. monthly_assessments
+  await db.insert(monthlyAssessmentsTable).values({
+    studentId: mirrorStudent.id, evaluatorId: mirrorProfUser.id,
+    month: 9, year: 2026, assessmentDate: today,
+    attitudeScore: 3, conductScore: 3, integrityWorkingPotentialScore: 3,
+    interactionSupportingStaffScore: 3, interactionFacultyScore: 3, groupWorkingPotentialScore: 3,
+    dependentInWorkScore: 3, participationDepartmentWorkScore: 3, communicationSkillScore: 3,
+  });
   // 12. audit
   await db.insert(auditTable).values({
     tableName: "test_cascade", recordId: String(mirrorStudent.id),
@@ -190,6 +198,8 @@ test("mirror department with rows in all 12 checked tables deletes cleanly via i
   assert.equal(attendanceAfter.length, 0, "attendance_logs should be empty");
   const appraisalsAfter = await db.select().from(appraisalsTable).where(eq(appraisalsTable.studentId, mirrorStudent.id));
   assert.equal(appraisalsAfter.length, 0, "appraisals should be empty");
+  const monthlyAssessmentsAfter = await db.select().from(monthlyAssessmentsTable).where(eq(monthlyAssessmentsTable.studentId, mirrorStudent.id));
+  assert.equal(monthlyAssessmentsAfter.length, 0, "monthly_assessments should be empty");
   const auditAfter = await db.select().from(auditTable).where(eq(auditTable.performedById, mirrorProfUser.id));
   assert.equal(auditAfter.length, 0, "audit rows should be empty");
   assert.equal((await db.select().from(auditTable).where(and(
@@ -471,4 +481,41 @@ test("non-mirror department whose only records are conferences returns 409 namin
   assert.equal(deleteRes.status, 409);
   assert.match(deleteRes.body.message, /conferences \(1 rows\)/);
   assert.equal((await db.select().from(conferencesTable).where(eq(conferencesTable.studentId, studentProfile.id))).length, 1);
+});
+
+test("non-mirror department whose only records are monthly_assessments returns 409 naming them", async () => {
+  const createRes = await call("/superadmin/departments", "POST", {
+    setup: { name: "Monthly Only Dept", code: "MA-ONLY", hod: { fullName: "MA HOD", email: "ma-only-hod@example.test" } },
+  });
+  assert.equal(createRes.status, 201);
+  const deptId = createRes.body.departmentId;
+  const hodUser = await db.select().from(usersTable).where(eq(usersTable.departmentId, deptId));
+  const hodId = hodUser.find((u) => u.role === "hod")!.id;
+  const stuRes = await call(`/superadmin/departments/${deptId}/students`, "POST", {
+    fullName: "MA Student", email: "ma-only-stu@example.test", password,
+    registrationNumber: "MA-STU-001", batch: "2026", dateOfJoining: "2026-01-01", kuhsId: "MA-KUHS-001",
+  });
+  assert.equal(stuRes.status, 201);
+  const [studentProfile] = await db.select().from(studentsTable).where(eq(studentsTable.userId, stuRes.body.student.id));
+  await db.insert(monthlyAssessmentsTable).values({
+    studentId: studentProfile.id,
+    evaluatorId: hodId,
+    month: 9,
+    year: 2026,
+    assessmentDate: "2026-09-30",
+    attitudeScore: 4,
+    conductScore: 4,
+    integrityWorkingPotentialScore: 4,
+    interactionSupportingStaffScore: 4,
+    interactionFacultyScore: 4,
+    groupWorkingPotentialScore: 4,
+    dependentInWorkScore: 4,
+    participationDepartmentWorkScore: 4,
+    communicationSkillScore: 4,
+  });
+
+  const deleteRes = await call(`/superadmin/departments/${deptId}`, "DELETE");
+  assert.equal(deleteRes.status, 409);
+  assert.match(deleteRes.body.message, /monthly_assessments \(1 rows\)/);
+  assert.equal((await db.select().from(monthlyAssessmentsTable).where(eq(monthlyAssessmentsTable.studentId, studentProfile.id))).length, 1);
 });

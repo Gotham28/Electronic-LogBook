@@ -98,7 +98,9 @@ export function academicSectionForRecord(profile: AcademicLogbookProfile | null 
 }
 
 export function academicSectionName(profile: AcademicLogbookProfile | null | undefined, value: string): string {
-  return profile?.sections.find((section) => section.value === value)?.name || value;
+  return profile?.sections.find((section) => section.value === value)?.name
+    || profile?.legacySections?.find((section) => section.value === value)?.name
+    || value;
 }
 
 export function academicFieldVisible(field: AcademicLogbookField, values: Record<string, string>): boolean {

@@ -2091,7 +2091,7 @@ router.post("/:studentId/academic-logs", requireResidentWriteAccess, validate(z.
 });
 
 router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema.optional().nullable(), conferenceName: nameSchema,
-  conferenceType: z.enum(["conference", "cme"]).default("conference"), level: optionalText.nullable(), category: optionalText.nullable(),
+  conferenceType: z.enum(["conference", "cme", "workshop"]).default("conference"), level: optionalText.nullable(), category: optionalText.nullable(),
   role: z.enum(["attended", "presented"]), date: dateOrRangeSchema, location: optionalText.nullable(),
   certificateUrl: optionalText.nullable() }).strict()), async (req, res) => {
   try {
@@ -2725,7 +2725,7 @@ router.patch("/:studentId/academic-logs/:logId", requireAuth, validate(z.object(
 
 // 4. Conference Logs
 router.patch("/:studentId/conference-logs/:logId", requireAuth, validate(z.object({ supervisorId: idSchema.optional().nullable(), conferenceName: nameSchema,
-  conferenceType: z.enum(["conference", "cme"]), level: optionalText.nullable(), category: optionalText.nullable(),
+  conferenceType: z.enum(["conference", "cme", "workshop"]), level: optionalText.nullable(), category: optionalText.nullable(),
   role: z.enum(["attended", "presented"]), date: dateOrRangeSchema, location: optionalText.nullable(),
   certificateUrl: optionalText.nullable() }).strict().partial()), async (req, res) => {
   try {

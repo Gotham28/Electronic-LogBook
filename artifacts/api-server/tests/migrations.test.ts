@@ -56,7 +56,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -151,7 +151,7 @@ test("0047 upgrades the target college display name while leaving other colleges
     const targetBefore = beforeTarget.rows[0];
     assert.equal(targetBefore.name, "Kannur Medical College");
     assert.equal(targetBefore.accepting_registrations, true);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
 
     const deptBefore = (await database.query<{ id: number; college_id: number }>(
       "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
@@ -202,7 +202,7 @@ test("0047 upgrades the target college display name while leaving other colleges
       [migration47],
     );
     assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50);
   } finally {
     await database.close();
   }
@@ -245,7 +245,7 @@ test("0047 is a no-op when the target college is already renamed, custom-named, 
         [migration47],
       );
       assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48, testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50, testCase.label);
     } finally {
       await database.close();
     }
@@ -377,7 +377,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -516,7 +516,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
 
       await applyMigrations(connection);
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
@@ -692,6 +692,366 @@ test("0049 upgrades existing psychiatry_attendees rows to role = 'attendee'", as
       { user_id: attendeeOne.id, role: "attendee" },
       { user_id: attendeeTwo.id, role: "attendee" },
     ]);
+  } finally {
+    await database.close();
+  }
+});
+
+test("migration 0050 creates monthly_assessments table, CHECK constraints, and unique index (SQLSTATE 23505 / 23514)", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+    assert.equal(
+      (await database.query<{ table_name: string | null }>("SELECT to_regclass('monthly_assessments') AS table_name")).rows[0].table_name,
+      "monthly_assessments",
+    );
+
+    const columns = await database.query<{ column_name: string; is_nullable: string; data_type: string }>(
+      "SELECT column_name, is_nullable, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'monthly_assessments' ORDER BY ordinal_position",
+    );
+    assert.deepEqual(columns.rows.map((c) => c.column_name), [
+      "id",
+      "student_id",
+      "evaluator_id",
+      "month",
+      "year",
+      "assessment_date",
+      "attitude_score",
+      "conduct_score",
+      "integrity_working_potential_score",
+      "interaction_supporting_staff_score",
+      "interaction_faculty_score",
+      "group_working_potential_score",
+      "dependent_in_work_score",
+      "participation_department_work_score",
+      "communication_skill_score",
+      "remarks",
+      "created_at",
+      "updated_at",
+    ]);
+    const remarksCol = columns.rows.find((c) => c.column_name === "remarks")!;
+    assert.equal(remarksCol.is_nullable, "YES");
+    for (const col of columns.rows.filter((c) => c.column_name !== "remarks")) {
+      assert.equal(col.is_nullable, "NO", `${col.column_name} must be NOT NULL`);
+    }
+
+    const checks = await database.query<{ constraint_name: string }>(
+      `SELECT tc.constraint_name
+       FROM information_schema.table_constraints tc
+       WHERE tc.table_schema = 'public' AND tc.table_name = 'monthly_assessments' AND tc.constraint_type = 'CHECK'`,
+    );
+    assert.ok(checks.rows.length >= 11, `Expected at least 11 CHECK constraints (month, year, 9 scores), got ${checks.rows.length}`);
+
+    const { rows: [indexRow] } = await database.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM pg_indexes WHERE indexname = 'monthly_assessments_student_month_year_unique'",
+    );
+    assert.equal(indexRow.count, 1);
+
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Monthly Test Dept', 'TEST-0050', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [prof] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Monthly Prof', 'prof0050@example.test', 'professor', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [studentUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Monthly Student', 'student0050@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2026', 'REG-0050', '2026-01-01', 'KUHS-0050', 'Monthly Test Dept') RETURNING id",
+      [studentUser.id],
+    );
+
+    await database.query(
+      `INSERT INTO monthly_assessments (
+        student_id, evaluator_id, month, year, assessment_date,
+        attitude_score, conduct_score, integrity_working_potential_score,
+        interaction_supporting_staff_score, interaction_faculty_score, group_working_potential_score,
+        dependent_in_work_score, participation_department_work_score, communication_skill_score
+      ) VALUES ($1, $2, 9, 2026, '2026-09-30', 0, 1, 2, 3, 4, 2, 3, 4, 1)`,
+      [student.id, prof.id],
+    );
+
+    await assert.rejects(
+      database.query(
+        `INSERT INTO monthly_assessments (
+          student_id, evaluator_id, month, year, assessment_date,
+          attitude_score, conduct_score, integrity_working_potential_score,
+          interaction_supporting_staff_score, interaction_faculty_score, group_working_potential_score,
+          dependent_in_work_score, participation_department_work_score, communication_skill_score
+        ) VALUES ($1, $2, 9, 2026, '2026-09-30', 2, 2, 2, 2, 2, 2, 2, 2, 2)`,
+        [student.id, prof.id],
+      ),
+      (error: any) => error?.code === "23505",
+    );
+
+    await assert.rejects(
+      database.query(
+        `INSERT INTO monthly_assessments (
+          student_id, evaluator_id, month, year, assessment_date,
+          attitude_score, conduct_score, integrity_working_potential_score,
+          interaction_supporting_staff_score, interaction_faculty_score, group_working_potential_score,
+          dependent_in_work_score, participation_department_work_score, communication_skill_score
+        ) VALUES ($1, $2, 10, 2026, '2026-10-30', 5, 2, 2, 2, 2, 2, 2, 2, 2)`,
+        [student.id, prof.id],
+      ),
+      (error: any) => error?.code === "23514",
+    );
+
+    await assert.rejects(
+      database.query(
+        `INSERT INTO monthly_assessments (
+          student_id, evaluator_id, month, year, assessment_date,
+          attitude_score, conduct_score, integrity_working_potential_score,
+          interaction_supporting_staff_score, interaction_faculty_score, group_working_potential_score,
+          dependent_in_work_score, participation_department_work_score, communication_skill_score
+        ) VALUES ($1, $2, 13, 2026, '2026-10-30', 2, 2, 2, 2, 2, 2, 2, 2, 2)`,
+        [student.id, prof.id],
+      ),
+      (error: any) => error?.code === "23514",
+    );
+  } finally {
+    await database.close();
+  }
+});
+
+test("migration 0051 updates only Kannur real Forensic Medicine config & postings, preserves legacy data, and is idempotent", async () => {
+  const migration51 = "0051_forensic_department_updates.sql";
+  const migration51Sql = await readFile(
+    new URL(`../../../lib/db/migrations/${migration51}`, import.meta.url),
+    "utf8",
+  );
+  const database = new PGlite();
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({
+      query: async (statement, values) => {
+        if (
+          statement === migration51Sql ||
+          (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration51)
+        ) {
+          return { rows: [] };
+        }
+        return connection.query(statement, values);
+      },
+    });
+
+    const { rows: [kannurCollege] } = await database.query<{ id: number }>(
+      "SELECT id FROM colleges WHERE code = 'kannur-medical-college'",
+    );
+    const { rows: [otherCollege] } = await database.query<{ id: number }>(
+      "INSERT INTO colleges (name, code, accepting_registrations) VALUES ('Other Medical College', 'other-college', false) RETURNING id",
+    );
+
+    // 1. Real non-test Forensic Medicine department at Kannur
+    const { rows: [realForensic] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id, is_test) VALUES ('Forensic Medicine', 'FOR-KANNUR', $1, false) RETURNING id",
+      [kannurCollege.id],
+    );
+    await database.query(
+      `INSERT INTO department_configs (department_id, required_cases, required_procedures, required_academic, enabled_features)
+       VALUES ($1, 25, 15, 20, '{"customExistingFlag": true, "clinicalWorks": true}'::jsonb)`,
+      [realForensic.id],
+    );
+    await database.query(
+      `INSERT INTO department_catalog (department_id, kind, name, value, required, period) VALUES
+       ($1, 'posting', 'Forensic Science Laboratory', 'Forensic Science Laboratory', 0, 'total'),
+       ($1, 'clinical_work_category', 'Medicolegal autopsy', 'medicolegal_autopsy', 5, 'total')`,
+      [realForensic.id],
+    );
+
+    const { rows: [profUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Forensic Prof', 'forprof0051@example.test', 'professor', 'approved', $1) RETURNING id",
+      [realForensic.id],
+    );
+    const { rows: [stuUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Forensic Student', 'forstu0051@example.test', 'student', 'approved', $1) RETURNING id",
+      [realForensic.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2025', 'FOR-REG-0051', '2025-01-01', 'FOR-KUHS-0051', 'Forensic Medicine') RETURNING id",
+      [stuUser.id],
+    );
+    await database.query(
+      "INSERT INTO case_logs (student_id, supervisor_id, date, patient_age, patient_gender, diagnosis_final) VALUES ($1, $2, '2026-01-10', '35', 'male', 'Historical case')",
+      [student.id, profUser.id],
+    );
+    await database.query(
+      "INSERT INTO procedure_logs (student_id, supervisor_id, procedure_group, procedure_name, date, patient_uhid, patient_age, competency_level) VALUES ($1, $2, 'Legacy Group', 'Legacy Proc', '2026-01-11', 'UHID-0051', '35', 'observed')",
+      [student.id, profUser.id],
+    );
+    await database.query(
+      "INSERT INTO clinical_work_logs (student_id, supervisor_id, category, date, patient_age, patient_sex, case_number) VALUES ($1, $2, 'medicolegal_autopsy', '2026-01-12', '35', 'male', 'CW-0051')",
+      [student.id, profUser.id],
+    );
+    await database.query(
+      "INSERT INTO academic_logs (student_id, supervisor_id, activity_type, topic, date) VALUES ($1, $2, 'Experience before PG', 'Historical prior work', '2026-01-13')",
+      [student.id, profUser.id],
+    );
+
+    // 2. Mirror test Forensic Medicine department at Kannur
+    const { rows: [mirrorForensic] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id, is_test, config_source_department_id) VALUES ('Forensic Medicine (Test)', 'TEST-FOR-KANNUR', $1, true, $2) RETURNING id",
+      [kannurCollege.id, realForensic.id],
+    );
+    await database.query(
+      `INSERT INTO department_configs (department_id, enabled_features)
+       VALUES ($1, '{"mirrorOwnRow": true}'::jsonb)`,
+      [mirrorForensic.id],
+    );
+
+    // 3. Unrelated Kannur department & another college's Forensic Medicine department
+    const { rows: [kannurPediatrics] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id, is_test) VALUES ('Pediatrics', 'PED-0051', $1, false) RETURNING id",
+      [kannurCollege.id],
+    );
+    await database.query(
+      `INSERT INTO department_configs (department_id, required_cases, enabled_features)
+       VALUES ($1, 40, '{"clinicalWorks": true}'::jsonb)`,
+      [kannurPediatrics.id],
+    );
+    const { rows: [otherForensic] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id, is_test) VALUES ('Forensic Medicine', 'FOR-OTHER', $1, false) RETURNING id",
+      [otherCollege.id],
+    );
+    await database.query(
+      `INSERT INTO department_configs (department_id, required_cases, enabled_features)
+       VALUES ($1, 30, '{"clinicalWorks": true}'::jsonb)`,
+      [otherForensic.id],
+    );
+
+    await applyMigrations(connection);
+    await applyMigrations(connection);
+
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 50);
+
+    const { rows: [forensicConfig] } = await database.query<{
+      academic_logbook_profile: string | null;
+      required_cases: number | null;
+      required_procedures: number | null;
+      required_academic: number | null;
+      enabled_features: Record<string, unknown>;
+    }>(
+      "SELECT academic_logbook_profile, required_cases, required_procedures, required_academic, enabled_features FROM department_configs WHERE department_id = $1",
+      [realForensic.id],
+    );
+    assert.equal(forensicConfig.academic_logbook_profile, "forensic");
+    assert.equal(forensicConfig.required_cases, null);
+    assert.equal(forensicConfig.required_procedures, null);
+    assert.equal(forensicConfig.required_academic, 20);
+    assert.deepEqual(forensicConfig.enabled_features, {
+      customExistingFlag: true,
+      hideCaseLogs: true,
+      hideProcedureLogs: true,
+      clinicalWorks: false,
+      attendedConferences: true,
+      conferenceLevels: true,
+      monthlyAssessment: true,
+      summaryPage: true,
+      studentNavOrder: ["/academics", "/postings", "/conferences", "/assessments", "/summary", "/milestones"],
+    });
+
+    const postings = await database.query<{ value: string }>(
+      "SELECT value FROM department_catalog WHERE department_id = $1 AND kind = 'posting' ORDER BY value",
+      [realForensic.id],
+    );
+    assert.deepEqual(postings.rows.map((r) => r.value), [
+      "Chemical Examiners Laboratory",
+      "Finger Print Bureau",
+      "Forensic Science Laboratory",
+      "Interdepartmental",
+    ]);
+
+    const preservedCatalog = await database.query<{ value: string }>(
+      "SELECT value FROM department_catalog WHERE department_id = $1 AND kind = 'clinical_work_category'",
+      [realForensic.id],
+    );
+    assert.deepEqual(preservedCatalog.rows.map((r) => r.value), ["medicolegal_autopsy"]);
+
+    assert.equal((await database.query<{ c: number }>("SELECT count(*)::int AS c FROM case_logs WHERE student_id = $1", [student.id])).rows[0].c, 1);
+    assert.equal((await database.query<{ c: number }>("SELECT count(*)::int AS c FROM procedure_logs WHERE student_id = $1", [student.id])).rows[0].c, 1);
+    assert.equal((await database.query<{ c: number }>("SELECT count(*)::int AS c FROM clinical_work_logs WHERE student_id = $1", [student.id])).rows[0].c, 1);
+    assert.equal((await database.query<{ c: number }>("SELECT count(*)::int AS c FROM academic_logs WHERE student_id = $1", [student.id])).rows[0].c, 1);
+
+    const { rows: [mirrorConfig] } = await database.query<{
+      academic_logbook_profile: string | null;
+      enabled_features: Record<string, unknown>;
+    }>(
+      "SELECT academic_logbook_profile, enabled_features FROM department_configs WHERE department_id = $1",
+      [mirrorForensic.id],
+    );
+    assert.equal(mirrorConfig.academic_logbook_profile, null);
+    assert.deepEqual(mirrorConfig.enabled_features, { mirrorOwnRow: true });
+    assert.equal(
+      (await database.query<{ c: number }>("SELECT count(*)::int AS c FROM department_catalog WHERE department_id = $1", [mirrorForensic.id])).rows[0].c,
+      0,
+    );
+
+    const { rows: [pedConfig] } = await database.query<{
+      academic_logbook_profile: string | null;
+      required_cases: number | null;
+      enabled_features: Record<string, unknown>;
+    }>(
+      "SELECT academic_logbook_profile, required_cases, enabled_features FROM department_configs WHERE department_id = $1",
+      [kannurPediatrics.id],
+    );
+    assert.equal(pedConfig.academic_logbook_profile, null);
+    assert.equal(pedConfig.required_cases, 40);
+    assert.deepEqual(pedConfig.enabled_features, { clinicalWorks: true });
+
+    const { rows: [otherConfig] } = await database.query<{
+      academic_logbook_profile: string | null;
+      required_cases: number | null;
+      enabled_features: Record<string, unknown>;
+    }>(
+      "SELECT academic_logbook_profile, required_cases, enabled_features FROM department_configs WHERE department_id = $1",
+      [otherForensic.id],
+    );
+    assert.equal(otherConfig.academic_logbook_profile, null);
+    assert.equal(otherConfig.required_cases, 30);
+    assert.deepEqual(otherConfig.enabled_features, { clinicalWorks: true });
+  } finally {
+    await database.close();
+  }
+});
+
+test("migration 0051 aborts if more than one real Forensic Medicine department matches at Kannur", async () => {
+  const migration51 = "0051_forensic_department_updates.sql";
+  const migration51Sql = await readFile(
+    new URL(`../../../lib/db/migrations/${migration51}`, import.meta.url),
+    "utf8",
+  );
+  const database = new PGlite();
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({
+      query: async (statement, values) => {
+        if (
+          statement === migration51Sql ||
+          (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration51)
+        ) {
+          return { rows: [] };
+        }
+        return connection.query(statement, values);
+      },
+    });
+    const { rows: [kannurCollege] } = await database.query<{ id: number }>(
+      "SELECT id FROM colleges WHERE code = 'kannur-medical-college'",
+    );
+    await database.query(
+      "INSERT INTO departments (name, code, college_id, is_test) VALUES ('Forensic Medicine', 'FOR-1', $1, false), ('Forensic', 'FOR-2', $1, false)",
+      [kannurCollege.id],
+    );
+
+    await assert.rejects(
+      applyMigrations(connection),
+      /0051: expected at most one source Forensic Medicine department/,
+    );
+    const ledger = await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration51]);
+    assert.equal(ledger.rows.length, 0);
   } finally {
     await database.close();
   }

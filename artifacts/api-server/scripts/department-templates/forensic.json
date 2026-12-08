@@ -1,9 +1,13 @@
 {
   "features": {
-    "clinicalWorks": true,
+    "hideCaseLogs": true,
+    "hideProcedureLogs": true,
+    "clinicalWorks": false,
     "radiologyFields": false,
     "attendedConferences": true,
-    "conferenceLevels": true
+    "conferenceLevels": true,
+    "monthlyAssessment": true,
+    "summaryPage": true
   },
   "catalog": [
     {
@@ -19,16 +23,8 @@
       "name": "Chemical Examiners Laboratory"
     },
     {
-      "kind": "clinical_work_category",
-      "name": "Medicolegal autopsy"
-    },
-    {
-      "kind": "clinical_work_category",
-      "name": "Site autopsy / Scene examination"
-    },
-    {
-      "kind": "clinical_work_category",
-      "name": "Exhumation"
+      "kind": "posting",
+      "name": "Interdepartmental"
     },
     {
       "kind": "competency_level",
