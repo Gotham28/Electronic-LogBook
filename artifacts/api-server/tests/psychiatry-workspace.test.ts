@@ -39,7 +39,7 @@ test("all 858 Chapter 06 codes retain WHO hierarchy and are searchable", () => {
   assert.ok(searchIcd11Chapter06Diagnoses("depressive disorder").some(({ code }) => code === "6A70"));
   assert.ok(findIcd11Chapter06Diagnosis("6A01.20")!.parents.some((group) => group.startsWith("6A01.2")));
   assert.equal(findIcd11Chapter06Diagnosis("7B2Y"), undefined);
-  assert.equal(psychiatryNavigation.flatMap(({ links }) => [...links]).length, 23);
+  assert.equal(psychiatryNavigation.flatMap(({ links }) => [...links]).length, 22);
 });
 
 test("monthly log is private, unique, revision-checked and signed by the assigned reviewer", async () => {
@@ -2073,4 +2073,20 @@ test("short-case PATCH without unit when stored consultant is deactivated return
   });
   assert.equal(patched.status, 400);
   assert.equal(patched.body.message, "The recorded consultant is no longer active. Choose a consultant.");
+});
+
+test("Part 1: Lectures section is removed and Seminars is renamed Lecture / Seminar", async () => {
+  const navLinks: ReadonlyArray<readonly string[]> = psychiatryNavigation.flatMap(({ links }) => [...links]);
+  assert.equal(navLinks.some(([key]) => key === "a_lecture"), false);
+  assert.equal(psychiatryPages.a_lecture, undefined);
+  assert.equal(psychiatryPages.a_sem.title, "Lecture / Seminar");
+  assert.equal(navLinks.find(([key]) => key === "a_sem")?.[1], "Lecture / Seminar");
+  await evidence(
+    "removed a_lecture section rejected",
+    "/psychiatry/entries/a_lecture",
+    accounts.student0,
+    { values: { date: "2026-12-01", topic: "Synthetic topic", reviewerId: String(accounts.faculty0.id) } },
+    400,
+    "POST",
+  );
 });

@@ -44,7 +44,7 @@ export const psychiatryNavigation = [
     ["psy", "Clinical psychology", true], ["comm", "Community outreach", true], ["proc", "Procedures"],
   ] },
   { label: "Academics", links: [
-    ["a_lecture", "Lectures"], ["a_cp", "Case presentations"], ["a_sem", "Seminars / symposia"],
+    ["a_cp", "Case presentations"], ["a_sem", "Lecture / Seminar"],
     ["a_jc", "Journal clubs"], ["a_ug", "UG teaching"], ["a_intern", "Intern training", true], ["a_cme", "CME & conferences"],
   ] },
   { label: "Research & records", links: [
@@ -118,9 +118,8 @@ export const psychiatryPages: Record<string, PsychiatryPage> = {
   "psy-month": { title: "Clinical psychology monthly sign-off", add: "Submit month for sign-off", fields: [month, { ...consultant, label: "Verifier (faculty)" }], monthly: "signoff", review: true, noComment: true, columns: [["period", "Month"], ["reviewerName", "Verifier"], ["status", "Status"]] },
   comm: { title: "Community outreach programmes", add: "Add outreach programme", fields: [date, field("activity", "Activity"), field("location", "Location"), { ...attendees, label: "Attended by (PGs)" }], columns: [["date", "Date"], ["activity", "Activity"], ["location", "Location"], ["attendeeNames", "Attended by"]] },
   proc: { title: "Procedures", add: "Add procedure", fields: [field("name", "Procedure"), month, field("role", "Your role", "radio", { choices: PSYCHIATRY_PROCEDURE_ROLES, legacyOptional: true })], columns: [["name", "Procedure"], ["month", "Month"], ["role", "Role"]] },
-  a_lecture: { title: "Lectures", add: "Add lecture", fields: [date, topic, { ...consultant, label: "Presented by (faculty)" }], columns: [["date", "Date"], ["topic", "Topic"], ["reviewerName", "Presented by"]] },
   a_cp: { title: "Case presentations", add: "Add session", fields: [date, field("diagnosis", "Diagnosis", "diagnosis"), ...longCaseAdditionalDiagnosisFields, chair, facultyAttendees, pgAttendees, points], columns: casePresentationColumns, shared: true, review: true },
-  a_sem: { title: "Seminars / symposia", add: "Add session", fields: [date, topic, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
+  a_sem: { title: "Lecture / Seminar", add: "Add session", fields: [date, topic, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
   a_jc: { title: "Journal clubs", add: "Add session", fields: [date, field("topic", "Article title"), field("journal", "Journal and year"), chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
   a_ug: { title: "UG teaching", add: "Add UG class", fields: [date, topic, { ...chair, label: "Consultant / moderator (verifies)" }, facultyAttendees, pgAttendees, { ...points, label: "Comments" }], columns: sessionColumns, shared: true, review: true },
   a_intern: { title: "Intern training", add: "Add session", fields: [date, topic, facultyAttendees, pgAttendees], columns: internColumns, shared: true, review: true, reviewer: "hod" },

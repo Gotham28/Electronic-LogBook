@@ -789,11 +789,11 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
   const lines: Array<[string, number | string]> = [
     ["OPD cases (fresh + review)", total("opd")], ["Ward cases", total("ward")], ["Long cases", count("long")],
     ["Short cases", shortCases.length],
-    ["Case presentations presented", presented("a_cp")], ["Seminars / symposia presented", presented("a_sem")], ["Journal clubs presented", presented("a_jc")],
+    ["Case presentations presented", presented("a_cp")], ["Lectures / seminars presented", presented("a_sem")], ["Journal clubs presented", presented("a_jc")],
     ["Academic sessions attended", valid.filter((row) => !row.own && ["a_cp", "a_sem", "a_jc", "a_ug", "a_intern"].includes(row.section)).length],
     ["Consultation liaison psychiatry cases attended", total("cl")], ["Psychiatric emergencies managed", total("emer")], ["Procedures attended / done", count("proc")],
     ["Teaching sessions conducted (UG)", presented("a_ug")], ["Training sessions conducted (interns)", presented("a_intern")],
-    ["Clinical psychology interventions / assessments", `${count("psy-intervention")} / ${count("psy-assessment")}`], ["Lectures attended", count("a_lecture")],
+    ["Clinical psychology interventions / assessments", `${count("psy-intervention")} / ${count("psy-assessment")}`],
     ["Community outreach programmes", count("comm")], ["CME / conferences / workshops attended", count("a_cme")],
     ["Paper / poster presentations", valid.filter((row) => row.section === "a_cme" && row.own && ["Paper presented", "Poster presented"].includes(String(row.values.role))).length],
     ["Thesis", thesisState === "error" ? "Unable to load thesis" : thesisState === "loading" ? "Loading…" : thesis ? thesis.finalSubmissionStatus === "approved" ? "Final submission approved" : thesis.midTermStatus === "approved" ? "Mid-term approved" : thesis.iecClearanceDate ? "IEC clearance recorded" : `Protocol ${thesis.protocolStatus}` : "—"],
@@ -801,8 +801,8 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
   ];
   const metricGroups: Array<{ title: string; items: Array<[string, number | string]>; span?: boolean }> = [
     { title: "Clinical volume", items: [lines[0], lines[1], lines[2], lines[3], lines[8], lines[9], lines[10], lines[13]] },
-    { title: "Academics & teaching", items: [lines[4], lines[5], lines[6], lines[7], lines[11], lines[12], lines[14], lines[16]] },
-    { title: "Research, outreach & milestones", items: [lines[15], lines[17], lines[18], lines[19]], span: true },
+    { title: "Academics & teaching", items: [lines[4], lines[5], lines[6], lines[7], lines[11], lines[12], lines[15]] },
+    { title: "Research, outreach & milestones", items: [lines[14], lines[16], lines[17], lines[18]], span: true },
   ];
   return <><Heading title="Summary · Clinical works" help="Resident logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
     <p className="mb-5 text-sm font-medium text-soft-ink">{user?.name} · {department.name}{data.profile?.collegeName && <> · {data.profile.collegeName}</>}</p>
