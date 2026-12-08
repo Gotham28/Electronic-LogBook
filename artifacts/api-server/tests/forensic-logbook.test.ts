@@ -4,10 +4,11 @@ import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import {
   forensicLogbook, physiologyLogbook, readAcademicRecord, writeAcademicRecord,
+  academicSectionForRecord, academicSectionName, validateAcademicRecord,
   type AcademicLogbookSection,
 } from "@workspace/api-zod";
 import { setup, request, accounts, departmentIds } from "./support.js";
-import { db, engine, departmentsTable, departmentConfigsTable } from "./database.js";
+import { db, engine, departmentsTable, departmentConfigsTable, academicLogsTable } from "./database.js";
 import { academicLogbookForDepartment } from "../src/lib/academic-logbook.js";
 import { departmentTemplateSchema } from "../src/lib/department-template.js";
 
@@ -66,13 +67,18 @@ test("the stored academic_logbook_profile activates 'forensic'; department name 
   assert.equal(academicLogbookForDepartment({ name: "Forensic Medicine", code: "FOR" } as any), null);
 });
 
-test("forensic profile contains exactly 15 sections, all available in years 1-3", () => {
-  assert.equal(forensicLogbook.sections.length, 15);
+test("forensic profile contains 2 active sections across years 1-3, no navigationCategories, and 15 legacySections", async () => {
+  assert.equal(forensicLogbook.sections.length, 2);
   for (const year of [1, 2, 3]) {
-    assert.equal(forensicLogbook.sections.filter((s) => s.years.includes(year)).length, 15);
+    assert.equal(forensicLogbook.sections.filter((s) => s.years.includes(year)).length, 2);
   }
-  // Check expected section titles from index union
-  const expectedSections = [
+  assert.deepEqual(forensicLogbook.sections.map((s) => s.value), [
+    "Medicolegal Autopsies attended",
+    "Scene examination / site autopsy",
+  ]);
+  assert.equal(forensicLogbook.navigationCategories, undefined);
+
+  const expectedLegacySections = [
     "Experience before PG",
     "Dissertation / Research work",
     "UG teaching",
@@ -89,16 +95,45 @@ test("forensic profile contains exactly 15 sections, all available in years 1-3"
     "Departmental meetings",
     "Miscellaneous",
   ];
-  assert.deepEqual(forensicLogbook.sections.map((s) => s.value), expectedSections);
-});
+  const legacySections = forensicLogbook.legacySections ?? [];
+  assert.equal(legacySections.length, 15);
+  assert.deepEqual(legacySections.map((s) => s.value), expectedLegacySections);
 
-test("navigation categories exist and map cleanly to every forensic section", () => {
-  const categories = forensicLogbook.navigationCategories ?? [];
-  assert.ok(categories.length > 0);
-  const mappedValues = categories.flatMap((c) => c.sectionValues);
-  for (const section of forensicLogbook.sections) {
-    assert.ok(mappedValues.includes(section.value), `Section "${section.value}" is mapped in navigationCategories`);
+  for (const legacySection of legacySections) {
+    const legacyDescription = writeAcademicRecord(1, {}, "Historical entry");
+    const resolved = academicSectionForRecord(forensicLogbook, legacySection.value, legacyDescription);
+    assert.ok(resolved, `Legacy section "${legacySection.value}" resolves via academicSectionForRecord`);
+    assert.equal(resolved.value, legacySection.value);
+    assert.equal(
+      academicSectionName(forensicLogbook, legacySection.value),
+      legacySection.name ?? legacySection.value,
+    );
+    assert.equal(
+      validateAcademicRecord(resolved, legacyDescription, "2026-10-10", legacySection.participation?.[0]),
+      null,
+    );
   }
+
+  const legacyLogPayload = payload(legacySections[0]);
+  const [historicalRow] = await db.insert(academicLogsTable).values({
+    studentId: owner().studentId!,
+    activityType: legacyLogPayload.activityType,
+    topic: "Historical PG experience",
+    date: "2025-06-15",
+    supervisorId: accounts.faculty2.id,
+    description: legacyLogPayload.description,
+    status: "pending",
+  }).returning();
+
+  const patchHistorical = await request(
+    runtime.base,
+    `${path()}/${historicalRow.id}`,
+    owner(),
+    "PATCH",
+    { topic: "Historical PG experience (updated)" },
+  );
+  assert.equal(patchHistorical.status, 200);
+  assert.equal(patchHistorical.body.topic, "Historical PG experience (updated)");
 });
 
 test("forensic department template passes departmentTemplateSchema validation", async () => {
@@ -106,14 +141,57 @@ test("forensic department template passes departmentTemplateSchema validation", 
   const raw = await readFile(fileUrl, "utf8");
   const parsed = departmentTemplateSchema.safeParse(JSON.parse(raw));
   assert.ok(parsed.success, `Template errors: ${parsed.error?.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ")}`);
-  assert.equal(parsed.data.features.clinicalWorks, true);
+  assert.equal(parsed.data.features.hideCaseLogs, true);
+  assert.equal(parsed.data.features.hideProcedureLogs, true);
+  assert.equal(parsed.data.features.clinicalWorks, false);
   assert.equal(parsed.data.features.radiologyFields, false);
+  assert.equal(parsed.data.features.attendedConferences, true);
+  assert.equal(parsed.data.features.conferenceLevels, true);
+  assert.equal(parsed.data.features.monthlyAssessment, true);
+  assert.equal(parsed.data.features.summaryPage, true);
   assert.ok(parsed.data.catalog.some((c) => c.kind === "posting" && c.name === "Forensic Science Laboratory"));
   assert.ok(parsed.data.catalog.some((c) => c.kind === "posting" && c.name === "Finger Print Bureau"));
   assert.ok(parsed.data.catalog.some((c) => c.kind === "posting" && c.name === "Chemical Examiners Laboratory"));
-  assert.ok(parsed.data.catalog.some((c) => c.kind === "clinical_work_category" && c.name === "Medicolegal autopsy"));
+  assert.ok(parsed.data.catalog.some((c) => c.kind === "posting" && c.name === "Interdepartmental"));
+  assert.ok(!parsed.data.catalog.some((c) => c.kind === "clinical_work_category"));
   assert.ok(parsed.data.catalog.some((c) => c.kind === "competency_level" && c.name === "Observed"));
   assert.deepEqual(parsed.data.postingSchedule, []);
+});
+
+test("student can create and PATCH a workshop conference log and invalid conferenceType returns 400", async () => {
+  const confBase = `/students/${owner().studentId}/conference-logs`;
+  const created = await request(runtime.base, confBase, owner(), "POST", {
+    supervisorId: accounts.faculty2.id,
+    conferenceName: "Forensic Toxicology Workshop",
+    conferenceType: "workshop",
+    level: "National",
+    role: "attended",
+    date: "2026-11-12",
+    location: "Kannur",
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.conferenceType, "workshop");
+
+  const updated = await request(runtime.base, `${confBase}/${created.body.id}`, owner(), "PATCH", {
+    conferenceName: "Forensic Toxicology National Workshop",
+    conferenceType: "workshop",
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.conferenceName, "Forensic Toxicology National Workshop");
+  assert.equal(updated.body.conferenceType, "workshop");
+
+  const invalidCreate = await request(runtime.base, confBase, owner(), "POST", {
+    conferenceName: "Invalid Type Event",
+    conferenceType: "invalid-type",
+    role: "attended",
+    date: "2026-11-12",
+  });
+  assert.equal(invalidCreate.status, 400);
+
+  const invalidPatch = await request(runtime.base, `${confBase}/${created.body.id}`, owner(), "PATCH", {
+    conferenceType: "invalid-type",
+  });
+  assert.equal(invalidPatch.status, 400);
 });
 
 test("Forensic Medicine and its test department inherit identical forms", async () => {

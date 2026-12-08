@@ -48,6 +48,7 @@ function ResidentPreview({ features }: { features: Record<string, boolean> }) {
       ? [features.useThesisAndPublicationsLabel ? "Thesis and Publications" : "Thesis", "Certifications"]
       : ["Thesis and Certifications"]),
     "Assessments",
+    ...(features.summaryPage ? ["Summary"] : []),
     ...(!features.hidePostings ? ["Postings"] : []),
     ...(features.awards ? ["Awards"] : []),
   ];
@@ -62,6 +63,7 @@ function ResidentPreview({ features }: { features: Record<string, boolean> }) {
     ["Academic details", features.academicActivityExtras ? "Additional fields shown" : "Additional fields hidden"],
     ["Conference records", features.attendedConferences ? "Enabled" : "Hidden"],
     ["Thesis and certifications", features.splitThesisAndCertifications ? "Separate pages" : "Combined page"],
+    ["Monthly evaluation", features.monthlyAssessment ? "Monthly assessment (0-4)" : "Quarterly appraisal"],
   ];
 
   return (
