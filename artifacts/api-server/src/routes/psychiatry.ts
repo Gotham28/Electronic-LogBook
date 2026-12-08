@@ -56,10 +56,6 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number,
   const staff = staffIds.length ? await db.select({ id: usersTable.id, name: usersTable.fullName, role: usersTable.role }).from(usersTable)
     .where(and(inArray(usersTable.id, staffIds), eq(usersTable.departmentId, departmentId), eq(usersTable.status, "approved"))) : [];
   const staffInfo = new Map(staff.map((member) => [member.id, member]));
-  const residents = studentId === undefined ? await db.select({ id: studentsTable.id, name: usersTable.fullName }).from(studentsTable)
-    .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id)).where(and(eq(usersTable.departmentId, departmentId),
-      eq(usersTable.status, "approved"), inArray(studentsTable.id, [...new Set(rows.map((row) => row.studentId))]))) : [];
-  const residentNames = new Map(residents.map((resident) => [resident.id, resident.name]));
   type Member = { id: number; name: string; role: string };
   const attendeesByEntry = new Map<number, Member[]>();
   const coPresentersByEntry = new Map<number, Member[]>();
@@ -69,6 +65,17 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number,
     namesForEntry.push({ id: row.id, name: row.name, role: row.role });
     target.set(row.entryId, namesForEntry);
   }
+  const residentIds = [...new Set(
+    (studentId === undefined
+      ? rows
+      : rows.filter((row) => row.studentId !== studentId && callerUserId !== undefined &&
+          (coPresentersByEntry.get(row.id) ?? []).some(({ id }) => id === callerUserId))
+    ).map((row) => row.studentId),
+  )];
+  const residents = residentIds.length ? await db.select({ id: studentsTable.id, name: usersTable.fullName }).from(studentsTable)
+    .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id)).where(and(eq(usersTable.departmentId, departmentId),
+      eq(usersTable.status, "approved"), inArray(studentsTable.id, residentIds))) : [];
+  const residentNames = new Map(residents.map((resident) => [resident.id, resident.name]));
   return rows.map(({ departmentId: _department, studentId: ownerId, ...entry }) => {
     const { recordNumber: _legacyPatientId, ...values } = entry.values;
     const own = studentId === ownerId;
@@ -85,7 +92,7 @@ async function describe(rows: Entry[], departmentId: number, studentId?: number,
         reviewerName: verified ? reviewer?.name : undefined,
         reviewerRole: verified ? reviewer?.role : undefined,
         attendeeNames: verified ? attendees.map(({ name }) => name) : [],
-        ...(coPresenter ? { coPresenterNames: pgCoPresenters.map(({ name }) => name) } : {}) };
+        ...(coPresenter ? { coPresenterNames: pgCoPresenters.map(({ name }) => name), residentName: residentNames.get(ownerId) } : {}) };
     }
     const facultyAttendees = attendees.filter(({ role }) => role === "professor" || role === "hod");
     const pgAttendees = attendees.filter(({ role }) => role === "student");

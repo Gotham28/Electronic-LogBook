@@ -626,7 +626,7 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
       {canEdit && <Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
     <article className={cn(box, "max-w-3xl space-y-5 sm:p-6")}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
-        {entry.residentName ? <p className="font-display text-base font-semibold text-ink">{entry.residentName}</p> : <span />}
+        {entry.residentName ? <p className="font-display text-base font-semibold text-ink">{entry.coPresenter ? `Presented by ${entry.residentName}` : entry.residentName}</p> : <span />}
         <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
       </div>
       <dl className="grid gap-3 rounded-xl border border-line-soft bg-mist/50 p-4 sm:grid-cols-2">
@@ -883,6 +883,7 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
             {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
               <p className="font-semibold text-ink">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
               {page.shared && <p className="text-sm font-medium text-forest">{display(entryRow(row, page).role)}</p>}
+              {row.coPresenter && row.residentName && <p className="text-sm text-ink">Presented by {row.residentName}</p>}
               <ReportFields fields={reportEntryFields(row, page)} />
               {formatMonthlyTableRows(row.diagnosisRows ?? []).map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t border-line-soft pt-2">
                 <ReportFields fields={page.columns.map(([key, label]) => [label, diagnosisRow[key as keyof typeof diagnosisRow]])} />
