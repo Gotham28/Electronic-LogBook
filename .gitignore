@@ -16,6 +16,10 @@ out-tsc
 node_modules
 .pnpm-store/
 
+# Local Capacitor Android export from the earlier bundled-app build. It is not
+# the live-site wrapper and contains machine-generated files and local assets.
+artifacts/mockup-sandbox/android/
+
 # IDEs and editors
 /.idea
 .project
@@ -78,6 +82,7 @@ IMPLEMENTATION_PLAN_*.md
 *.md
 !/CLAUDE.md
 !/docs/DEPARTMENT_ONBOARDING.md
+!/docs/ANDROID_LIVE_APP.md
 
 # Local profile feature plan for review
 /IMPLEMENTATION_PLAN_PROFILE_NAME_CHANGES.md

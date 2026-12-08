@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.gothoslabs.elogbook.dev'
+    compileSdk 36
+
+    defaultConfig {
+        // Keep the identity of the APK already distributed for testing.
+        applicationId 'com.gothoslabs.elogbook.dev'
+        minSdk 24
+        targetSdk 36
+        versionCode 4
+        versionName '1.1.2-live'
+    }
+
+    def signingPath = System.getenv('ELOGBOOK_KEYSTORE')
+    signingConfigs {
+        debug {
+            // The build helper copies the existing test key into ignored local storage.
+            // This preserves its certificate while allowing Gradle's directory check.
+            storeFile file(System.getenv('ELOGBOOK_DEBUG_KEYSTORE')
+                    ?: "${System.getProperty('user.home')}/.android/debug.keystore")
+        }
+    }
+    if (signingPath) {
+        signingConfigs {
+            release {
+                storeFile file(signingPath)
+                storePassword System.getenv('ELOGBOOK_STORE_PASSWORD')
+                keyAlias System.getenv('ELOGBOOK_KEY_ALIAS')
+                keyPassword System.getenv('ELOGBOOK_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingPath) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}
