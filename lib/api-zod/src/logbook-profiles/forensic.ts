@@ -131,63 +131,35 @@ const miscellaneousFields: AcademicLogbookField[] = [
   { key: "details", label: "Details", type: "textarea", maxLength: 1000 },
 ];
 
+const medicolegalAutopsyFields: AcademicLogbookField[] = [
+  { key: "role", label: "Role", type: "select", options: ["Observed", "Assisted", "Performed"] },
+  { key: "details", label: "Findings / Notes", type: "textarea", maxLength: 1000 },
+];
+
+const sceneExaminationFields: AcademicLogbookField[] = [
+  {
+    key: "examinationType",
+    label: "Type",
+    type: "select",
+    options: ["Scene examination", "Site autopsy", "Exhumation"],
+  },
+  { key: "details", label: "Findings / Notes", type: "textarea", maxLength: 1000 },
+];
+
 export const forensicLogbook: AcademicLogbookProfile = {
   id: "forensic",
   title: "Forensic Medicine logbook",
-  navigationCategories: [
-    {
-      id: "autopsies-medicolegal",
-      title: "Autopsies & Medicolegal Work",
-      icon: "practicals",
-      sectionValues: [
-        "Autopsy case presentation",
-        "Court duty / appearance",
-        "Other medicolegal works",
-        "Clinical forensic medicine (living persons)",
-      ],
-      relatedPages: [
-        { title: "Clinical Work Logs", href: "/clinical-works" },
-      ],
-    },
-    {
-      id: "teaching-academics",
-      title: "Teaching & Academic Activities",
-      icon: "teaching",
-      sectionValues: [
-        "UG teaching",
-        "Seminars / symposia",
-        "Journal clubs",
-        "Departmental meetings",
-        "Interdepartmental academic participation",
-      ],
-    },
-    {
-      id: "research-dissertation",
-      title: "Research & Postings",
-      icon: "research",
-      sectionValues: [
-        "Dissertation / Research work",
-        "Laboratory work / experiments",
-        "Practical examinations",
-        "Contribution to department museum",
-      ],
-      relatedPages: [
-        { title: "Postings & Rotations", href: "/postings" },
-        { title: "Thesis", href: "/thesis" },
-        { title: "Conferences & CME", href: "/conferences" },
-      ],
-    },
-    {
-      id: "experience-general",
-      title: "Experience & General",
-      icon: "daily",
-      sectionValues: [
-        "Experience before PG",
-        "Miscellaneous",
-      ],
-    },
-  ],
   sections: [
+    section("Medicolegal Autopsies attended", "PM / Case reference or title", allYears, {
+      name: "Medicolegal Autopsies attended",
+      fields: medicolegalAutopsyFields,
+    }),
+    section("Scene examination / site autopsy", "Scene / Site location or case reference", allYears, {
+      name: "Scene examination / site autopsy",
+      fields: sceneExaminationFields,
+    }),
+  ],
+  legacySections: [
     section("Experience before PG", "Institution / Organization", allYears, {
       name: "Experience before joining PG course",
       fields: experienceBeforePgFields,

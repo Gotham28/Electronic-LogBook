@@ -216,18 +216,18 @@ export function ConferencesPage() {
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="page-eyebrow">Professional Development</p>
-          <h2 className="page-title mt-1">Attended Conferences</h2>
-          <p className="mt-2 text-sm text-helper">Log conferences you have attended or presented at.</p>
+          <h2 className="page-title mt-1">Workshops, Conferences &amp; CME</h2>
+          <p className="mt-2 text-sm text-helper">Log workshops, conferences, or CME programmes you have attended or presented at.</p>
         </div>
         <Dialog open={open} onOpenChange={(val) => { 
           setOpen(val); 
           if (!val) { resetCreateForm(); }
         }}>
-          <DialogTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log conference</Button></DialogTrigger>
+          <DialogTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log entry</Button></DialogTrigger>
           <DialogContent className="rounded-2xl bg-white sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>{editLogId ? "Edit conference log" : "New conference log"}</DialogTitle>
-              <DialogDescription>Add details about a conference you attended or presented at.</DialogDescription>
+              <DialogTitle>{editLogId ? "Edit workshop / conference / CME log" : "New workshop / conference / CME log"}</DialogTitle>
+              <DialogDescription>Add details about a workshop, conference, or CME programme you attended or presented at.</DialogDescription>
             </DialogHeader>
             <form onSubmit={submit} className="space-y-4">
               {isConferenceDateRange ? (
@@ -265,10 +265,11 @@ export function ConferencesPage() {
                     </Field>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Conference/CME">
+                    <Field label="Workshop / Conference / CME">
                       <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
+                          <SelectItem value="workshop">Workshop</SelectItem>
                           <SelectItem value="conference">Conference</SelectItem>
                           <SelectItem value="cme">CME</SelectItem>
                         </SelectContent>
@@ -302,10 +303,11 @@ export function ConferencesPage() {
                         required
                       />
                     </Field>
-                    <Field label="Conference/CME">
+                    <Field label="Workshop / Conference / CME">
                       <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
+                          <SelectItem value="workshop">Workshop</SelectItem>
                           <SelectItem value="conference">Conference</SelectItem>
                           <SelectItem value="cme">CME</SelectItem>
                         </SelectContent>
@@ -330,7 +332,7 @@ export function ConferencesPage() {
                   </div>
                 </>
               )}
-              <Field label="Conference Name">
+              <Field label="Workshop / Conference / CME Name">
                 <Input value={form.conferenceName} onChange={(e) => setForm({ ...form, conferenceName: e.target.value })} required />
               </Field>
               {isConferenceDateRange && !config?.enabledFeatures?.hideConferenceLocation && (
@@ -387,11 +389,11 @@ export function ConferencesPage() {
       <div className="grid grid-cols-3 gap-2 sm:gap-4">
         <Summary label="Awaiting review" value={logs.filter((log) => log.status === "pending").length} />
         <Summary label="Verified logs" value={logs.filter((log) => log.status === "verified").length} />
-        <Summary label="Total conferences" value={logs.length} />
+        <Summary label="Total entries" value={logs.length} />
       </div>
 
       <Card>
-        <CardHeader className="border-b border-line-soft"><CardTitle className="flex items-center gap-2 text-lg"><Presentation className="h-5 w-5 text-forest" /> Conference record</CardTitle></CardHeader>
+        <CardHeader className="border-b border-line-soft"><CardTitle className="flex items-center gap-2 text-lg"><Presentation className="h-5 w-5 text-forest" /> Workshop / Conference / CME record</CardTitle></CardHeader>
         <CardContent className="p-0">
           {loading ? (
             <div className="flex h-48 flex-col items-center justify-center space-y-4">
@@ -402,22 +404,22 @@ export function ConferencesPage() {
             <Empty className="py-14">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><Presentation className="h-6 w-6" /></EmptyMedia>
-                <EmptyTitle>No conference logs yet</EmptyTitle>
-                <EmptyDescription>Conferences you attend or present at will appear here.</EmptyDescription>
+                <EmptyTitle>No entries yet</EmptyTitle>
+                <EmptyDescription>Workshops, conferences, and CME programmes you attend or present at will appear here.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button onClick={() => setOpen(true)}>Log conference</Button>
+                <Button onClick={() => setOpen(true)}>Log entry</Button>
               </EmptyContent>
             </Empty>
           ) : (
             <Table>
-              <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>{isConferenceDateRange ? "Dates" : "Date"}</TableHead><TableHead>Type</TableHead><TableHead>Conference</TableHead><TableHead>Level</TableHead><TableHead>Role</TableHead>{!config?.enabledFeatures?.hideConferenceLocation && <TableHead>Location</TableHead>}<TableHead>Reviewing faculty</TableHead><TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>{isConferenceDateRange ? "Dates" : "Date"}</TableHead><TableHead>Type</TableHead><TableHead>Title</TableHead><TableHead>Level</TableHead><TableHead>Role</TableHead>{!config?.enabledFeatures?.hideConferenceLocation && <TableHead>Location</TableHead>}<TableHead>Reviewing faculty</TableHead><TableHead>Remarks</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>
                 {logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="font-bold">{log.number}</TableCell>
                     <TableCell>{formatLogbookDate(log.date)}</TableCell>
-                    <TableCell className="uppercase text-xs font-semibold">{log.conferenceType === "cme" ? "CME" : "Conference"}</TableCell>
+                    <TableCell className="uppercase text-xs font-semibold">{log.conferenceType === "workshop" ? "Workshop" : log.conferenceType === "cme" ? "CME" : "Conference"}</TableCell>
                     <TableCell className="max-w-sm font-semibold">{log.conferenceName}
                       {log.certificateFileType && user?.studentProfileId && (
                         <div className="mt-0.5 text-xs font-normal">

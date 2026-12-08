@@ -7,7 +7,7 @@ export const conferencesTable = pgTable("conferences", {
   id: serial("id").primaryKey(),
   studentId: integer("student_id").notNull().references(() => studentsTable.id),
   conferenceName: text("conference_name").notNull(),
-  conferenceType: text("conference_type", { enum: ["conference", "cme"] as const }).notNull().default("conference"),
+  conferenceType: text("conference_type", { enum: ["conference", "cme", "workshop"] as const }).notNull().default("conference"),
   role: text("role", { enum: ["attended", "presented"] as const }).notNull(),
   date: text("date").notNull(),
   level: text("level"),

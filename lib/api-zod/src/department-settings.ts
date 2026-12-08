@@ -45,6 +45,8 @@ export const DEPARTMENT_SETTING_TIERS = {
   awards: "hod_only",
   extendedAssessmentTypes: "hod_only",
   hideHodQuarterlyAppraisal: "hod_only",
+  monthlyAssessment: "hod_only",
+  summaryPage: "hod_only",
 } as const satisfies Record<string, DepartmentSettingTier>;
 
 export type DepartmentSettingKey = keyof typeof DEPARTMENT_SETTING_TIERS;
