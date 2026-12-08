@@ -56,7 +56,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 47);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -151,7 +151,7 @@ test("0047 upgrades the target college display name while leaving other colleges
     const targetBefore = beforeTarget.rows[0];
     assert.equal(targetBefore.name, "Kannur Medical College");
     assert.equal(targetBefore.accepting_registrations, true);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 45);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 46);
 
     const deptBefore = (await database.query<{ id: number; college_id: number }>(
       "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
@@ -202,7 +202,7 @@ test("0047 upgrades the target college display name while leaving other colleges
       [migration47],
     );
     assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 47);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
   } finally {
     await database.close();
   }
@@ -245,7 +245,7 @@ test("0047 is a no-op when the target college is already renamed, custom-named, 
         [migration47],
       );
       assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 47, testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48, testCase.label);
     } finally {
       await database.close();
     }
@@ -377,7 +377,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 47);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -516,7 +516,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
 
       await applyMigrations(connection);
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 47, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 48, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
@@ -546,5 +546,153 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
     } finally {
       await database.close();
     }
+  }
+});
+
+test("0049 adds an attendee/co_presenter role to psychiatry_attendees", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+
+    const roleColumn = await database.query<{ is_nullable: string; column_default: string | null }>(
+      "SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'psychiatry_attendees' AND column_name = 'role'",
+    );
+    assert.equal(roleColumn.rows.length, 1);
+    assert.equal(roleColumn.rows[0].is_nullable, "NO");
+    assert.ok(roleColumn.rows[0].column_default?.includes("attendee"));
+
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Psychiatry Test', 'TEST-0049', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [ownerUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Owner Resident', 'owner0049@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [attendeeUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Attendee Resident', 'attendee0049@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [coPresenterUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Co-presenter Resident', 'copresenter0049@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [invalidRoleUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Invalid Role User', 'invalid0049@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2026', 'REG-0049', '2026-01-01', 'KUHS-0049', 'Psychiatry Test') RETURNING id",
+      [ownerUser.id],
+    );
+    const { rows: [entry] } = await database.query<{ id: number }>(
+      "INSERT INTO psychiatry_entries (department_id, student_id, section, status, values) VALUES ($1, $2, 'a_sem', 'pending', '{\"date\":\"2026-12-01\",\"topic\":\"Test\"}'::jsonb) RETURNING id",
+      [dept.id, student.id],
+    );
+
+    await database.query(
+      "INSERT INTO psychiatry_attendees (entry_id, user_id) VALUES ($1, $2)",
+      [entry.id, attendeeUser.id],
+    );
+    await database.query(
+      "INSERT INTO psychiatry_attendees (entry_id, user_id, role) VALUES ($1, $2, 'co_presenter')",
+      [entry.id, coPresenterUser.id],
+    );
+
+    const savedRoles = await database.query<{ user_id: number; role: string }>(
+      "SELECT user_id, role FROM psychiatry_attendees WHERE entry_id = $1 ORDER BY user_id",
+      [entry.id],
+    );
+    assert.deepEqual(savedRoles.rows, [
+      { user_id: attendeeUser.id, role: "attendee" },
+      { user_id: coPresenterUser.id, role: "co_presenter" },
+    ]);
+
+    await assert.rejects(
+      database.query(
+        "INSERT INTO psychiatry_attendees (entry_id, user_id, role) VALUES ($1, $2, 'presenter')",
+        [entry.id, invalidRoleUser.id],
+      ),
+      (error: any) => error?.code === "23514",
+    );
+  } finally {
+    await database.close();
+  }
+});
+
+test("0049 upgrades existing psychiatry_attendees rows to role = 'attendee'", async () => {
+  const migration49 = "0049_psychiatry_co_presenters.sql";
+  const migrationSql = await readFile(
+    new URL(`../../../lib/db/migrations/${migration49}`, import.meta.url),
+    "utf8",
+  );
+  const database = new PGlite();
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({
+      query: async (statement, values) => {
+        if (
+          statement === migrationSql ||
+          (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration49)
+        ) {
+          return { rows: [] };
+        }
+        return connection.query(statement, values);
+      },
+    });
+
+    const roleColumnBefore = await database.query<{ column_name: string }>(
+      "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'psychiatry_attendees' AND column_name = 'role'",
+    );
+    assert.equal(roleColumnBefore.rows.length, 0);
+
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Psychiatry Test', 'TEST-0049-UPGRADE', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [ownerUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Owner Resident', 'owner0049upgrade@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [attendeeOne] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Attendee Resident 1', 'attendee1-0049upgrade@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [attendeeTwo] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Attendee Resident 2', 'attendee2-0049upgrade@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2026', 'REG-0049-UPGRADE', '2026-01-01', 'KUHS-0049-UPGRADE', 'Psychiatry Test') RETURNING id",
+      [ownerUser.id],
+    );
+    const { rows: [entry] } = await database.query<{ id: number }>(
+      "INSERT INTO psychiatry_entries (department_id, student_id, section, status, values) VALUES ($1, $2, 'a_sem', 'pending', '{\"date\":\"2026-12-01\",\"topic\":\"Test\"}'::jsonb) RETURNING id",
+      [dept.id, student.id],
+    );
+
+    await database.query(
+      "INSERT INTO psychiatry_attendees (entry_id, user_id) VALUES ($1, $2)",
+      [entry.id, attendeeOne.id],
+    );
+    await database.query(
+      "INSERT INTO psychiatry_attendees (entry_id, user_id) VALUES ($1, $2)",
+      [entry.id, attendeeTwo.id],
+    );
+
+    await applyMigrations(connection);
+
+    const savedRoles = await database.query<{ user_id: number; role: string }>(
+      "SELECT user_id, role FROM psychiatry_attendees WHERE entry_id = $1 ORDER BY user_id",
+      [entry.id],
+    );
+    assert.deepEqual(savedRoles.rows, [
+      { user_id: attendeeOne.id, role: "attendee" },
+      { user_id: attendeeTwo.id, role: "attendee" },
+    ]);
+  } finally {
+    await database.close();
   }
 });

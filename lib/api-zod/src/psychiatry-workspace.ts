@@ -44,7 +44,7 @@ export const psychiatryNavigation = [
     ["psy", "Clinical psychology", true], ["comm", "Community outreach", true], ["proc", "Procedures"],
   ] },
   { label: "Academics", links: [
-    ["a_lecture", "Lectures"], ["a_cp", "Case presentations"], ["a_sem", "Seminars / symposia"],
+    ["a_cp", "Case presentations"], ["a_sem", "Lecture / Seminar"],
     ["a_jc", "Journal clubs"], ["a_ug", "UG teaching"], ["a_intern", "Intern training", true], ["a_cme", "CME & conferences"],
   ] },
   { label: "Research & records", links: [
@@ -54,14 +54,14 @@ export const psychiatryNavigation = [
 ] as const;
 
 type FieldKind = "text" | "textarea" | "date" | "month" | "number" | "select" | "radio" | "faculty" | "attendees" | "chips" | "diagnosis";
-export type PsychiatryField = { key: string; label: string; kind: FieldKind; choices?: readonly string[]; optional?: boolean; legacyOptional?: boolean; maxLength?: number };
+export type PsychiatryField = { key: string; label: string; kind: FieldKind; choices?: readonly string[]; optional?: boolean; legacyOptional?: boolean; maxLength?: number; visibleWhen?: { key: string; values: readonly string[] } };
 export type PsychiatryPage = {
   title: string; add: string; fields: PsychiatryField[]; columns: Array<[string, string]>;
   monthly?: "counts" | "tally" | "referrals" | "signoff"; shared?: boolean; draft?: boolean; review?: boolean;
   reviewer?: "hod"; rowDetails?: boolean; unitChief?: boolean; noComment?: boolean;
 };
 
-const field = (key: string, label: string, kind: FieldKind = "text", options?: Pick<PsychiatryField, "choices" | "optional" | "legacyOptional" | "maxLength">): PsychiatryField => ({ key, label, kind, ...options });
+const field = (key: string, label: string, kind: FieldKind = "text", options?: Pick<PsychiatryField, "choices" | "optional" | "legacyOptional" | "maxLength" | "visibleWhen">): PsychiatryField => ({ key, label, kind, ...options });
 export const longCaseAdditionalDiagnosisFields = Array.from({ length: psychiatryAdditionalDiagnosisLimit }, (_, index) =>
   field(`additionalDiagnosis${index + 1}`, `Additional psychiatric diagnosis ${index + 1}`, "diagnosis", { optional: true }));
 const date = field("date", "Date", "date");
@@ -73,6 +73,9 @@ const chair = field("reviewerId", "Chair / moderator (verifies)", "faculty");
 const attendees = field("attendees", "Attended by", "attendees", { optional: true });
 const facultyAttendees = field("facultyAttendees", "Faculty who attended", "attendees", { optional: true });
 const pgAttendees = field("attendees", "Residents who attended (PGs)", "attendees", { optional: true });
+const coPresenters = field("coPresenters", "Co-presented with (PGs)", "attendees", { optional: true });
+const facultyCoPresenters = field("facultyCoPresenters", "Co-presented with (faculty)", "attendees", { optional: true });
+const cmeCoPresenterVisibility = { key: "role", values: ["Paper presented", "Poster presented"] } as const;
 const points = field("discussion", "Discussion points", "textarea", { optional: true });
 const sessionColumns: Array<[string, string]> = [["date", "Date"], ["topic", "Topic"], ["reviewerName", "Chair"], ["attendeeCount", "Attended"], ["role", "My role"], ["status", "Status"]];
 const casePresentationColumns: Array<[string, string]> = sessionColumns.map(([key, label]) => key === "topic" ? [key, "Diagnosis"] : [key, label]);
@@ -118,13 +121,12 @@ export const psychiatryPages: Record<string, PsychiatryPage> = {
   "psy-month": { title: "Clinical psychology monthly sign-off", add: "Submit month for sign-off", fields: [month, { ...consultant, label: "Verifier (faculty)" }], monthly: "signoff", review: true, noComment: true, columns: [["period", "Month"], ["reviewerName", "Verifier"], ["status", "Status"]] },
   comm: { title: "Community outreach programmes", add: "Add outreach programme", fields: [date, field("activity", "Activity"), field("location", "Location"), { ...attendees, label: "Attended by (PGs)" }], columns: [["date", "Date"], ["activity", "Activity"], ["location", "Location"], ["attendeeNames", "Attended by"]] },
   proc: { title: "Procedures", add: "Add procedure", fields: [field("name", "Procedure"), month, field("role", "Your role", "radio", { choices: PSYCHIATRY_PROCEDURE_ROLES, legacyOptional: true })], columns: [["name", "Procedure"], ["month", "Month"], ["role", "Role"]] },
-  a_lecture: { title: "Lectures", add: "Add lecture", fields: [date, topic, { ...consultant, label: "Presented by (faculty)" }], columns: [["date", "Date"], ["topic", "Topic"], ["reviewerName", "Presented by"]] },
-  a_cp: { title: "Case presentations", add: "Add session", fields: [date, field("diagnosis", "Diagnosis", "diagnosis"), ...longCaseAdditionalDiagnosisFields, chair, facultyAttendees, pgAttendees, points], columns: casePresentationColumns, shared: true, review: true },
-  a_sem: { title: "Seminars / symposia", add: "Add session", fields: [date, topic, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
-  a_jc: { title: "Journal clubs", add: "Add session", fields: [date, field("topic", "Article title"), field("journal", "Journal and year"), chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
-  a_ug: { title: "UG teaching", add: "Add UG class", fields: [date, topic, { ...chair, label: "Consultant / moderator (verifies)" }, facultyAttendees, pgAttendees, { ...points, label: "Comments" }], columns: sessionColumns, shared: true, review: true },
+  a_cp: { title: "Case presentations", add: "Add session", fields: [date, field("diagnosis", "Diagnosis", "diagnosis"), ...longCaseAdditionalDiagnosisFields, coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: casePresentationColumns, shared: true, review: true },
+  a_sem: { title: "Lecture / Seminar", add: "Add session", fields: [date, topic, coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
+  a_jc: { title: "Journal clubs", add: "Add session", fields: [date, field("topic", "Article title"), field("journal", "Journal and year"), coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
+  a_ug: { title: "UG teaching", add: "Add UG class", fields: [date, topic, coPresenters, facultyCoPresenters, { ...chair, label: "Consultant / moderator (verifies)" }, facultyAttendees, pgAttendees, { ...points, label: "Comments" }], columns: sessionColumns, shared: true, review: true },
   a_intern: { title: "Intern training", add: "Add session", fields: [date, topic, facultyAttendees, pgAttendees], columns: internColumns, shared: true, review: true, reviewer: "hod" },
-  a_cme: { title: "CME & conferences", add: "Add CME / conference", fields: [date, field("role", "Your role", "select", { choices: ["Attended", "Paper presented", "Poster presented"] }), field("topic", "Name and venue"), attendees], columns: sessionColumns.filter(([key]) => key !== "reviewerName"), shared: true },
+  a_cme: { title: "CME & conferences", add: "Add CME / conference", fields: [date, field("role", "Your role", "select", { choices: ["Attended", "Paper presented", "Poster presented"] }), field("topic", "Name and venue"), { ...coPresenters, visibleWhen: cmeCoPresenterVisibility }, { ...facultyCoPresenters, visibleWhen: cmeCoPresenterVisibility }, attendees], columns: sessionColumns.filter(([key]) => key !== "reviewerName"), shared: true },
   thesis: { title: "Thesis", add: "Add thesis discussion", fields: [date, { ...consultant, label: "Discussed with" }, field("discussion", "What was discussed", "textarea"), field("nextStep", "Next step")], columns: [["date", "Date"], ["reviewerName", "With"], ["discussion", "Discussed"], ["nextStep", "Next step"]] },
   research: { title: "Other research projects", add: "Add research project", fields: [field("topic", "Project title"), field("role", "Your role", "select", { choices: ["Principal investigator", "Co-investigator"] }), field("projectStatus", "Status")], columns: [["topic", "Project"], ["role", "Role"], ["projectStatus", "Status"]] },
   ach: { title: "Other achievements", add: "Add achievement", fields: [field("name", "Achievement"), date], columns: [["date", "Date"], ["name", "Achievement"]] },
@@ -152,8 +154,20 @@ export const psychiatryUnitChiefSchema = z.object({
   userId: z.number().int().positive(),
 }).strict();
 
-export function psychiatryFieldVisible(_field: PsychiatryField, _values: PsychiatryValues) {
-  return true;
+export function psychiatryFieldVisible(field: PsychiatryField, values: Record<string, unknown>) {
+  if (!field.visibleWhen) return true;
+  const current = values[field.visibleWhen.key];
+  return typeof current === "string" && field.visibleWhen.values.includes(current);
+}
+
+export function psychiatryPresentedByMe(entry: { section: string; own?: boolean; coPresenter?: boolean; values: Record<string, unknown> }) {
+  if (!entry.own && !entry.coPresenter) return false;
+  if (["a_cp", "a_sem", "a_jc", "a_ug"].includes(entry.section)) return true;
+  if (entry.section !== "a_cme") return false;
+  const role = entry.values.role;
+  // A co-presenter's summary row omits the role; co-presenters can only be saved on paper or poster entries.
+  if (role === undefined) return Boolean(entry.coPresenter);
+  return role === "Paper presented" || role === "Poster presented";
 }
 
 export function psychiatrySessionTitle(values: Record<string, unknown> | null | undefined): string | undefined {
