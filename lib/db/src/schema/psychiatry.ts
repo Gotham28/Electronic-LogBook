@@ -34,7 +34,12 @@ export const psychiatryEntriesTable = pgTable("psychiatry_entries", {
 export const psychiatryAttendeesTable = pgTable("psychiatry_attendees", {
   entryId: integer("entry_id").notNull().references(() => psychiatryEntriesTable.id, { onDelete: "cascade" }),
   userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
-}, (table) => [primaryKey({ columns: [table.entryId, table.userId] }), index("psychiatry_attendees_user_idx").on(table.userId, table.entryId)]);
+  role: text("role", { enum: ["attendee", "co_presenter"] }).notNull().default("attendee"),
+}, (table) => [
+  primaryKey({ columns: [table.entryId, table.userId] }),
+  index("psychiatry_attendees_user_idx").on(table.userId, table.entryId),
+  check("psychiatry_attendees_role_check", sql`${table.role} IN ('attendee', 'co_presenter')`),
+]);
 
 export const psychiatryUnitChiefsTable = pgTable("psychiatry_unit_chiefs", {
   departmentId: integer("department_id").notNull().references(() => departmentsTable.id, { onDelete: "cascade" }),

@@ -1,4 +1,4 @@
--- 0050: Configure the real Forensic Medicine department at Government Medical College Kannur.
+-- 0051: Configure the real Forensic Medicine department at Government Medical College Kannur.
 -- Guarded by c.code = 'kannur-medical-college', d.is_test = false,
 -- d.config_source_department_id IS NULL, and exact Forensic Medicine name or forensic profile match
 -- so test mirrors inherit via resolveConfigDepartmentId and no other college or department is modified.
@@ -29,7 +29,7 @@ BEGIN
     );
 
   IF forensic_department_count > 1 THEN
-    RAISE EXCEPTION '0050: expected at most one source Forensic Medicine department at kannur-medical-college; found %', forensic_department_count;
+    RAISE EXCEPTION '0051: expected at most one source Forensic Medicine department at kannur-medical-college; found %', forensic_department_count;
   END IF;
 
   IF forensic_department_count = 1 THEN

@@ -1,8 +1,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
-import { findIcd11Chapter06Diagnosis, icd11Chapter06Diagnoses, psychiatryActivityLabel, psychiatryPages, psychiatrySessionTitle, searchIcd11Chapter06Diagnoses, SHORT_CASE_CATEGORY, psychiatryNavigation } from "@workspace/api-zod";
-import { caseLogsTable, db, departmentConfigsTable, engine, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, usersTable } from "./database.js";
+import jwt from "jsonwebtoken";
+import { findIcd11Chapter06Diagnosis, icd11Chapter06Diagnoses, psychiatryActivityLabel, psychiatryFieldVisible, psychiatryPages, psychiatryPresentedByMe, psychiatrySessionTitle, searchIcd11Chapter06Diagnoses, SHORT_CASE_CATEGORY, psychiatryNavigation } from "@workspace/api-zod";
+import { caseLogsTable, db, departmentConfigsTable, engine, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, studentsTable, usersTable } from "./database.js";
 import { accounts, departmentIds, request, setup, type Account } from "./support.js";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
@@ -39,7 +40,7 @@ test("all 858 Chapter 06 codes retain WHO hierarchy and are searchable", () => {
   assert.ok(searchIcd11Chapter06Diagnoses("depressive disorder").some(({ code }) => code === "6A70"));
   assert.ok(findIcd11Chapter06Diagnosis("6A01.20")!.parents.some((group) => group.startsWith("6A01.2")));
   assert.equal(findIcd11Chapter06Diagnosis("7B2Y"), undefined);
-  assert.equal(psychiatryNavigation.flatMap(({ links }) => [...links]).length, 23);
+  assert.equal(psychiatryNavigation.flatMap(({ links }) => [...links]).length, 22);
 });
 
 test("monthly log is private, unique, revision-checked and signed by the assigned reviewer", async () => {
@@ -2073,4 +2074,335 @@ test("short-case PATCH without unit when stored consultant is deactivated return
   });
   assert.equal(patched.status, 400);
   assert.equal(patched.body.message, "The recorded consultant is no longer active. Choose a consultant.");
+});
+
+test("Part 1: Lectures section is removed and Seminars is renamed Lecture / Seminar", async () => {
+  const navLinks: ReadonlyArray<readonly string[]> = psychiatryNavigation.flatMap(({ links }) => [...links]);
+  assert.equal(navLinks.some(([key]) => key === "a_lecture"), false);
+  assert.equal(psychiatryPages.a_lecture, undefined);
+  assert.equal(psychiatryPages.a_sem.title, "Lecture / Seminar");
+  assert.equal(navLinks.find(([key]) => key === "a_sem")?.[1], "Lecture / Seminar");
+  const rejectedLecture = await evidence(
+    "removed a_lecture section rejected",
+    "/psychiatry/entries/a_lecture",
+    accounts.student0,
+    { values: { date: "2026-12-01", topic: "Synthetic topic", reviewerId: String(accounts.faculty0.id) } },
+    400,
+    "POST",
+  );
+  assert.equal(rejectedLecture.body.message, "Invalid Psychiatry entry");
+});
+
+test("Part 2: co-presenter validation, persistence, visibility, psychiatryPresentedByMe, and §11 evidence", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const reviewer = accounts.faculty0;
+
+  // Unit cases for psychiatryPresentedByMe and visibleWhen
+  assert.equal(psychiatryPresentedByMe({ section: "a_sem", own: true, values: { date: "2026-12-02", topic: "Seminar" } }), true);
+  assert.equal(psychiatryPresentedByMe({ section: "a_sem", own: false, coPresenter: false, values: { date: "2026-12-02", topic: "Seminar" } }), false);
+  assert.equal(psychiatryPresentedByMe({ section: "a_ug", own: false, coPresenter: true, values: { date: "2026-12-02", topic: "UG class" } }), true);
+  assert.equal(psychiatryPresentedByMe({ section: "a_cme", own: true, values: { date: "2026-12-02", role: "Attended", topic: "CME" } }), false);
+  assert.equal(psychiatryPresentedByMe({ section: "a_intern", own: true, values: { date: "2026-12-02", topic: "Intern training" } }), false);
+
+  for (const section of ["a_cp", "a_sem", "a_jc", "a_ug", "a_cme"] as const) {
+    assert.ok(psychiatryPages[section].fields.some((field) => field.key === "coPresenters"));
+    assert.ok(psychiatryPages[section].fields.some((field) => field.key === "facultyCoPresenters"));
+  }
+  for (const section of ["a_intern", "comm"] as const) {
+    assert.equal(psychiatryPages[section].fields.some((field) => field.key === "coPresenters" || field.key === "facultyCoPresenters"), false);
+  }
+  const cmeCoField = psychiatryPages.a_cme.fields.find((field) => field.key === "coPresenters")!;
+  assert.equal(psychiatryFieldVisible(cmeCoField, { role: "Attended" }), false);
+  assert.equal(psychiatryFieldVisible(cmeCoField, { role: "Paper presented" }), true);
+  assert.equal(psychiatryFieldVisible(cmeCoField, { role: "Poster presented" }), true);
+
+  // Create a third department-0 resident so attendee and co-presenter can be tested on the same session
+  const [attendeeUser] = await db.insert(usersTable).values({
+    fullName: "Pediatrics Test student3",
+    email: "student3-copresenter@example.test",
+    role: "student",
+    status: "approved",
+    departmentId: departmentIds[0],
+    passwordHash: "unused",
+  }).returning();
+  const [attendeeStudent] = await db.insert(studentsTable).values({
+    userId: attendeeUser.id,
+    batch: "2026",
+    registrationNumber: "TEST-" + attendeeUser.id,
+    kuhsId: "UNIV-" + attendeeUser.id,
+    specialty: "Pediatrics",
+    dateOfJoining: "2026-01-01",
+  }).returning();
+  const attendeeResident: Account = {
+    id: attendeeUser.id,
+    email: attendeeUser.email,
+    role: "student",
+    departmentId: departmentIds[0],
+    studentId: attendeeStudent.id,
+    token: jwt.sign({ id: attendeeUser.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" }),
+  };
+
+  // Validation cases (all -> 400)
+  const semPath = "/psychiatry/entries/a_sem";
+  const semBase = { date: "2026-12-02", topic: "Synthetic seminar", reviewerId: String(reviewer.id) };
+
+  const validationCases: Array<[string, string, Record<string, unknown>, string?]> = [
+    ["cross-department PG co-presenter", semPath, { ...semBase, coPresenters: [String(accounts.student1.id)] }, "Select active participants from your department"],
+    ["cross-department faculty co-presenter", semPath, { ...semBase, facultyCoPresenters: [String(accounts.faculty1.id)] }, "Select active participants from your department"],
+    ["faculty id in coPresenters", semPath, { ...semBase, coPresenters: [String(accounts.faculty20.id)] }, "Select active participants from your department"],
+    ["student id in facultyCoPresenters", semPath, { ...semBase, facultyCoPresenters: [String(accounts.student20.id)] }, "Select active participants from your department"],
+    ["unapproved user in coPresenters", semPath, { ...semBase, coPresenters: [String(accounts.pending0.id)] }, "Select active participants from your department"],
+    ["duplicate id in coPresenters", semPath, { ...semBase, coPresenters: [String(accounts.student20.id), String(accounts.student20.id)] }, "Check co-presented with (pgs)."],
+    ["duplicate id in facultyCoPresenters", semPath, { ...semBase, facultyCoPresenters: [String(accounts.faculty20.id), String(accounts.faculty20.id)] }, "Check co-presented with (faculty)."],
+    ["self in coPresenters", semPath, { ...semBase, coPresenters: [String(resident.id)] }, "You cannot list yourself as a co-presenter."],
+    ["PG user as both co-presenter and attendee", semPath, { ...semBase, coPresenters: [String(accounts.student20.id)], attendees: [String(accounts.student20.id)] }, "A person cannot be both a co-presenter and an attendee."],
+    ["faculty user as both co-presenter and attendee", semPath, { ...semBase, facultyCoPresenters: [String(accounts.faculty20.id)], facultyAttendees: [String(accounts.faculty20.id)] }, "A person cannot be both a co-presenter and an attendee."],
+    ["reviewer listed in facultyCoPresenters", semPath, { ...semBase, facultyCoPresenters: [String(reviewer.id)] }, "The verifying faculty member cannot be a co-presenter."],
+    ["a_cme Attended with PG co-presenter", "/psychiatry/entries/a_cme", { date: "2026-12-02", role: "Attended", topic: "Annual Conference", coPresenters: [String(accounts.student20.id)] }, "Co-presenters apply only to paper or poster presentations."],
+    ["a_cme Attended with faculty co-presenter", "/psychiatry/entries/a_cme", { date: "2026-12-02", role: "Attended", topic: "Annual Conference", facultyCoPresenters: [String(accounts.faculty20.id)] }, "Co-presenters apply only to paper or poster presentations."],
+    ["a_intern rejects coPresenters", "/psychiatry/entries/a_intern", { date: "2026-12-02", topic: "Intern session", coPresenters: [String(accounts.student20.id)] }],
+    ["a_intern rejects facultyCoPresenters", "/psychiatry/entries/a_intern", { date: "2026-12-02", topic: "Intern session", facultyCoPresenters: [String(accounts.faculty20.id)] }],
+  ];
+
+  for (const [label, path, values, expectedMessage] of validationCases) {
+    const res = await request(base, path, resident, "POST", { values });
+    assert.equal(res.status, 400, label);
+    if (expectedMessage) assert.equal(res.body.message, expectedMessage, label);
+  }
+
+  // Happy path: create a_sem with PG and faculty co-presenters plus PG and faculty attendees
+  const semValues = {
+    ...semBase,
+    coPresenters: [String(accounts.student20.id)],
+    facultyCoPresenters: [String(accounts.faculty20.id)],
+    attendees: [String(attendeeResident.id)],
+    facultyAttendees: [String(accounts.hod0.id)],
+    discussion: "Synthetic seminar discussion points",
+  };
+  const createdSem = await request(base, semPath, resident, "POST", { values: semValues });
+  assert.equal(createdSem.status, 201);
+  const semId = createdSem.body.id;
+
+  const [storedSem] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, semId));
+  assert.equal(Object.hasOwn(storedSem.values, "coPresenters"), false);
+  assert.equal(Object.hasOwn(storedSem.values, "facultyCoPresenters"), false);
+
+  const memberRows = await db.select().from(psychiatryAttendeesTable).where(eq(psychiatryAttendeesTable.entryId, semId));
+  assert.deepEqual(
+    memberRows.map(({ userId, role }) => ({ userId, role })).sort((a, b) => a.userId - b.userId),
+    [
+      { userId: accounts.hod0.id, role: "attendee" as const },
+      { userId: accounts.faculty20.id, role: "co_presenter" as const },
+      { userId: accounts.student20.id, role: "co_presenter" as const },
+      { userId: attendeeResident.id, role: "attendee" as const },
+    ].sort((a, b) => a.userId - b.userId),
+  );
+
+  // Owner GET
+  const ownerEntries = await request(base, "/psychiatry/entries", resident);
+  assert.equal(ownerEntries.status, 200);
+  const ownerSem = ownerEntries.body.find((entry: { id: number }) => entry.id === semId);
+  assert.deepEqual(ownerSem.coPresenterNames, ["Pediatrics Test student2"]);
+  assert.deepEqual(ownerSem.facultyCoPresenterNames, ["Pediatrics Test faculty2"]);
+  assert.deepEqual(ownerSem.coPresenterIds, [accounts.student20.id]);
+  assert.deepEqual(ownerSem.facultyCoPresenterIds, [accounts.faculty20.id]);
+  assert.deepEqual(ownerSem.pgAttendeeNames, ["Pediatrics Test student3"]);
+  assert.deepEqual(ownerSem.facultyAttendeeNames, ["Pediatrics Test hod"]);
+  assert.deepEqual([...ownerSem.attendeeNames].sort(), ["Pediatrics Test hod", "Pediatrics Test student3"]);
+  assert.equal(ownerSem.residentName, undefined);
+
+  // Reviewer queue GET shows co-presenter names without IDs
+  const reviewQueue = await request(base, "/psychiatry/reviews", reviewer);
+  assert.equal(reviewQueue.status, 200);
+  const queuedSem = reviewQueue.body.find((entry: { id: number }) => entry.id === semId);
+  assert.deepEqual(queuedSem.coPresenterNames, ["Pediatrics Test student2"]);
+  assert.deepEqual(queuedSem.facultyCoPresenterNames, ["Pediatrics Test faculty2"]);
+  assert.equal(queuedSem.coPresenterIds, undefined);
+  assert.equal(queuedSem.facultyCoPresenterIds, undefined);
+
+  // Co-presenter GET while pending
+  const coPresenterPending = await request(base, "/psychiatry/entries", accounts.student20);
+  assert.equal(coPresenterPending.status, 200);
+  const coSemPending = coPresenterPending.body.find((entry: { id: number }) => entry.id === semId);
+  assert.equal(coSemPending.own, false);
+  assert.equal(coSemPending.coPresenter, true);
+  assert.equal(coSemPending.status, "pending");
+  assert.deepEqual(coSemPending.coPresenterNames, ["Pediatrics Test student2"]);
+  assert.equal(coSemPending.values.discussion, undefined);
+  assert.equal(Object.hasOwn(coSemPending, "reviewerId"), false);
+  assert.equal(coSemPending.facultyCoPresenterNames, undefined);
+  assert.equal(coSemPending.coPresenterIds, undefined);
+  assert.deepEqual(Object.keys(coSemPending).sort(), [
+    "attendeeNames",
+    "coPresenter",
+    "coPresenterNames",
+    "id",
+    "own",
+    "residentName",
+    "section",
+    "status",
+    "values",
+  ]);
+  assert.deepEqual(Object.keys(coSemPending.values).sort(), ["date", "topic"]);
+  assert.equal(coSemPending.residentName, "Pediatrics Test student");
+
+  // Attendee on the same entry sees coPresenter: false and no coPresenterNames key
+  const attendeeEntries = await request(base, "/psychiatry/entries", attendeeResident);
+  assert.equal(attendeeEntries.status, 200);
+  const attSem = attendeeEntries.body.find((entry: { id: number }) => entry.id === semId);
+  assert.equal(attSem.own, false);
+  assert.equal(attSem.coPresenter, false);
+  assert.equal(Object.hasOwn(attSem, "coPresenterNames"), false);
+  assert.equal(Object.hasOwn(attSem, "residentName"), false);
+
+  // §11 evidence
+  await evidence("co-presenter entries unauthenticated", "/psychiatry/entries", undefined, undefined, 401, "GET");
+  await evidence(
+    "co-presenter patch owner entry forbidden",
+    `${semPath}/${semId}`,
+    accounts.student20,
+    { values: semValues, revision: 1 },
+    403,
+    "PATCH",
+  );
+  const coGetEvidence = await evidence("co-presenter entries get", "/psychiatry/entries", accounts.student20, undefined, 200, "GET");
+  const coGetRow = coGetEvidence.body.find((entry: { id: number }) => entry.id === semId);
+  assert.ok(coGetRow);
+  assert.equal(coGetRow.coPresenter, true);
+  assert.equal(coGetRow.residentName, "Pediatrics Test student");
+  assert.equal(coGetRow.values.discussion, undefined);
+  assert.equal(coGetRow.values.points, undefined);
+  assert.equal(coGetRow.values.role, undefined);
+  assert.equal(coGetRow.role, undefined);
+  assert.equal(coGetRow.studentId, undefined);
+  assert.equal(coGetRow.reviewerId, undefined);
+  assert.equal(coGetRow.coPresenterIds, undefined);
+  assert.equal(coGetRow.facultyCoPresenterIds, undefined);
+  await evidence(
+    "owner patch nonexistent entry",
+    `${semPath}/999999`,
+    resident,
+    { values: semValues, revision: 1 },
+    404,
+    "PATCH",
+  );
+
+  // Owner edit with invalid co-presenter (self) still enforces 400 after 404/403
+  const ownerBadPatch = await request(base, `${semPath}/${semId}`, resident, "PATCH", {
+    values: { ...semValues, coPresenters: [String(resident.id)] },
+    revision: 1,
+  });
+  assert.equal(ownerBadPatch.status, 400);
+  assert.equal(ownerBadPatch.body.message, "You cannot list yourself as a co-presenter.");
+
+  // PATCH-path 400 validation cases while semId is pending at revision 1
+  const patchValidationCases: Array<[string, Record<string, unknown>, string]> = [
+    ["PATCH cross-department PG co-presenter", { ...semBase, coPresenters: [String(accounts.student1.id)] }, "Select active participants from your department"],
+    ["PATCH cross-department faculty co-presenter", { ...semBase, facultyCoPresenters: [String(accounts.faculty1.id)] }, "Select active participants from your department"],
+    ["PATCH faculty id in coPresenters", { ...semBase, coPresenters: [String(accounts.faculty20.id)] }, "Select active participants from your department"],
+    ["PATCH student id in facultyCoPresenters", { ...semBase, facultyCoPresenters: [String(accounts.student20.id)] }, "Select active participants from your department"],
+    ["PATCH duplicate id in coPresenters", { ...semBase, coPresenters: [String(accounts.student20.id), String(accounts.student20.id)] }, "Check co-presented with (pgs)."],
+    ["PATCH duplicate id in facultyCoPresenters", { ...semBase, facultyCoPresenters: [String(accounts.faculty20.id), String(accounts.faculty20.id)] }, "Check co-presented with (faculty)."],
+    ["PATCH PG user as both co-presenter and attendee", { ...semBase, coPresenters: [String(accounts.student20.id)], attendees: [String(accounts.student20.id)] }, "A person cannot be both a co-presenter and an attendee."],
+    ["PATCH faculty user as both co-presenter and attendee", { ...semBase, facultyCoPresenters: [String(accounts.faculty20.id)], facultyAttendees: [String(accounts.faculty20.id)] }, "A person cannot be both a co-presenter and an attendee."],
+    ["PATCH reviewer listed in facultyCoPresenters", { ...semBase, facultyCoPresenters: [String(reviewer.id)] }, "The verifying faculty member cannot be a co-presenter."],
+  ];
+  for (const [label, values, expectedMessage] of patchValidationCases) {
+    const res = await request(base, `${semPath}/${semId}`, resident, "PATCH", { values, revision: 1 });
+    assert.equal(res.status, 400, label);
+    assert.equal(res.body.message, expectedMessage, label);
+  }
+
+  const cmeAttendedValues = { date: "2026-12-02", role: "Attended", topic: "Annual Conference" };
+  const createdCmeAttended = await request(base, "/psychiatry/entries/a_cme", resident, "POST", { values: cmeAttendedValues });
+  assert.equal(createdCmeAttended.status, 201);
+  const cmeAttendedPath = `/psychiatry/entries/a_cme/${createdCmeAttended.body.id}`;
+  for (const [label, extra] of [
+    ["PATCH a_cme Attended with PG co-presenter", { coPresenters: [String(accounts.student20.id)] }],
+    ["PATCH a_cme Attended with faculty co-presenter", { facultyCoPresenters: [String(accounts.faculty20.id)] }],
+  ] as const) {
+    const badCmePatch = await request(base, cmeAttendedPath, resident, "PATCH", {
+      values: { ...cmeAttendedValues, ...extra },
+      revision: 1,
+    });
+    assert.equal(badCmePatch.status, 400, label);
+    assert.equal(badCmePatch.body.message, "Co-presenters apply only to paper or poster presentations.", label);
+  }
+
+  const [semAfterBadPatches] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, semId));
+  assert.equal(semAfterBadPatches.revision, 1);
+
+  // One verification by the chair shows as verified for the co-presenter
+  assert.equal((await request(base, `/psychiatry/reviews/${semId}`, reviewer, "PATCH", { status: "verified", revision: 1 })).status, 200);
+  const coPresenterVerified = await request(base, "/psychiatry/entries", accounts.student20);
+  assert.equal(coPresenterVerified.status, 200);
+  const coSemVerified = coPresenterVerified.body.find((entry: { id: number }) => entry.id === semId);
+  assert.equal(coSemVerified.status, "verified");
+  assert.equal(coSemVerified.coPresenter, true);
+  assert.equal(coSemVerified.reviewerName, "Pediatrics Test faculty");
+  assert.equal(coSemVerified.residentName, "Pediatrics Test student");
+
+  // Owner removes the co-presenter by PATCH (current revision is 2): student20 no longer sees the row
+  const removeCoPresenter = await request(base, `${semPath}/${semId}`, resident, "PATCH", {
+    values: {
+      ...semBase,
+      coPresenters: [],
+      facultyCoPresenters: [],
+      attendees: [String(attendeeResident.id)],
+      facultyAttendees: [String(accounts.hod0.id)],
+      discussion: "Synthetic seminar discussion points",
+    },
+    revision: 2,
+  });
+  assert.equal(removeCoPresenter.status, 200);
+
+  const coPresenterAfterRemove = await request(base, "/psychiatry/entries", accounts.student20);
+  assert.equal(coPresenterAfterRemove.status, 200);
+  assert.equal(coPresenterAfterRemove.body.some((entry: { id: number }) => entry.id === semId), false);
+
+  // Owner re-adds the co-presenters by PATCH (current revision is 3)
+  const restoreCoPresenter = await request(base, `${semPath}/${semId}`, resident, "PATCH", {
+    values: semValues,
+    revision: 3,
+  });
+  assert.equal(restoreCoPresenter.status, 200);
+
+  const [storedSemAfterRestore] = await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, semId));
+  assert.equal(Object.hasOwn(storedSemAfterRestore.values, "coPresenters"), false);
+  assert.equal(Object.hasOwn(storedSemAfterRestore.values, "facultyCoPresenters"), false);
+
+  const restoredMembers = await db.select().from(psychiatryAttendeesTable).where(eq(psychiatryAttendeesTable.entryId, semId));
+  assert.equal(restoredMembers.find(({ userId }) => userId === accounts.student20.id)?.role, "co_presenter");
+  assert.equal(restoredMembers.find(({ userId }) => userId === accounts.faculty20.id)?.role, "co_presenter");
+
+  const coPresenterAfterRestore = await request(base, "/psychiatry/entries", accounts.student20);
+  assert.equal(coPresenterAfterRestore.status, 200);
+  const restoredCoSem = coPresenterAfterRestore.body.find((entry: { id: number }) => entry.id === semId);
+  assert.ok(restoredCoSem);
+  assert.equal(restoredCoSem.coPresenter, true);
+  assert.equal(restoredCoSem.residentName, "Pediatrics Test student");
+
+  // a_cme Poster presented with co-presenter: co-presenter sees row with coPresenter: true and psychiatryPresentedByMe returns true
+  const createdCme = await request(base, "/psychiatry/entries/a_cme", resident, "POST", {
+    values: {
+      date: "2026-12-03",
+      role: "Poster presented",
+      topic: "State Psychiatry Conference",
+      coPresenters: [String(accounts.student20.id)],
+    },
+  });
+  assert.equal(createdCme.status, 201);
+  const cmeId = createdCme.body.id;
+
+  const coCmeList = await request(base, "/psychiatry/entries", accounts.student20);
+  assert.equal(coCmeList.status, 200);
+  const coCmeRow = coCmeList.body.find((entry: { id: number }) => entry.id === cmeId);
+  assert.equal(coCmeRow.own, false);
+  assert.equal(coCmeRow.coPresenter, true);
+  assert.equal(coCmeRow.status, "recorded");
+  assert.deepEqual(coCmeRow.coPresenterNames, ["Pediatrics Test student2"]);
+  assert.equal(coCmeRow.residentName, "Pediatrics Test student");
+  assert.equal(coCmeRow.values.role, undefined);
+  assert.equal(psychiatryPresentedByMe(coCmeRow), true);
 });

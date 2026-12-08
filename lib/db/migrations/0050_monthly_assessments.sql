@@ -1,4 +1,4 @@
--- 0049: Config-driven monthly assessment (criteria A-I on a 0-4 scale).
+-- 0050: Config-driven monthly assessment (criteria A-I on a 0-4 scale).
 CREATE TABLE IF NOT EXISTS public.monthly_assessments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   student_id integer NOT NULL REFERENCES public.students(id),
