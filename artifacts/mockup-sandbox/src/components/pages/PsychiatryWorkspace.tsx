@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Activity, ArrowRight, Bell, BookOpen, BookOpenCheck, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, RotateCcw, Stethoscope, X } from "lucide-react";
+import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
@@ -668,10 +669,181 @@ function DepartmentSession({ section, id, page }: { section: string; id: number;
   return entry ? <EntryDetails entry={entry} page={page} /> : <p role="status" className="text-sm text-helper">Loading session…</p>;
 }
 
+type ProgressSectionRow = {
+  key: string;
+  label: string;
+  shortLabel: string;
+  href: string;
+  verified: number;
+  pending: number;
+  draft: number;
+  pendingAndDraft: number;
+  returned: number;
+  total: number;
+  volumeNote?: string;
+};
+
+type ResidentProgressSummary = {
+  totals: {
+    verified: number;
+    pending: number;
+    returned: number;
+    draft: number;
+    total: number;
+  };
+  sections: ProgressSectionRow[];
+};
+
+function countEntryStatuses(statuses: string[]) {
+  let verified = 0;
+  let pending = 0;
+  let returned = 0;
+  let draft = 0;
+  for (const status of statuses) {
+    if (status === "verified" || status === "recorded") verified += 1;
+    else if (status === "pending") pending += 1;
+    else if (status === "rejected") returned += 1;
+    else if (status === "draft") draft += 1;
+  }
+  return {
+    verified,
+    pending,
+    returned,
+    draft,
+    pendingAndDraft: pending + draft,
+    total: verified + pending + returned + draft,
+  };
+}
+
+function sumDiagnosisRowCounts(entries: Entry[]) {
+  return entries.reduce(
+    (sum, entry) => sum + entry.diagnosisRows.reduce((rowSum, row) => rowSum + (row.count ?? 0), 0),
+    0,
+  );
+}
+
+function summarizeResidentProgress(records: Entry[], shortCases: ResidentData["caseLogs"]): ResidentProgressSummary {
+  const ownRecords = records.filter((row) => row.own);
+  const attendedAcademics = records.filter((row) => !row.own && row.section.startsWith("a_")).length;
+
+  const sectionSpecs: Array<{
+    key: string;
+    label: string;
+    shortLabel: string;
+    href: string;
+    statuses: string[];
+    volumeNote?: string;
+  }> = [
+    {
+      key: "short-cases",
+      label: "Short cases",
+      shortLabel: "Short",
+      href: SHORT_CASES_PATH,
+      statuses: shortCases.map((row) => row.status),
+    },
+    {
+      key: "long",
+      label: "Long cases",
+      shortLabel: "Long",
+      href: entryLink("long"),
+      statuses: ownRecords.filter((row) => row.section === "long").map((row) => row.status),
+    },
+    ...([
+      ["opd", "OPD log", "OPD"],
+      ["ward", "Ward log", "Ward"],
+      ["cl", "Consultation liaison", "C-L"],
+      ["emer", "Emergencies", "Emerg"],
+    ] as const).map(([key, label, shortLabel]) => {
+      const matching = ownRecords.filter((row) => row.section === key);
+      const caseCount = sumDiagnosisRowCounts(matching);
+      return {
+        key,
+        label,
+        shortLabel,
+        href: entryLink(key),
+        statuses: matching.map((row) => row.status),
+        volumeNote: caseCount > 0 ? `${caseCount} ${caseCount === 1 ? "case" : "cases"}` : undefined,
+      };
+    }),
+    {
+      key: "psy",
+      label: "Clinical psychology",
+      shortLabel: "Psych",
+      href: entryLink("psy"),
+      statuses: ownRecords.filter((row) => row.section.startsWith("psy-")).map((row) => row.status),
+    },
+    {
+      key: "proc",
+      label: "Procedures",
+      shortLabel: "Proc",
+      href: entryLink("proc"),
+      statuses: ownRecords.filter((row) => row.section === "proc").map((row) => row.status),
+    },
+    {
+      key: "academics",
+      label: "Academics",
+      shortLabel: "Acad",
+      href: entryLink("a_cp"),
+      statuses: ownRecords.filter((row) => row.section.startsWith("a_")).map((row) => row.status),
+      volumeNote: attendedAcademics > 0 ? `${attendedAcademics} attended` : undefined,
+    },
+    {
+      key: "outreach-research",
+      label: "Outreach & research",
+      shortLabel: "Other",
+      href: entryLink("comm"),
+      statuses: ownRecords
+        .filter((row) => ["comm", "thesis", "research", "ach", "rem"].includes(row.section))
+        .map((row) => row.status),
+    },
+  ];
+
+  const sections: ProgressSectionRow[] = sectionSpecs.map((spec) => {
+    const counts = countEntryStatuses(spec.statuses);
+    return {
+      key: spec.key,
+      label: spec.label,
+      shortLabel: spec.shortLabel,
+      href: spec.href,
+      verified: counts.verified,
+      pending: counts.pending,
+      draft: counts.draft,
+      pendingAndDraft: counts.pendingAndDraft,
+      returned: counts.returned,
+      total: counts.total,
+      ...(spec.volumeNote ? { volumeNote: spec.volumeNote } : {}),
+    };
+  });
+
+  const totals = countEntryStatuses([
+    ...ownRecords.map((row) => row.status),
+    ...shortCases.map((row) => row.status),
+  ]);
+
+  return {
+    totals: {
+      verified: totals.verified,
+      pending: totals.pending,
+      returned: totals.returned,
+      draft: totals.draft,
+      total: totals.total,
+    },
+    sections,
+  };
+}
+
 function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
   const user = useCurrentUser();
   const { config, department } = useDepartment();
   const short = data.caseLogs.filter(isPsychiatryShortCase);
+  const progress = summarizeResidentProgress(records, short);
+  const statusItems = [
+    { name: "Verified / Signed", value: progress.totals.verified, color: "var(--gothos-forest)" },
+    { name: "Pending review", value: progress.totals.pending, color: "var(--tone-amber)" },
+    { name: "Returned", value: progress.totals.returned, color: "var(--tone-terracotta)" },
+    { name: "Drafts", value: progress.totals.draft, color: "var(--gothos-line)" },
+  ];
+  const pieSegments = statusItems.filter((item) => item.value > 0);
   const returned = records.filter((row) => row.own && row.status === "rejected");
   const returnedShort = short.filter((row) => row.status === "rejected");
   const returnedCount = returned.length + returnedShort.length;
@@ -756,6 +928,222 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
         );
       })}
     </div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[0.9fr_1.3fr]">
+      <section className={cn(box, "flex flex-col justify-between gap-4")}>
+        <div>
+          <h2 className="font-display text-lg font-semibold text-ink">Verification overview</h2>
+          <p className="mt-0.5 text-xs text-helper">Status across entries you submitted or saved</p>
+        </div>
+        {progress.totals.total === 0 ? (
+          <div className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-line-soft bg-mist/35 p-6 text-center">
+            <p className="text-sm text-helper">Log your first entry to see activity breakdown.</p>
+          </div>
+        ) : (
+          <div
+            className="relative h-48 w-full min-w-0"
+            role="img"
+            aria-label={`Verification overview: ${progress.totals.total} total entries, ${progress.totals.verified} verified, ${progress.totals.pending} pending, ${progress.totals.returned} returned, ${progress.totals.draft} drafts`}
+          >
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={pieSegments}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={48}
+                  outerRadius={70}
+                  paddingAngle={2}
+                  stroke="none"
+                >
+                  {pieSegments.map((segment) => (
+                    <Cell key={segment.name} fill={segment.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: "0.75rem",
+                    border: "1px solid var(--gothos-line-soft)",
+                    backgroundColor: "var(--gothos-white)",
+                    fontSize: "0.75rem",
+                  }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="font-display text-2xl font-bold leading-none tabular-nums text-ink">{progress.totals.total}</span>
+              <span className="mt-1 text-[11px] font-medium text-helper">{progress.totals.verified} verified</span>
+            </div>
+          </div>
+        )}
+        <dl className="grid grid-cols-2 gap-2.5">
+          {statusItems.map((item) => (
+            <div key={item.name} className="flex items-center justify-between gap-2 rounded-xl border border-line-soft bg-mist/35 px-3 py-2">
+              <dt className="flex min-w-0 items-center gap-2 text-xs font-medium text-soft-ink">
+                <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                <span className="truncate">{item.name}</span>
+              </dt>
+              <dd className="text-sm font-bold tabular-nums text-ink">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section className={cn(box, "flex flex-col justify-between gap-4")}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-ink">What you have logged</h2>
+            <p className="mt-0.5 text-xs text-helper">Verified vs unverified entries across every Psychiatry area</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-soft-ink">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm" style={{ backgroundColor: "var(--gothos-forest)" }} aria-hidden="true" />
+              Verified / Signed
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm" style={{ backgroundColor: "var(--tone-amber)" }} aria-hidden="true" />
+              Pending / Draft
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm" style={{ backgroundColor: "var(--tone-terracotta)" }} aria-hidden="true" />
+              Returned
+            </span>
+          </div>
+        </div>
+        {progress.totals.total === 0 ? (
+          <div className="flex min-h-60 items-center justify-center rounded-xl border border-dashed border-line-soft bg-mist/35 p-6 text-center">
+            <p className="text-sm text-helper">Log your first entry to see activity breakdown.</p>
+          </div>
+        ) : (
+          <div className="h-60 w-full min-w-0" role="img" aria-label="Logged entries by Psychiatry area and verification status">
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={progress.sections} margin={{ top: 8, right: 8, left: -8, bottom: 4 }}>
+                <XAxis
+                  dataKey="shortLabel"
+                  interval={0}
+                  height={56}
+                  angle={-32}
+                  textAnchor="end"
+                  tickMargin={6}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "var(--gothos-muted)" }}
+                />
+                <YAxis
+                  allowDecimals={false}
+                  axisLine={false}
+                  tickLine={false}
+                  width={32}
+                  tick={{ fontSize: 11, fill: "var(--gothos-muted)" }}
+                />
+                <Tooltip
+                  cursor={{ fill: "var(--gothos-mist)" }}
+                  contentStyle={{
+                    borderRadius: "0.75rem",
+                    border: "1px solid var(--gothos-line-soft)",
+                    backgroundColor: "var(--gothos-white)",
+                    fontSize: "0.75rem",
+                  }}
+                  labelFormatter={(label, payload) => (payload?.[0]?.payload as { label?: string } | undefined)?.label ?? String(label)}
+                />
+                <Bar dataKey="verified" name="Verified / Signed" stackId="entries" fill="var(--gothos-forest)" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="pendingAndDraft" name="Pending / Draft" stackId="entries" fill="var(--tone-amber)" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="returned" name="Returned" stackId="entries" fill="var(--tone-terracotta)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
+    </div>
+    <section className="space-y-3">
+      <div>
+        <h2 className="font-display text-lg font-semibold text-ink">Everything you have logged</h2>
+        <p className="mt-0.5 text-xs text-helper">Section-by-section summary of verified, pending, and returned entries</p>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-line-soft bg-white shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)]">
+        <div className="space-y-3 p-3 md:hidden">
+          {progress.sections.map((row) => (
+            <article key={row.key} className="rounded-xl border border-line-soft bg-mist/25 p-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-ink">{row.label}</h3>
+                  <p className="mt-0.5 text-xs text-helper">
+                    <span className="tabular-nums font-medium text-soft-ink">{row.total} logged</span>
+                    {row.volumeNote && ` · ${row.volumeNote}`}
+                  </p>
+                </div>
+                <Link
+                  href={row.href}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line-soft bg-white px-2.5 py-1 text-xs font-semibold text-forest transition-colors hover:bg-mist"
+                >
+                  Open <ChevronRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums", row.verified > 0 ? statusBadgeClasses("verified") : "border-line-soft bg-white text-helper")}>
+                  Verified {row.verified}
+                </span>
+                <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums", row.pendingAndDraft > 0 ? statusBadgeClasses("pending") : "border-line-soft bg-white text-helper")}>
+                  Pending {row.pendingAndDraft}
+                </span>
+                <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums", row.returned > 0 ? statusBadgeClasses("rejected") : "border-line-soft bg-white text-helper")}>
+                  Returned {row.returned}
+                </span>
+              </div>
+            </article>
+          ))}
+        </div>
+        <table className="hidden w-full text-left text-sm md:table">
+          <thead className="bg-mist/80 text-[11px] font-bold uppercase tracking-[0.1em] text-forest">
+            <tr>
+              <th scope="col" className="px-4 py-3">Area</th>
+              <th scope="col" className="px-4 py-3">Logged</th>
+              <th scope="col" className="px-4 py-3">Verified / Signed</th>
+              <th scope="col" className="px-4 py-3">Pending / Draft</th>
+              <th scope="col" className="px-4 py-3">Returned</th>
+              <th scope="col" className="px-4 py-3 text-right">Open</th>
+            </tr>
+          </thead>
+          <tbody>
+            {progress.sections.map((row) => (
+              <tr key={row.key} className="border-t border-line-soft/70 transition-colors hover:bg-mist/40">
+                <td className="px-4 py-3 font-medium text-ink">
+                  <span>{row.label}</span>
+                  {row.volumeNote && <span className="ml-2 text-xs font-normal text-helper">({row.volumeNote})</span>}
+                </td>
+                <td className="px-4 py-3 font-semibold tabular-nums text-ink">{row.total}</td>
+                <td className="px-4 py-3">
+                  {row.verified > 0 ? (
+                    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums", statusBadgeClasses("verified"))}>{row.verified}</span>
+                  ) : (
+                    <span className="tabular-nums text-helper">0</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {row.pendingAndDraft > 0 ? (
+                    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums", statusBadgeClasses("pending"))}>{row.pendingAndDraft}</span>
+                  ) : (
+                    <span className="tabular-nums text-helper">0</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {row.returned > 0 ? (
+                    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums", statusBadgeClasses("rejected"))}>{row.returned}</span>
+                  ) : (
+                    <span className="tabular-nums text-helper">0</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <Link href={row.href} className="inline-flex items-center gap-1 text-sm font-semibold text-forest hover:underline">
+                    Open <ChevronRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
     <section className="space-y-3">
       <h2 className="font-display text-lg font-semibold text-ink">Added to your logbook by others</h2>
       <Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, ...(psychiatrySessionTitle(row.values) ? { topic: psychiatrySessionTitle(row.values) } : {}), id: row.id, status: row.status, shared: true }))} />
