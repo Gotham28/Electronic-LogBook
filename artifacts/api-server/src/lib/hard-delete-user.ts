@@ -1,7 +1,7 @@
 import { and, eq, or, inArray, sql } from "drizzle-orm";
 import { SHORT_CASE_CATEGORY, SHORT_CASE_RECORD_VERSION } from "@workspace/api-zod";
 import { psychiatryEntriesTable, psychiatryUnitChiefsTable } from "@workspace/db";
-import { usersTable, studentsTable, caseLogsTable, procedureLogsTable, academicLogsTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable, supportTicketsTable } from "@workspace/db";
+import { usersTable, studentsTable, caseLogsTable, procedureLogsTable, academicLogsTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, monthlyAssessmentsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable, supportTicketsTable } from "@workspace/db";
 
 const PSYCHIATRY_LINKED_DELETE_MESSAGE =
   "This faculty member is linked to Psychiatry records. Deactivate the account instead, or ask the HOD to set a different unit chief first.";
@@ -86,6 +86,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
       const _appr = await tx.delete(appraisalsTable).where(eq(appraisalsTable.studentId, studentId)).returning({ id: appraisalsTable.id });
       deletedCounts.appraisals = _appr.length;
 
+      const _monthlyAss = await tx.delete(monthlyAssessmentsTable).where(eq(monthlyAssessmentsTable.studentId, studentId)).returning({ id: monthlyAssessmentsTable.id });
+      deletedCounts.monthlyAssessments = _monthlyAss.length;
+
       const _asRec = await tx.delete(assignmentRecipientsTable).where(eq(assignmentRecipientsTable.studentId, studentId)).returning({ id: assignmentRecipientsTable.id });
       deletedCounts.assignmentRecipients = _asRec.length;
 
@@ -158,6 +161,9 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
 
     const _appr = await tx.delete(appraisalsTable).where(eq(appraisalsTable.evaluatorId, targetUserId)).returning({ id: appraisalsTable.id });
     deletedCounts.appraisals = _appr.length;
+
+    const _monthlyAss = await tx.delete(monthlyAssessmentsTable).where(eq(monthlyAssessmentsTable.evaluatorId, targetUserId)).returning({ id: monthlyAssessmentsTable.id });
+    deletedCounts.monthlyAssessments = _monthlyAss.length;
 
     let totalAssignmentRecipients = 0;
     const _asRec = await tx.delete(assignmentRecipientsTable).where(eq(assignmentRecipientsTable.reviewedBy, targetUserId)).returning({ id: assignmentRecipientsTable.id });

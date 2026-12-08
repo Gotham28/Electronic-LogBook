@@ -5,17 +5,20 @@ export async function loadPrintableRecord(id: number, demo: boolean, get: (path:
   if (typeof scope?.enrolled !== "boolean") throw new Error("Could not confirm department print settings.");
   const previewPath = "/api/completion/students/"+id+"/reviews/final?print=1";
   const preview = scope.enrolled ? await get(previewPath) : null;
-  const [logsBundle, postings, assessments, thesisRes, certRes, appraisalsRes] = await Promise.all([
+  const [logsBundle, postings, assessments, thesisRes, certRes, appraisalsRes, monthlyRes] = await Promise.all([
     get(`/api/students/${id}/logs`),
     get(`/api/students/${id}/postings`),
     get(`/api/students/${id}/assessments`),
     get(`/api/students/${id}/thesis`),
     get(`/api/students/${id}/certifications`),
     get(`/api/appraisals/mine`),
+    get(`/api/monthly-assessments/mine`),
   ]);
 
   const appraisalRows = Array.isArray(appraisalsRes) ? appraisalsRes : appraisalsRes?.data;
   if (!Array.isArray(appraisalRows)) throw new Error("Could not load quarterly appraisals.");
+  const monthlyRows = Array.isArray(monthlyRes) ? monthlyRes : monthlyRes?.data;
+  if (!Array.isArray(monthlyRows)) throw new Error("Could not load monthly evaluations.");
   const review = scope.enrolled ? await get(previewPath) : {
     configured: false,
     status: "Interim - no published completion policy",
@@ -57,5 +60,6 @@ export async function loadPrintableRecord(id: number, demo: boolean, get: (path:
     thesis: thesisRes.data || null,
     certifications: Array.isArray(certRes) ? certRes : [],
     appraisals: Array.isArray(appraisalsRes) ? appraisalsRes : appraisalsRes?.data || [],
+    monthlyAssessments: monthlyRows,
   };
 }

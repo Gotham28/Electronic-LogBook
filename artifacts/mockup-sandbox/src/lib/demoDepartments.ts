@@ -4,6 +4,7 @@ import type { LogCustomFieldDefinition } from "./log-custom-fields";
 import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition } from "./procedure-log-fields";
 import { SESSION_CLEARED_EVENT } from "./session";
 import { PSYCHIATRY_UNITS } from "../../../../lib/api-zod/src/psychiatry-short-cases";
+import { computeMonthlyAssessmentTotal } from "../../../../lib/api-zod/src/monthly-assessments";
 
 export const DEMO_DEPARTMENT_CHANGED_EVENT = "arogya-demo-department-changed";
 
@@ -65,6 +66,7 @@ export type DemoProfileData = {
 
 export type DemoResident = {
   assessments: any[];
+  monthlyAssessments?: any[];
   certifications: any[];
   conferences: any[];
   awards: any[];
@@ -503,7 +505,50 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       }
     }
 
-    return { student, studentProfile, postings, logs: { cases, procedures, academics, clinicalWorks }, leaveBalance: {}, leaveRecords, attendance, assessments: [], certifications: [], conferences: [], awards: [], thesis: null };
+    const monthlyAssessments: any[] = [];
+    if (features.monthlyAssessment && residentIndex < 2) {
+      const sampleMonths = residentIndex === 0
+        ? [
+            { month: 9, year: 2026, assessmentDate: "2026-09-30", offset: 0, remarks: "Consistent participation in medicolegal autopsy work and departmental seminars." },
+            { month: 10, year: 2026, assessmentDate: "2026-10-31", offset: 1, remarks: "Strong communication and scene documentation skills." },
+          ]
+        : [
+            { month: 10, year: 2026, assessmentDate: "2026-10-31", offset: 0, remarks: "Good initial adaptation to forensic postings." },
+          ];
+      for (const sample of sampleMonths) {
+        const scores = {
+          attitudeScore: 3 + ((residentIndex + sample.offset) % 2),
+          conductScore: 4,
+          integrityWorkingPotentialScore: 3 + (sample.offset % 2),
+          interactionSupportingStaffScore: 3,
+          interactionFacultyScore: 3 + (sample.offset % 2),
+          groupWorkingPotentialScore: 3,
+          dependentInWorkScore: 2 + (sample.offset % 2),
+          participationDepartmentWorkScore: 3 + (sample.offset % 2),
+          communicationSkillScore: 3 + ((residentIndex + sample.offset) % 2),
+        };
+        monthlyAssessments.push({
+          id: `00000000-0000-4000-8000-${String(profile.id * 1000 + seed.id * 10 + sample.month).padStart(12, "0")}`,
+          studentId: seed.id,
+          evaluatorId: professors[0].id,
+          month: sample.month,
+          year: sample.year,
+          assessmentDate: sample.assessmentDate,
+          ...scores,
+          totalScore: computeMonthlyAssessmentTotal(scores),
+          remarks: sample.remarks,
+          createdAt: `${sample.assessmentDate}T10:00:00Z`,
+          updatedAt: `${sample.assessmentDate}T10:00:00Z`,
+          studentName: name,
+          registrationNumber,
+          batch: String(seed.joinedYear),
+          departmentName,
+          evaluatorName: professors[0].name,
+        });
+      }
+    }
+
+    return { student, studentProfile, postings, logs: { cases, procedures, academics, clinicalWorks }, leaveBalance: {}, leaveRecords, attendance, assessments: [], monthlyAssessments, certifications: [], conferences: [], awards: [], thesis: null };
   });
 
   profile.data.residents = residents;
@@ -654,6 +699,7 @@ export const demoData = {
   get leaveRecords() { return getActiveDemoProfile().residents.flatMap((resident) => resident.leaveRecords); },
   get attendance() { return getSelectedDemoResident().attendance ?? []; },
   get assessments() { return getSelectedDemoResident().assessments; },
+  get monthlyAssessments() { return getSelectedDemoResident().monthlyAssessments ?? []; },
   get thesis() { return getSelectedDemoResident().thesis; },
   set thesis(value: any) { getSelectedDemoResident().thesis = value; },
   get certifications() { return getSelectedDemoResident().certifications; },

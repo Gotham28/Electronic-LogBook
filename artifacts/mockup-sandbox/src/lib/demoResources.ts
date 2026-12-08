@@ -3,6 +3,11 @@ import { DEMO_NOT_HANDLED } from "./demoSettings";
 import { getCurrentUser } from "./session";
 import { psychiatryPages } from "../../../../lib/api-zod/src/psychiatry-workspace";
 import { resolvePsychiatryDiagnosis } from "../../../../lib/api-zod/src/psychiatry-short-cases";
+import {
+  computeMonthlyAssessmentTotal,
+  monthlyAssessmentCreateSchema,
+  monthlyAssessmentPatchSchema,
+} from "../../../../lib/api-zod/src/monthly-assessments";
 
 let nextId = Date.now();
 const newId = () => ++nextId;
@@ -66,6 +71,98 @@ export function handleDemoResources(method: string, path: string, body?: any): u
       if (!["hod", "professor"].includes(user.role)) throw new Error("Only demo faculty can record appraisals.");
       const saved = { ...body, id: newId(), assessorName: user.name, createdAt: new Date().toISOString() };
       rows.unshift(saved); return saved;
+    }
+  }
+  if (route === "/api/monthly-assessments/students" && method === "GET") {
+    if (!["hod", "professor"].includes(user.role)) throw new Error("Only demo faculty can load monthly assessment students.");
+    return data.residents.map(({ student }) => ({
+      id: student.id,
+      name: student.fullName ?? student.name,
+      registrationNumber: student.registrationNumber ?? null,
+      batch: student.batch ?? null,
+      canWrite: user.role === "hod" || student.mentorId === user.id,
+    }));
+  }
+  if (route === "/api/monthly-assessments/mine" && method === "GET") {
+    if (user.role !== "student") throw new Error("Switch to a demo resident to view your monthly assessments.");
+    const rows = getSelectedDemoResident().monthlyAssessments ?? [];
+    return [...rows].sort((a, b) => (a.year - b.year) || (a.month - b.month));
+  }
+  const monthlyMatch = route.match(/^\/api\/monthly-assessments\/students\/(\d+)(?:\/([^/]+))?$/);
+  if (monthlyMatch) {
+    if (!["hod", "professor"].includes(user.role)) throw new Error("Only demo faculty can access student monthly assessments.");
+    const resident = data.residents.find((item) => item.student.id === Number(monthlyMatch[1]));
+    if (!resident) throw new Error("Demo resident not found.");
+    const rows = resident.monthlyAssessments ??= [];
+    const recordId = monthlyMatch[2];
+    if (method === "GET" && !recordId) {
+      return [...rows].sort((a, b) => (a.year - b.year) || (a.month - b.month));
+    }
+    if (!data.departmentCatalog.config.enabledFeatures?.monthlyAssessment) {
+      throw new Error("Monthly assessment is not enabled for this demo department.");
+    }
+    if (user.role === "professor" && resident.student.mentorId !== user.id) {
+      throw new Error("Only the resident's mentor or the HOD can modify monthly assessments.");
+    }
+    if (method === "POST" && !recordId) {
+      const parsed = monthlyAssessmentCreateSchema.safeParse(body);
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || "Invalid monthly assessment values.");
+      const input = parsed.data;
+      if (rows.some((row) => row.month === input.month && row.year === input.year)) {
+        throw new Error("A monthly assessment already exists for this student, month and year.");
+      }
+      const nowIso = new Date().toISOString();
+      const id = `00000000-0000-4000-8000-${String(newId()).padStart(12, "0")}`;
+      const totalScore = computeMonthlyAssessmentTotal(input);
+      rows.push({
+        id,
+        studentId: resident.student.id,
+        evaluatorId: user.id,
+        month: input.month,
+        year: input.year,
+        assessmentDate: input.assessmentDate,
+        attitudeScore: input.attitudeScore,
+        conductScore: input.conductScore,
+        integrityWorkingPotentialScore: input.integrityWorkingPotentialScore,
+        interactionSupportingStaffScore: input.interactionSupportingStaffScore,
+        interactionFacultyScore: input.interactionFacultyScore,
+        groupWorkingPotentialScore: input.groupWorkingPotentialScore,
+        dependentInWorkScore: input.dependentInWorkScore,
+        participationDepartmentWorkScore: input.participationDepartmentWorkScore,
+        communicationSkillScore: input.communicationSkillScore,
+        totalScore,
+        remarks: (input.remarks ?? "").trim() || null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        studentName: resident.student.fullName ?? resident.student.name,
+        registrationNumber: resident.student.registrationNumber ?? null,
+        batch: resident.student.batch ?? null,
+        departmentName: data.departmentCatalog.department.name,
+        evaluatorName: user.name ?? "Demo Faculty",
+      });
+      return { id, totalScore, message: "Monthly assessment saved" };
+    }
+    if (recordId && (method === "PATCH" || method === "DELETE")) {
+      const index = rows.findIndex((row) => row.id === recordId);
+      if (index < 0) throw new Error("Monthly assessment not found.");
+      const existing = rows[index];
+      if (user.role === "professor" && existing.evaluatorId !== user.id) {
+        throw new Error("Only the faculty evaluator who created this record or the HOD can modify it.");
+      }
+      if (method === "DELETE") {
+        rows.splice(index, 1);
+        return { id: recordId, message: "Monthly assessment deleted" };
+      }
+      const parsed = monthlyAssessmentPatchSchema.safeParse(body);
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || "Invalid monthly assessment update.");
+      const patch = parsed.data;
+      Object.assign(existing, {
+        ...patch,
+        ...(patch.remarks !== undefined ? { remarks: (patch.remarks ?? "").trim() || null } : {}),
+        updatedAt: new Date().toISOString(),
+      });
+      existing.totalScore = computeMonthlyAssessmentTotal(existing);
+      return { id: existing.id, totalScore: existing.totalScore, message: "Monthly assessment updated" };
     }
   }
   const studentResource = route.match(/^\/api\/students\/(\d+)\/(academic-logs|clinical-works|postings|assessments|conference-logs|certifications|awards|thesis|leave-records)(?:\/(\d+))?(\/review)?$/);

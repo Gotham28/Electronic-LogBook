@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { completionPolicyVersionsTable, completionPolicyTargetsTable, monthlyLogbookDecisionsTable, finalCompletionDecisionsTable, psychiatryEntriesTable } from "@workspace/db";
-import { db, usersTable, collegesTable, departmentsTable, studentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, caseLogsTable, procedureLogsTable, academicLogsTable, leaveRecordsTable, postingsTable, researchTable, assessmentsTable, attendanceLogsTable, leaveApplicationsTable, thesisMilestonesTable, appraisalsTable, auditTable, clinicalWorkLogsTable, departmentPostingScheduleTable, conferencesTable, awardsTable, certificationsTable, supportTicketsTable } from "@workspace/db";
+import { db, usersTable, collegesTable, departmentsTable, studentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, caseLogsTable, procedureLogsTable, academicLogsTable, leaveRecordsTable, postingsTable, researchTable, assessmentsTable, attendanceLogsTable, leaveApplicationsTable, thesisMilestonesTable, appraisalsTable, monthlyAssessmentsTable, auditTable, clinicalWorkLogsTable, departmentPostingScheduleTable, conferencesTable, awardsTable, certificationsTable, supportTicketsTable } from "@workspace/db";
 import { eq, and, sql, inArray, or, gt, isNull, desc } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
@@ -735,7 +735,8 @@ export async function deleteDepartmentCascade(tx: any, targetDepartmentId: numbe
     { name: "attendance_logs",    table: attendanceLogsTable,    uFields: [attendanceLogsTable.verifiedBy],                                          sFields: [attendanceLogsTable.studentId] },
     { name: "leave_applications", table: leaveApplicationsTable, uFields: [leaveApplicationsTable.approvedBy],                                      sFields: [leaveApplicationsTable.studentId] },
     { name: "thesis_milestones",  table: thesisMilestonesTable,  uFields: [thesisMilestonesTable.guideId, thesisMilestonesTable.coGuideId],          sFields: [thesisMilestonesTable.studentId] },
-    { name: "appraisals",         table: appraisalsTable,        uFields: [appraisalsTable.evaluatorId],                                             sFields: [appraisalsTable.studentId] },
+    { name: "appraisals",          table: appraisalsTable,         uFields: [appraisalsTable.evaluatorId],                                             sFields: [appraisalsTable.studentId] },
+    { name: "monthly_assessments", table: monthlyAssessmentsTable, uFields: [monthlyAssessmentsTable.evaluatorId],                                     sFields: [monthlyAssessmentsTable.studentId] },
     { name: "conferences",        table: conferencesTable,       uFields: [conferencesTable.supervisorId, conferencesTable.reviewedBy],              sFields: [conferencesTable.studentId] },
     { name: "awards",             table: awardsTable,            uFields: [awardsTable.supervisorId],                                                sFields: [awardsTable.studentId] },
     { name: "certifications",     table: certificationsTable,    uFields: [],                                                                        sFields: [certificationsTable.studentId] },

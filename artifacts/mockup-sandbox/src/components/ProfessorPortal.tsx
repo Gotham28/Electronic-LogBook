@@ -76,6 +76,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { QuarterlyAppraisalSection } from "@/components/QuarterlyAppraisalSection";
+import { MonthlyAssessmentMatrix, MonthlyAssessmentSection } from "@/components/MonthlyAssessmentSection";
+import type { MonthlyAssessment } from "@workspace/api-zod";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { useDepartment } from "@/lib/department-context";
 import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
@@ -180,6 +182,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
     config?.enabledFeatures?.hideQuarterlyAppraisal ||
     (isHodUser && config?.enabledFeatures?.hideHodQuarterlyAppraisal)
   );
+  const monthlyAssessmentEnabled = Boolean(config?.enabledFeatures?.monthlyAssessment);
   const clinicalNames = React.useMemo(() => new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name])),
     [clinicalWorkCategories, clinicalWorkSubtypes]);
   const [location, setLocation] = useLocation();
@@ -207,6 +210,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   const [menteeCerts, setMenteeCerts] = React.useState<any[]>([]);
   const [menteeAwards, setMenteeAwards] = React.useState<any[]>([]);
   const [menteeAssessments, setMenteeAssessments] = React.useState<any[]>([]);
+  const [menteeMonthlyAssessments, setMenteeMonthlyAssessments] = React.useState<MonthlyAssessment[]>([]);
   const [menteeAttendance, setMenteeAttendance] = React.useState<any[]>([]);
   const [reviewBusy, setReviewBusy] = React.useState(false);
   const [expandedCaseIds, setExpandedCaseIds] = React.useState<Set<number>>(new Set());
@@ -338,6 +342,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
       setMenteeCerts([]);
       setMenteeAwards([]);
       setMenteeAssessments([]);
+      setMenteeMonthlyAssessments([]);
       setMenteeAttendance([]);
       setMenteeLoadErrors({});
       return;
@@ -407,6 +412,16 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
         const assessResp = await apiGet(`/api/students/${selectedMentee.id}/assessments`);
         if (mounted) setMenteeAssessments(Array.isArray(assessResp) ? assessResp : (assessResp?.data || []));
       } catch { failed("assessments", "Could not load this student's assessments. Close and reopen to try again."); }
+
+      // Fetch monthly assessments when enabled
+      if (monthlyAssessmentEnabled) {
+        try {
+          const monthlyResp = await apiGet(`/api/monthly-assessments/students/${selectedMentee.id}`);
+          if (mounted) setMenteeMonthlyAssessments(Array.isArray(monthlyResp) ? monthlyResp : []);
+        } catch { failed("monthlyAssessments", "Could not load this student's monthly evaluations. Close and reopen to try again."); }
+      } else if (mounted) {
+        setMenteeMonthlyAssessments([]);
+      }
 
       // Fetch attendance
       try {
@@ -821,7 +836,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                         {!hideUhid && currentItem.patientUhid && <p className="text-xs font-semibold text-forest">{label("caseLog.caseId")}: {currentItem.patientUhid}</p>}
                         {!hideUhid && currentItem.caseNumber && <p className="text-xs font-semibold text-forest">Case number: {currentItem.caseNumber}</p>}
                         {currentItem.type === "Conference" && currentItem.location && <p className="text-xs text-soft-ink font-medium">Location: {currentItem.location}</p>}
-                        {currentItem.type === "Conference" && currentItem.conferenceType && <p className="text-xs text-soft-ink font-medium">Type: {currentItem.conferenceType === 'cme' ? 'CME' : 'Conference'}</p>}
+                        {currentItem.type === "Conference" && currentItem.conferenceType && <p className="text-xs text-soft-ink font-medium">Type: {currentItem.conferenceType === "workshop" ? "Workshop" : currentItem.conferenceType === "cme" ? "CME" : "Conference"}</p>}
                         {currentItem.type === "Conference" && currentItem.level && <p className="text-xs text-soft-ink font-medium">Level: {currentItem.level}</p>}
                         {currentItem.type === "Conference" && currentItem.category && <p className="text-xs text-soft-ink font-medium">Category: {currentItem.category}</p>}
                         {currentItem.type === "Academic" && (
@@ -1185,7 +1200,11 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
               </form>
             </CardContent>
           </Card>
-          {!hideQuarterlyAppraisal && <QuarterlyAppraisalSection />}
+          {monthlyAssessmentEnabled ? (
+            <MonthlyAssessmentSection />
+          ) : (
+            !hideQuarterlyAppraisal && <QuarterlyAppraisalSection />
+          )}
         </TabsContent>
 
         {/* Tab 4: Attendance (Daily or Yearly) */}
@@ -1973,7 +1992,24 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                 </TabsContent>
 
                 {/* ── Assessments Tab ─────────────────────────────────────────── */}
-                <TabsContent value="assessments" className="pt-3">
+                <TabsContent value="assessments" className="pt-3 space-y-5">
+                  {monthlyAssessmentEnabled && (
+                    <div className="rounded-xl border border-line-soft bg-white p-4 space-y-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-ink">Monthly Evaluations (Criteria A–I)</h4>
+                        <p className="text-xs text-helper">Month-by-month 0–4 evaluation matrix recorded by faculty or HOD.</p>
+                      </div>
+                      {menteeLoadErrors.monthlyAssessments ? (
+                        <div className="flex flex-wrap items-center justify-center gap-2 py-4 text-center">
+                          <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.monthlyAssessments}</p>
+                          {askMochiButton}
+                        </div>
+                      ) : (
+                        <MonthlyAssessmentMatrix assessments={menteeMonthlyAssessments} />
+                      )}
+                    </div>
+                  )}
+
                   {menteeLoadErrors.assessments ? (
                     <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
                       <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.assessments}</p>

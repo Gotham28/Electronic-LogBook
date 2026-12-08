@@ -12,6 +12,7 @@ import { logCustomFieldVisible } from "@/lib/log-custom-fields";
 import { Printer, X, BookOpen } from "lucide-react";
 import { useMobileCellLabels } from "@/components/ui/table";
 import { QuarterlyAppraisalBody } from "@/components/QuarterlyAppraisalRecord";
+import { MonthlyAssessmentMatrix } from "@/components/MonthlyAssessmentSection";
 import { type QuarterlyAppraisal } from "@/lib/quarterly-appraisal";
 
 class PrintErrorBoundary extends React.Component<{children: React.ReactNode}, {error: Error | null}> {
@@ -620,13 +621,23 @@ export function PrintableLogbook() {
           )}
         </div>
 
-        {/* ── 9. Quarterly Appraisals ────────────────────── */}
-        {/* 9. Quarterly appraisals and non-certifying completion status */}
-        <section className="mb-16">
-          <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
-          {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
-            <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
-        </section>
+        {/* ── 9. Monthly Evaluations or Quarterly Appraisals ────────────────────── */}
+        {features.monthlyAssessment ? (
+          <section className="mb-16">
+            <SectionHeader number={nextSection()} title="Monthly Evaluations" />
+            {(data.monthlyAssessments ?? []).length === 0 ? (
+              <EmptySection />
+            ) : (
+              <MonthlyAssessmentMatrix assessments={data.monthlyAssessments} printable />
+            )}
+          </section>
+        ) : (
+          <section className="mb-16">
+            <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
+            {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
+              <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
+          </section>
+        )}
         <section className="break-before-page rounded-xl border border-line-soft bg-white p-6">
           <h2 className="text-xl font-semibold text-ink">{data.review.status === "approved" ? "Final completion decision" : "Interim Logbook Record"}</h2>
           <p className="mt-2 font-medium">Status: {data.review.status}</p>
