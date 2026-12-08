@@ -11,8 +11,8 @@ android {
         applicationId 'com.gothoslabs.elogbook.dev'
         minSdk 24
         targetSdk 36
-        versionCode 3
-        versionName '1.1.1-live'
+        versionCode 4
+        versionName '1.1.2-live'
     }
 
     def signingPath = System.getenv('ELOGBOOK_KEYSTORE')
