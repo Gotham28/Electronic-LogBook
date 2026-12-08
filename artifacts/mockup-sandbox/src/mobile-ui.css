@@ -364,7 +364,8 @@
     gap: 0.75rem;
   }
   .mobile-psychiatry .mobile-bottom-nav [aria-current="page"] {
-    background: #edf8f4;
+    background: var(--gothos-mist);
+    color: var(--gothos-forest);
   }
   .mobile-psychiatry article,
   .mobile-psychiatry dd {

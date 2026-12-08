@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Activity, Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, Stethoscope, X } from "lucide-react";
+import { Activity, ArrowRight, Bell, BookOpen, BookOpenCheck, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, RotateCcw, Stethoscope, X } from "lucide-react";
 import {
   PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
@@ -14,10 +14,12 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { localDateValue } from "@/lib/quarterly-appraisal";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { cn } from "@/lib/utils";
+import { statusBadgeClasses } from "@/lib/status-styles";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
@@ -45,8 +47,10 @@ type ResidentData = { caseLogs: Array<{ id: number; category: string; status: st
 type ReportPosting = { id: number; ward: string; startDate: string; endDate: string; supervisorName: string | null; status: string };
 type Thesis = { protocolStatus: string; midTermStatus: string; finalSubmissionStatus: string; iecClearanceDate: string | null };
 const endpoint = "/api/psychiatry";
-const box = "rounded-2xl border border-[#d3e7e2] bg-white p-5 shadow-sm";
-const selectStyle = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-base sm:text-sm";
+const box = "rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]";
+const selectStyle = "h-10 w-full rounded-xl border border-line-soft bg-white px-3 text-base text-ink focus:border-forest focus:outline-none focus:ring-2 focus:ring-ring/20 sm:text-sm";
+const inputStyle = "rounded-xl border-line-soft bg-white focus-visible:border-forest";
+const compactFieldKeys = new Set(["age", "sex", "date", "month", "unit", "reviewerId"]);
 const entryLink = (section: string) => `${PSYCHIATRY_BASE}/${section}`;
 const parentSection = (section: string) => section.startsWith("psy-") ? "psy" : section;
 const defaultDiagnosisRow: PsychiatryDiagnosisRow = { diagnosisCode: "", additionalDiagnosisCodes: [], medical: "", count: 1, visit: "Fresh", location: "", tags: [], department: "Medicine", icu: "" };
@@ -60,16 +64,16 @@ const canEditEntry = (row: Entry, page = psychiatryPages[row.section]) =>
 const monthlyEntryLink = (row: Entry) => `${entryLink(row.section)}/${row.id}${canEditEntry(row) ? "/edit" : ""}`;
 
 function Heading({ title, help, action }: { title: string; help?: string; action?: ReactNode }) {
-  return <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div>
-    {help && <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-teal-800">{help}</p>}
-    <h1 className="text-3xl font-bold tracking-tight text-slate-900">{title}</h1>
+  return <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
+    {help && <p className="page-eyebrow mb-1">{help}</p>}
+    <h1 className="page-title font-display font-bold tracking-tight">{title}</h1>
   </div>{action}</div>;
 }
 
 function Flag({ status, monthly, shared }: { status: Entry["status"]; monthly?: boolean; shared?: boolean }) {
   const name = status === "verified" ? monthly ? "Signed" : shared ? "Chair verified" : "Verified" : reviewLabels[status];
-  const tone = status === "rejected" ? "bg-rose-100 text-rose-800" : status === "pending" || status === "draft" ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900";
-  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{name}</span>;
+  const toneKey = status === "recorded" ? "verified" : status === "draft" ? "pending" : status;
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", statusBadgeClasses(toneKey))}>{name}</span>;
 }
 
 function display(value: unknown): ReactNode {
@@ -91,13 +95,13 @@ function formatMonthlyTableRows(rows: StoredRow[]) {
 }
 
 function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"]; rows: Array<{ id?: number; [key: string]: unknown }>; actions?: (id: number) => ReactNode }) {
-  return <div className="overflow-x-auto rounded-xl border border-[#d3e7e2] bg-white">
-    <div className="space-y-3 p-3 md:hidden print:hidden">{!rows.length ? <p className="p-3 text-sm text-slate-600">Nothing here yet.</p> : rows.map((row, index) => <article key={row.id ?? index} className="rounded-xl border border-teal-100 p-4"><dl className="space-y-3">{columns.map(([key, title]) => <div key={key} className="min-w-0"><dt className="text-xs font-semibold text-slate-600">{title}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</dd></div>)}</dl>{actions && row.id !== undefined && <div className="mt-4 border-t border-teal-100 pt-3">{actions(row.id)}</div>}</article>)}</div>
-    <table className="hidden w-full text-left text-sm md:table print:table"><thead className="bg-teal-50/80 text-xs uppercase tracking-wide text-teal-950"><tr>
+  return <div className="overflow-x-auto rounded-2xl border border-line-soft bg-white shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)]">
+    <div className="space-y-3 p-3 md:hidden print:hidden">{!rows.length ? <p className="p-3 text-sm text-helper">Nothing here yet.</p> : rows.map((row, index) => <article key={row.id ?? index} className="rounded-xl border border-line-soft bg-mist/25 p-4"><dl className="space-y-2.5">{columns.map(([key, title]) => <div key={key} className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">{title}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</dd></div>)}</dl>{actions && row.id !== undefined && <div className="mt-4 border-t border-line-soft pt-3">{actions(row.id)}</div>}</article>)}</div>
+    <table className="hidden w-full text-left text-sm md:table print:table"><thead className="bg-mist/80 text-[11px] font-bold uppercase tracking-[0.1em] text-forest"><tr>
       {columns.map(([key, title]) => <th className="px-4 py-3" key={key} scope="col">{title}</th>)}{actions && <th scope="col" className="sr-only">Actions</th>}
     </tr></thead><tbody>
-      {!rows.length ? <tr><td colSpan={columns.length + Number(Boolean(actions))} className="px-4 py-5 text-slate-600">Nothing here yet.</td></tr> : rows.map((row, index) => <tr key={row.id ?? index} className="border-t border-slate-100 align-top">
-        {columns.map(([key]) => <td key={key} className="px-4 py-3">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</td>)}
+      {!rows.length ? <tr><td colSpan={columns.length + Number(Boolean(actions))} className="px-4 py-6 text-sm text-helper">Nothing here yet.</td></tr> : rows.map((row, index) => <tr key={row.id ?? index} className="border-t border-line-soft/70 align-top transition-colors hover:bg-mist/40">
+        {columns.map(([key]) => <td key={key} className="px-4 py-3 text-ink">{key === "status" && typeof row.status === "string" && row.status in reviewLabels ? <Flag status={row.status as Entry["status"]} monthly={Boolean(row.monthly)} shared={Boolean(row.shared)} /> : display(row[key])}</td>)}
         {actions && <td className="px-4 py-3">{row.id !== undefined && actions(row.id)}</td>}
       </tr>)}
     </tbody></table>
@@ -136,10 +140,10 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
     const sum = (visit?: string) => rows.filter((row) => !visit || row.visit === visit).reduce((total, row) => total + (row.count ?? 0), 0);
     return <article className={`${box} space-y-4`} key={entry.id}>
       <header className="flex flex-wrap items-center justify-between gap-2"><div>
-        <h2 className="font-bold text-slate-900">{entry.month && monthLabel(entry.month)}</h2>
-        <p className="text-sm text-slate-600">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : page.monthly === "tally" ? `${sum()} cases` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
-      </div><div className="flex items-center gap-3"><Flag status={entry.status} monthly /><Link className="inline-flex min-h-11 items-center text-sm text-teal-800 underline" href={monthlyEntryLink(entry)}>{canEditEntry(entry, page) ? "Edit" : "View"}</Link></div></header>
-      {entry.reviewNote && <p className="rounded-lg bg-amber-50 p-3 text-sm">{entry.reviewNote}</p>}
+        <h2 className="font-display text-lg font-semibold text-ink">{entry.month && monthLabel(entry.month)}</h2>
+        <p className="text-sm text-helper">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : page.monthly === "tally" ? `${sum()} cases` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
+      </div><div className="flex items-center gap-3"><Flag status={entry.status} monthly /><Link className="inline-flex min-h-11 items-center text-sm font-semibold text-forest underline-offset-4 hover:underline" href={monthlyEntryLink(entry)}>{canEditEntry(entry, page) ? "Edit" : "View"}</Link></div></header>
+      {entry.reviewNote && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3 text-sm text-ink">{entry.reviewNote}</p>}
       <Table columns={page.columns} rows={formatMonthlyTableRows(rows)} />
     </article>;
   }) : null;
@@ -149,22 +153,51 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   const presented = section === "a_cme" ? owned.filter((entry) => entry.values.role !== "Attended").length : owned.length;
   const attended = section === "a_cme" ? activeRecords.length - presented : activeRecords.length - owned.length;
   return <div className="space-y-4">
-    <Heading title={page.title} help={hasMonthlyRows ? page.title : undefined} action={<Button className="bg-teal-700 text-white hover:bg-teal-800" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
-    {hasMonthlyRows && records.length > 0 && <label className="block max-w-xs space-y-1"><span className="text-sm font-medium">Find a month</span>
-      <select className={selectStyle} value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)}>
-        <option value="">All months</option>
-        {records.flatMap(({ month }) => month ? [month] : []).sort().reverse().map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
-      </select>
-    </label>}
-    {page.shared && <div className="flex flex-wrap gap-2 text-sm"><span className="rounded-full bg-teal-100 px-3 py-1">{section === "a_cme" ? "Papers / posters" : section === "a_intern" ? "Conducted" : "Presented"} {presented}</span>
-      <span className="rounded-full bg-white px-3 py-1">Attended {attended}</span></div>}
-    {page.shared && <div className="flex flex-wrap gap-2 print:hidden">
-      <Button variant={departmentWide ? "outline" : "default"} onClick={() => setDepartmentWide(false)}>My logbook</Button>
-      <Button variant={departmentWide ? "default" : "outline"} onClick={() => { if (!departmentWide) { setError(""); setDepartmentRecords(null); setDepartmentWide(true); } }}>All department sessions</Button>
-    </div>}
-    {hasMonthlyRows ? (monthCards?.length ? monthCards : <p className={box}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert">{error}</p> : departmentWide && !departmentRecords ?
-      <p role="status">Loading department sessions…</p> : <Table columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
-        actions={(id) => <Link className="text-teal-800 underline" href={`${entryLink(section)}/${id}`}>{page.shared && records.some((row) => row.id === id && !row.own) ? "Open attended session" : "Open"}</Link>} />}
+    <Heading title={page.title} help={hasMonthlyRows ? page.title : undefined} action={<Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
+    {(hasMonthlyRows && records.length > 0) || page.shared ? (
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {hasMonthlyRows && records.length > 0 && (
+          <label className="block w-full max-w-xs space-y-1.5">
+            <span className="text-xs font-bold uppercase tracking-[0.12em] text-helper">Find a month</span>
+            <select className={selectStyle} value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)}>
+              <option value="">All months</option>
+              {records.flatMap(({ month }) => month ? [month] : []).sort().reverse().map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
+            </select>
+          </label>
+        )}
+        {page.shared && (
+          <div className="inline-flex rounded-xl border border-line-soft bg-white p-1 print:hidden">
+            <button
+              type="button"
+              onClick={() => setDepartmentWide(false)}
+              className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", !departmentWide ? "bg-forest text-white" : "text-soft-ink hover:bg-mist hover:text-forest")}
+            >
+              My logbook
+            </button>
+            <button
+              type="button"
+              onClick={() => { if (!departmentWide) { setError(""); setDepartmentRecords(null); setDepartmentWide(true); } }}
+              className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", departmentWide ? "bg-forest text-white" : "text-soft-ink hover:bg-mist hover:text-forest")}
+            >
+              All department sessions
+            </button>
+          </div>
+        )}
+        {page.shared && (
+          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+            <span className="rounded-full border border-line-soft bg-mist px-3 py-1 text-forest">
+              {section === "a_cme" ? "Papers / posters" : section === "a_intern" ? "Conducted" : "Presented"} {presented}
+            </span>
+            <span className="rounded-full border border-line-soft bg-white px-3 py-1 text-soft-ink">
+              Attended {attended}
+            </span>
+          </div>
+        )}
+      </div>
+    ) : null}
+    {hasMonthlyRows ? (monthCards?.length ? monthCards : <p className={cn(box, "text-sm text-helper")}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert" className="rounded-xl border border-terracotta-border bg-terracotta-soft p-3 text-sm text-terracotta">{error}</p> : departmentWide && !departmentRecords ?
+      <p role="status" className="text-sm text-helper">Loading department sessions…</p> : <Table columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
+        actions={(id) => <Link className="font-semibold text-forest underline-offset-4 hover:underline" href={`${entryLink(section)}/${id}`}>{page.shared && records.some((row) => row.id === id && !row.own) ? "Open attended session" : "Open"}</Link>} />}
   </div>;
 }
 
@@ -190,14 +223,14 @@ function Chips({ label, options, selected, set, allowOther = false }: { label: s
     setOtherText("");
     setOtherError("");
   }
-  return <fieldset className="space-y-2"><legend className="text-sm font-medium">{label}</legend><div className="flex flex-wrap gap-2">
+  return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend><div className="flex flex-wrap gap-2">
     {[...options, ...customOptions].map(({ key, text }) => <button type="button" aria-pressed={selected.includes(key)} key={key} onClick={() => set(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key])}
-      className="rounded-full border border-teal-200 px-3 py-1.5 text-sm text-teal-950 aria-pressed:border-teal-600 aria-pressed:bg-teal-600 aria-pressed:text-white">{text}</button>)}
+      className="rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">{text}</button>)}
   </div>
   {allowOther && <div className="space-y-1 pt-1">
     <div className="flex gap-2">
       <Input
-        className="h-9 max-w-xs rounded-[10px] border-[#d9e6e2]"
+        className={cn("h-9 max-w-xs", inputStyle)}
         placeholder="Add other"
         aria-label={`Add other ${label.toLowerCase()}`}
         maxLength={psychiatryOtherTextLimit}
@@ -205,9 +238,9 @@ function Chips({ label, options, selected, set, allowOther = false }: { label: s
         onChange={(event) => { setOtherText(event.target.value); if (otherError) setOtherError(""); }}
         onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addOther(); } }}
       />
-      <Button type="button" variant="outline" size="sm" onClick={addOther}>Add</Button>
+      <Button type="button" variant="outline" size="sm" className="border-line-soft text-forest hover:bg-mist" onClick={addOther}>Add</Button>
     </div>
-    {otherError && <p role="alert" className="text-xs text-rose-700">{otherError}</p>}
+    {otherError && <p role="alert" className="text-xs font-medium text-terracotta">{otherError}</p>}
   </div>}
   </fieldset>;
 }
@@ -215,8 +248,8 @@ function Chips({ label, options, selected, set, allowOther = false }: { label: s
 function FormField({ field, value, set, roster, section, currentUserId }: { field: PsychiatryField; value: string | string[] | undefined; set: (value: string | string[]) => void; roster: Roster; section: string; currentUserId?: number }) {
   const radioName = useId();
   if (field.kind === "diagnosis") return <Chapter06DiagnosisPicker code={typeof value === "string" ? value : ""} onSelect={set} />;
-  if (field.kind === "radio") return <fieldset className="space-y-2"><legend className="text-sm font-medium">{field.label}</legend>
-    <div className="flex flex-wrap gap-2">{field.choices?.map((choice) => <label key={choice} className="cursor-pointer rounded-full border border-teal-200 bg-white px-3 py-1.5 text-sm text-teal-950 has-checked:bg-teal-700 has-checked:text-white has-focus-visible:ring-2">
+  if (field.kind === "radio") return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{field.label}</legend>
+    <div className="flex flex-wrap gap-2">{field.choices?.map((choice) => <label key={choice} className="cursor-pointer rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist has-checked:border-forest has-checked:bg-forest has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-ring/30">
       <input className="sr-only" type="radio" name={radioName} value={choice} checked={value === choice} onChange={() => set(choice)} />{choice}
     </label>)}</div></fieldset>;
   if (field.kind === "chips" || field.kind === "attendees") {
@@ -231,15 +264,15 @@ function FormField({ field, value, set, roster, section, currentUserId }: { fiel
   const text = typeof value === "string" ? value : "";
   const options = field.kind === "faculty" ? roster.filter((person) => person.role !== "student").map((person) => ({ key: String(person.id), text: person.name })) :
     (field.choices ?? []).map((choice) => ({ key: choice, text: choice }));
-  return <label className="block space-y-1.5 text-sm font-medium"><span>{field.label}</span>
+  return <label className="block space-y-1.5 text-sm font-medium text-ink"><span>{field.label}</span>
     {field.kind === "select" || field.kind === "faculty" ? <select className={selectStyle} value={text} onChange={(event) => set(event.target.value)}>
       <option value="">Select</option>{options.map(({ key, text: label }) => <option key={key} value={key}>{label}</option>)}
-    </select> : field.kind === "textarea" ? <Textarea maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} /> :
-      <Input className="rounded-[10px] border-[#d9e6e2]" type={field.kind} maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} />}
+    </select> : field.kind === "textarea" ? <Textarea className={inputStyle} maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} /> :
+      <Input className={inputStyle} type={field.kind} maxLength={field.maxLength ?? 4000} value={text} onChange={(event) => set(event.target.value)} />}
   </label>;
 }
 
-function MonthlyDiagnosis({ item, mode, rowDetails = false, onChange }: { item: MonthlyFormRow; mode: NonNullable<PsychiatryPage["monthly"]>; rowDetails?: boolean; onChange: (item: MonthlyFormRow) => void }) {
+function MonthlyDiagnosis({ item, mode, rowDetails = false, index, onRemove, onChange }: { item: MonthlyFormRow; mode: NonNullable<PsychiatryPage["monthly"]>; rowDetails?: boolean; index?: number; onRemove?: () => void; onChange: (item: MonthlyFormRow) => void }) {
   const row = item.value;
   const change = (value: PsychiatryDiagnosisRow) => onChange({ ...item, value });
   const additional = row.additionalDiagnosisCodes ?? [];
@@ -247,35 +280,47 @@ function MonthlyDiagnosis({ item, mode, rowDetails = false, onChange }: { item: 
   const locationSelectValue = isOtherLocation ? "__other__" : (row.location ?? "");
   const otherLocationText = isOtherLocation ? (row.location ?? "").slice(psychiatryOtherPrefix.length) : "";
   const locationCommaError = isOtherLocation && otherLocationText.includes(",");
-  return <div className="space-y-3 rounded-xl border border-teal-100 bg-teal-50/30 p-4">
+  return <div className="space-y-4 rounded-2xl border border-line-soft bg-mist/50 p-4 sm:p-5">
+    {(index !== undefined || onRemove) && (
+      <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
+        <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-forest">
+          Diagnosis #{(index ?? 0) + 1}
+        </h3>
+        {onRemove && (
+          <Button type="button" variant="ghost" size="sm" className="h-8 text-xs text-soft-ink hover:bg-white hover:text-terracotta" onClick={onRemove}>
+            Remove diagnosis
+          </Button>
+        )}
+      </div>
+    )}
     <Chapter06DiagnosisPicker code={row.diagnosisCode} onSelect={(diagnosisCode) => change({ ...row, diagnosisCode })} />
-    {additional.map((code, index) => <fieldset key={index} className="space-y-2 rounded-lg border border-teal-200 bg-white p-3">
-      <legend className="text-sm font-medium">Additional psychiatric diagnosis {index + 1}</legend>
+    {additional.map((code, idx) => <fieldset key={idx} className="space-y-3 rounded-xl border border-line-soft bg-white p-3.5">
+      <legend className="px-1 text-sm font-semibold text-ink">Additional psychiatric diagnosis {idx + 1}</legend>
       <Chapter06DiagnosisPicker code={code} onSelect={(next) => change({
         ...row,
-        additionalDiagnosisCodes: additional.map((existing, position) => position === index ? next : existing),
+        additionalDiagnosisCodes: additional.map((existing, position) => position === idx ? next : existing),
       })} />
-      <Button type="button" variant="ghost" onClick={() => change({
+      <Button type="button" variant="ghost" size="sm" className="text-soft-ink hover:bg-mist hover:text-terracotta" onClick={() => change({
         ...row,
-        additionalDiagnosisCodes: additional.filter((_, position) => position !== index),
+        additionalDiagnosisCodes: additional.filter((_, position) => position !== idx),
       })}>Remove diagnosis</Button>
     </fieldset>)}
-    <Button type="button" variant="outline" disabled={additional.length >= psychiatryAdditionalDiagnosisLimit}
+    <Button type="button" variant="outline" className="border-line-soft bg-white text-forest hover:bg-mist" disabled={additional.length >= psychiatryAdditionalDiagnosisLimit}
       onClick={() => change({ ...row, additionalDiagnosisCodes: [...additional, ""] })}>Add another psychiatric diagnosis</Button>
-    <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+    <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
       <FormField field={{ key: "medical", label: "Medical diagnosis", kind: "text", maxLength: 500 }} value={row.medical} roster={[]} section="" set={(medical) => change({ ...row, medical: String(medical) })} />
       {mode !== "counts" && <FormField field={{ key: "count", label: "Number", kind: "select", choices: visitCountOptions.slice(1) }} value={String(row.count)} roster={[]} section="" set={(count) => change({ ...row, count: Number(count) })} />}
     </div>
     {mode === "tally" && row.visit && (
-      <p className="text-xs font-semibold uppercase tracking-wide text-teal-900">Fresh / Review: {row.visit}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-forest">Fresh / Review: {row.visit}</p>
     )}
     {mode === "counts" ? <>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-4">
         <FormField field={{ key: "fresh", label: "Fresh visits", kind: "select", choices: visitCountOptions }} value={String(item.fresh)} roster={[]} section="" set={(count) => onChange({ ...item, fresh: Number(count) })} />
         <FormField field={{ key: "review", label: "Review visits", kind: "select", choices: visitCountOptions }} value={String(item.review)} roster={[]} section="" set={(count) => onChange({ ...item, review: Number(count) })} />
       </div>
       <div className="space-y-2">
-        <label className="block space-y-1.5 text-sm font-medium"><span>Location</span>
+        <label className="block space-y-1.5 text-sm font-medium text-ink"><span>Location</span>
           <select className={selectStyle} value={locationSelectValue} onChange={(event) => {
             const next = event.target.value;
             change({ ...row, location: next === "__other__" ? psychiatryOtherPrefix : next });
@@ -287,22 +332,24 @@ function MonthlyDiagnosis({ item, mode, rowDetails = false, onChange }: { item: 
         </label>
         {isOtherLocation && <div className="space-y-1">
           <Input
-            className="rounded-[10px] border-[#d9e6e2]"
+            className={inputStyle}
             placeholder="Specify location"
             aria-label="Other location"
             maxLength={psychiatryOtherTextLimit}
             value={otherLocationText}
             onChange={(event) => change({ ...row, location: `${psychiatryOtherPrefix}${event.target.value}` })}
           />
-          {locationCommaError && <p role="alert" className="text-xs text-rose-700">Commas are not allowed.</p>}
+          {locationCommaError && <p role="alert" className="text-xs font-medium text-terracotta">Commas are not allowed.</p>}
         </div>}
       </div>
       <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
     </> : mode === "tally" ? <>
       <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
     </> : <>
-      <FormField field={{ key: "department", label: "Department", kind: "select", choices: SHORT_CASE_REFERRALS }} value={row.department} roster={[]} section="" set={(department) => change({ ...row, department: department as PsychiatryDiagnosisRow["department"], icu: "" })} />
-      {row.department === "ICU" && <FormField field={{ key: "icu", label: "Which ICU", kind: "select", choices: PSYCHIATRY_ICUS }} value={row.icu} roster={[]} section="" set={(icu) => change({ ...row, icu: icu as PsychiatryDiagnosisRow["icu"] })} />}
+      <div className={cn("grid gap-4", row.department === "ICU" && "sm:grid-cols-2")}>
+        <FormField field={{ key: "department", label: "Department", kind: "select", choices: SHORT_CASE_REFERRALS }} value={row.department} roster={[]} section="" set={(department) => change({ ...row, department: department as PsychiatryDiagnosisRow["department"], icu: "" })} />
+        {row.department === "ICU" && <FormField field={{ key: "icu", label: "Which ICU", kind: "select", choices: PSYCHIATRY_ICUS }} value={row.icu} roster={[]} section="" set={(icu) => change({ ...row, icu: icu as PsychiatryDiagnosisRow["icu"] })} />}
+      </div>
     </>}
     {rowDetails && <>
       <Chips label="Tags" options={SHORT_CASE_TAGS.map((tag) => ({ key: tag, text: tag }))} selected={row.tags} set={(tags) => change({ ...row, tags: tags as PsychiatryDiagnosisRow["tags"] })} allowOther />
@@ -468,53 +515,63 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
     }
   }
 
-  return <><Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={<Button variant="outline" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>} />
-    {entry?.status === "verified" && <p role="status" className="mb-4 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Editing a verified entry sends it back for verification.</p>}
-    <form className={`${box} max-w-2xl space-y-4`} onSubmit={save}>
-      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-rose-800"><span>{error}</span>{needsRoster && !roster && <Button type="button" variant="outline" size="sm" onClick={() => void loadRoster()}>Retry</Button>}</div>}
-      {existingMonth && <p role="status" className="rounded-lg bg-amber-50 p-3">A log already exists for this month. <Link className="font-medium underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? (canEditEntry(existingMonth, page) ? "Edit signed month" : "View signed month") : "Open existing month"}</Link></p>}
-      {entry?.reviewNote && <p className="rounded-lg bg-amber-50 p-3">{entry.reviewNote}</p>}
+  return <><Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={<Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>} />
+    {entry?.status === "verified" && <p role="status" className="mb-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>}
+    <form className={cn(box, "max-w-3xl space-y-5 sm:p-6")} onSubmit={save}>
+      {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{needsRoster && !roster && <Button type="button" variant="outline" size="sm" onClick={() => void loadRoster()}>Retry</Button>}</div>}
+      {existingMonth && <p role="status" className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">A log already exists for this month. <Link className="font-semibold text-forest underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? (canEditEntry(existingMonth, page) ? "Edit signed month" : "View signed month") : "Open existing month"}</Link></p>}
+      {entry?.reviewNote && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">{entry.reviewNote}</p>}
       {section === "long" && entry && !entry.values.month && (entry.values.admittedAt || entry.values.dischargedAt) && (
-        <dl className="grid gap-3 rounded-lg border border-teal-100 bg-teal-50/40 p-3 sm:grid-cols-2">
-          {entry.values.admittedAt && <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of admission</dt><dd>{display(entry.values.admittedAt)}</dd></div>}
-          {entry.values.dischargedAt && <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of discharge</dt><dd>{display(entry.values.dischargedAt)}</dd></div>}
+        <dl className="grid gap-3 rounded-xl border border-line-soft bg-mist/50 p-3.5 sm:grid-cols-2">
+          {entry.values.admittedAt && <div><dt className="text-[11px] font-bold uppercase tracking-wide text-helper">Date of admission</dt><dd className="mt-0.5 text-sm text-ink">{display(entry.values.admittedAt)}</dd></div>}
+          {entry.values.dischargedAt && <div><dt className="text-[11px] font-bold uppercase tracking-wide text-helper">Date of discharge</dt><dd className="mt-0.5 text-sm text-ink">{display(entry.values.dischargedAt)}</dd></div>}
         </dl>
       )}
       {section === "a_cp" && entry && !entry.values.diagnosis && entry.values.topic && (
-        <dl className="rounded-lg border border-teal-100 bg-teal-50/40 p-3">
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Topic</dt><dd>{display(entry.values.topic)}</dd></div>
+        <dl className="rounded-xl border border-line-soft bg-mist/50 p-3.5">
+          <div><dt className="text-[11px] font-bold uppercase tracking-wide text-helper">Topic</dt><dd className="mt-0.5 text-sm text-ink">{display(entry.values.topic)}</dd></div>
         </dl>
       )}
       {entry && !page.fields.some((item) => item.key === "date") && !entry.values.month && entry.values.date && (
-        <dl className="rounded-lg border border-teal-100 bg-teal-50/40 p-3">
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date</dt><dd>{display(entry.values.date)}</dd></div>
+        <dl className="rounded-xl border border-line-soft bg-mist/50 p-3.5">
+          <div><dt className="text-[11px] font-bold uppercase tracking-wide text-helper">Date</dt><dd className="mt-0.5 text-sm text-ink">{display(entry.values.date)}</dd></div>
         </dl>
       )}
-      {page.fields.filter((field) => psychiatryFieldVisible(field, values)).map((field) => {
-        const additional = field.kind === "diagnosis" && field.optional;
-        if (additional && !shownDiagnosisFields.includes(field.key)) return null;
-        const input = <FormField field={field} value={values[field.key]} roster={roster ?? []} section={section} currentUserId={user?.id}
-          set={(value) => setValues((current) => ({ ...current, [field.key]: value }))} />;
-        return additional ? <fieldset key={field.key} className="space-y-2 rounded-lg border p-3"><legend>{field.label}</legend>
-          {input}
-          <Button type="button" variant="ghost" onClick={() => {
-            setShownDiagnosisFields((current) => current.filter((key) => key !== field.key));
-            setValues((current) => ({ ...current, [field.key]: "" }));
-          }}>Remove diagnosis</Button>
-        </fieldset> : <div key={field.key}>{input}
-          {canAddDiagnosis && field.key === "diagnosis" && nextDiagnosisField &&
-            <Button type="button" variant="outline" className="mt-3" onClick={() => setShownDiagnosisFields((current) => [...current, nextDiagnosisField.key])}>Add another psychiatric diagnosis</Button>}
-        </div>;
-      })}
-      {page.monthly && page.monthly !== "signoff" && <div className="space-y-3">
-        {rows.map((item) => <div key={item.key} className="space-y-2">
-          <MonthlyDiagnosis item={item} mode={page.monthly!} rowDetails={Boolean(page.rowDetails)} onChange={(next) => setRows((current) => current.map((row) => row.key === item.key ? next : row))} />
-          {rows.length > 1 && <Button type="button" variant="ghost" onClick={() => setRows((current) => current.filter((row) => row.key !== item.key))}>Remove diagnosis</Button>}
-        </div>)}
-        <Button type="button" variant="outline" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {page.fields.filter((field) => psychiatryFieldVisible(field, values)).map((field) => {
+          const additional = field.kind === "diagnosis" && field.optional;
+          if (additional && !shownDiagnosisFields.includes(field.key)) return null;
+          const isCompact = compactFieldKeys.has(field.key);
+          const input = <FormField field={field} value={values[field.key]} roster={roster ?? []} section={section} currentUserId={user?.id}
+            set={(value) => setValues((current) => ({ ...current, [field.key]: value }))} />;
+          return additional ? <fieldset key={field.key} className="space-y-3 rounded-xl border border-line-soft bg-mist/40 p-4 sm:col-span-2"><legend className="px-1 text-sm font-semibold text-ink">{field.label}</legend>
+            {input}
+            <Button type="button" variant="ghost" size="sm" className="text-soft-ink hover:bg-white hover:text-terracotta" onClick={() => {
+              setShownDiagnosisFields((current) => current.filter((key) => key !== field.key));
+              setValues((current) => ({ ...current, [field.key]: "" }));
+            }}>Remove diagnosis</Button>
+          </fieldset> : <div key={field.key} className={cn(!isCompact && "sm:col-span-2")}>{input}
+            {canAddDiagnosis && field.key === "diagnosis" && nextDiagnosisField &&
+              <Button type="button" variant="outline" className="mt-3 border-line-soft text-forest hover:bg-mist" onClick={() => setShownDiagnosisFields((current) => [...current, nextDiagnosisField.key])}>Add another psychiatric diagnosis</Button>}
+          </div>;
+        })}
+      </div>
+      {page.monthly && page.monthly !== "signoff" && <div className="space-y-4 border-t border-line-soft pt-5">
+        {rows.map((item, index) => (
+          <MonthlyDiagnosis
+            key={item.key}
+            index={index}
+            item={item}
+            mode={page.monthly!}
+            rowDetails={Boolean(page.rowDetails)}
+            onRemove={rows.length > 1 ? () => setRows((current) => current.filter((row) => row.key !== item.key)) : undefined}
+            onChange={(next) => setRows((current) => current.map((row) => row.key === item.key ? next : row))}
+          />
+        ))}
+        <Button type="button" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
       </div>}
-      <div className="flex gap-2">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
-        <Button type="submit" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
+      <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
+        <Button type="submit" className="bg-forest text-white hover:bg-deep" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
     </form>
   </>;
 }
@@ -542,50 +599,57 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
       : undefined,
   ].filter(Boolean).join(" · ");
   return <><Heading title={psychiatrySessionTitle(entry.values) ?? page.title}
-    action={inReview ? undefined : <div className="flex gap-2"><Button variant="outline" asChild><Link href={entryLink(parentSection(entry.section))}>Back</Link></Button>
-      {canEdit && <Button asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
-    <article className={`${box} max-w-3xl space-y-4`}>
-      {entry.residentName && <p className="font-medium">{entry.residentName}</p>}
-      <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
-      <dl className="grid gap-3 sm:grid-cols-2">
+    action={inReview ? undefined : <div className="flex gap-2"><Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(entry.section))}>Back</Link></Button>
+      {canEdit && <Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
+    <article className={cn(box, "max-w-3xl space-y-5 sm:p-6")}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
+        {entry.residentName ? <p className="font-display text-base font-semibold text-ink">{entry.residentName}</p> : <span />}
+        <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
+      </div>
+      <dl className="grid gap-3 rounded-xl border border-line-soft bg-mist/50 p-4 sm:grid-cols-2">
         {page.fields.map(({ key, label }) => {
           const value = key === "reviewerId" ? (entry.consultantName ?? entry.reviewerName)
             : key === "facultyAttendees" ? entry.facultyAttendeeNames
             : key === "attendees" ? (["comm", "a_cme"].includes(entry.section) ? entry.attendeeNames : entry.pgAttendeeNames)
             : map[key as keyof typeof map];
           const hasValue = Array.isArray(value) ? value.length > 0 : Boolean(value);
-          return hasValue ? <div key={key}><dt className="text-xs font-semibold uppercase text-slate-600">{label}</dt><dd className="whitespace-pre-wrap break-words">{display(value)}</dd></div> : null;
+          return hasValue ? <div key={key} className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(value)}</dd></div> : null;
         })}
         {page.reviewer === "hod" && entry.reviewerName && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">
             {hodReviewerLabel(entry)}
-          </dt><dd className="whitespace-pre-wrap break-words">{display(entry.reviewerName)}</dd></div>
+          </dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.reviewerName)}</dd></div>
         )}
         {entry.consultantName && entry.reviewerName && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">
             {unitChiefReviewerLabel(entry)}
-          </dt><dd className="whitespace-pre-wrap break-words">{display(entry.reviewerName)}</dd></div>
+          </dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.reviewerName)}</dd></div>
         )}
         {previousVerifiedSummary && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Previously verified</dt><dd className="whitespace-pre-wrap break-words">{previousVerifiedSummary}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Previously verified</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{previousVerifiedSummary}</dd></div>
         )}
         {entry.own === false && entry.pgAttendeeNames === undefined && entry.attendeeNames && entry.attendeeNames.length > 0 && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Attended by</dt><dd className="whitespace-pre-wrap break-words">{display(entry.attendeeNames)}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Attended by</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.attendeeNames)}</dd></div>
         )}
         {entry.section === "a_cp" && !entry.values.diagnosis && entry.values.topic && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Diagnosis</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.topic)}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Diagnosis</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.values.topic)}</dd></div>
         )}
         {entry.section === "long" && !entry.values.month && entry.values.admittedAt && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of admission</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.admittedAt)}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Date of admission</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.values.admittedAt)}</dd></div>
         )}
         {entry.section === "long" && !entry.values.month && entry.values.dischargedAt && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date of discharge</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.dischargedAt)}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Date of discharge</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.values.dischargedAt)}</dd></div>
         )}
         {!page.fields.some((item) => item.key === "date") && !entry.values.month && entry.values.date && (
-          <div><dt className="text-xs font-semibold uppercase text-slate-600">Date</dt><dd className="whitespace-pre-wrap break-words">{display(entry.values.date)}</dd></div>
+          <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Date</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.values.date)}</dd></div>
         )}
       </dl>
-      {entry.reviewNote && <p className="rounded-lg bg-amber-50 p-3">{entry.reviewNote}</p>}
+      {entry.reviewNote && (
+        <div className={cn("rounded-xl border p-3.5 text-sm text-ink", entry.status === "rejected" ? "border-terracotta-border bg-terracotta-soft" : "border-ochre-border bg-ochre-soft")}>
+          <p className={cn("text-[11px] font-bold uppercase tracking-[0.1em]", entry.status === "rejected" ? "text-terracotta" : "text-ochre")}>Reviewer comments</p>
+          <p className="mt-1 whitespace-pre-wrap">{entry.reviewNote}</p>
+        </div>
+      )}
       {entry.diagnosisRows?.length > 0 && <Table columns={page.columns} rows={formatMonthlyTableRows(entry.diagnosisRows)} />}
     </article>
   </>;
@@ -600,8 +664,8 @@ function DepartmentSession({ section, id, page }: { section: string; id: number;
       .catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [id, section]);
-  if (error) return <p role="alert">This session is unavailable. <Link className="underline" href={entryLink(section)}>Back</Link></p>;
-  return entry ? <EntryDetails entry={entry} page={page} /> : <p role="status">Loading session…</p>;
+  if (error) return <p role="alert" className="text-sm text-terracotta">This session is unavailable. <Link className="font-semibold text-forest underline" href={entryLink(section)}>Back</Link></p>;
+  return entry ? <EntryDetails entry={entry} page={page} /> : <p role="status" className="text-sm text-helper">Loading session…</p>;
 }
 
 function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
@@ -615,24 +679,87 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
   const academics = records.filter((row) => row.own && ["recorded", "verified"].includes(row.status) &&
     (["a_cp", "a_sem", "a_jc"].includes(row.section) || (row.section === "a_cme" && ["Paper presented", "Poster presented"].includes(String(row.values.role)))));
   const added = records.filter((row) => !row.own && row.section.startsWith("a_"));
-  return <div className="space-y-5">
-    {returnedCount > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-900"><div><p className="font-semibold">{returnedCount} {returnedCount === 1 ? "entry" : "entries"} returned for revision</p><p className="text-sm">Review the consultant’s remarks and resubmit.</p></div><Button variant="outline" asChild><Link href={returnedHref}>Review &amp; resubmit</Link></Button></div>}
-    <section className="grid items-center gap-4 rounded-2xl bg-[#104e4d] p-6 text-white md:grid-cols-[1.3fr_1fr]"><div><p className="text-xs font-semibold uppercase tracking-wide text-teal-100">{department.name}</p>
-      <h1 className="mt-1 text-3xl font-bold text-white">Welcome back, {user?.name}</h1></div>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-white/10 p-4 text-sm">{[["Registration", data.profile.registrationNumber], ["Batch", data.profile.joiningYear], ["Guide", data.profile.mentorName], ["Joined", formatLogbookDate(data.profile.dateOfJoining?.slice(0, 10))]].map(([label, value]) =>
-        <div key={label}><dt className="text-xs uppercase tracking-wide text-teal-100">{label}</dt><dd className="font-semibold">{value || "—"}</dd></div>)}</dl>
+  return <div className="space-y-6">
+    {returnedCount > 0 && (
+      <div className="flex flex-col justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm sm:flex-row sm:items-center">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terracotta text-white">
+            <RotateCcw className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-terracotta">{returnedCount} {returnedCount === 1 ? "entry" : "entries"} returned for revision</p>
+            <p className="text-xs text-soft-ink">Review the consultant’s remarks and resubmit.</p>
+          </div>
+        </div>
+        <Button variant="outline" size="sm" className="shrink-0 border-terracotta-border bg-white text-xs font-semibold text-terracotta hover:bg-terracotta-soft" asChild>
+          <Link href={returnedHref}>Review &amp; resubmit <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Link>
+        </Button>
+      </div>
+    )}
+    <section className="surface-panel overflow-hidden rounded-[22px]">
+      <div className="h-1.5 hero-rule" />
+      <div className="grid items-stretch gap-5 p-4 sm:p-6 md:grid-cols-[1.2fr_1fr] md:gap-6">
+        <div className="flex flex-col justify-center rounded-[20px] border border-line-soft bg-sage p-5 text-ink sm:p-6">
+          <p className="page-eyebrow">{department.name}</p>
+          <h1 className="mt-2 font-display text-2xl font-semibold leading-tight tracking-tight text-ink sm:text-3xl">Welcome back, {user?.name}</h1>
+          <p className="mt-2 text-sm leading-6 text-soft-ink">Your clinical cases, academic sessions, and verification status are summarised here.</p>
+        </div>
+        <div className="min-w-0 overflow-hidden rounded-[20px] border border-line-soft bg-white layer-1">
+          <dl className="grid h-full grid-cols-2 gap-px bg-sage">
+            {[
+              ["Registration", data.profile.registrationNumber],
+              ["Batch", data.profile.joiningYear],
+              ["Guide", data.profile.mentorName],
+              ["Joined", formatLogbookDate(data.profile.dateOfJoining?.slice(0, 10))],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-white p-3.5 sm:p-4">
+                <dt className="text-[10px] font-bold uppercase tracking-[0.14em] text-helper">{label}</dt>
+                <dd className="mt-1 break-words text-sm font-semibold text-ink">{value || "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
     </section>
     <div className="hidden gap-3 md:grid md:grid-cols-3">
-      {[["Add short case", SHORT_CASES_PATH], ["Add long case", entryLink("long")], ["Add C-L month", entryLink("cl")]].map(([title, href]) =>
-        <Link key={href} href={`${href}/new`} className={`${box} flex items-center gap-2 font-semibold text-teal-900 hover:bg-teal-50`}><ClipboardList className="size-5" />{title}</Link>)}
+      {[["Add short case", SHORT_CASES_PATH], ["Add long case", entryLink("long")], ["Add C-L month", entryLink("cl")]].map(([title, href]) => (
+        <Link key={href} href={`${href}/new`} className="surface-interactive hover-elevate flex items-center gap-3 rounded-2xl border border-line-soft bg-white p-4 text-ink shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)] hover:border-forest/40">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-mist text-forest">
+            <ClipboardList className="size-5" aria-hidden="true" />
+          </span>
+          <span className="flex-1 text-sm font-semibold text-ink">{title}</span>
+          <ChevronRight className="size-4 text-helper" aria-hidden="true" />
+        </Link>
+      ))}
     </div>
-    <div className="grid grid-cols-3 gap-2 sm:gap-3">
-      {[["Long cases", records.filter((row) => row.section === "long" && row.own && row.status !== "draft" && row.status !== "rejected").length, null],
-        ["Short cases", short.filter((row) => row.status !== "rejected").length, config?.requiredCases], ["Academics presented", academics.length, config?.requiredAcademic]].map(([title, count, target]) =>
-        <section className={cn(box, "p-3 sm:p-5")} key={title}><p className="text-xs font-semibold uppercase tracking-wide text-slate-600">{title}</p><p className="mt-1 text-2xl font-bold sm:text-3xl">{count}</p>
-          {typeof target === "number" && target > 0 && <><progress className="h-2 w-full accent-teal-700" value={Number(count)} max={target} aria-label={`${title} progress`} /><p className="text-xs text-slate-600">{count} of {target}</p></>}</section>)}
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {[
+        ["Long cases", records.filter((row) => row.section === "long" && row.own && row.status !== "draft" && row.status !== "rejected").length, null],
+        ["Short cases", short.filter((row) => row.status !== "rejected").length, config?.requiredCases],
+        ["Academics presented", academics.length, config?.requiredAcademic],
+      ].map(([title, count, target]) => {
+        const hasTarget = typeof target === "number" && target > 0;
+        const percent = hasTarget ? Math.min(100, Math.max(0, Math.round((Number(count) / target) * 100))) : 0;
+        return (
+          <section className={cn(box, "flex flex-col justify-between p-4 sm:p-5")} key={String(title)}>
+            <div>
+              <p className="metric-label">{title}</p>
+              <p className="metric-value mt-2">{count}</p>
+            </div>
+            {hasTarget && (
+              <div className="mt-4 space-y-1.5">
+                <Progress value={percent} aria-label={`${title} progress`} />
+                <p className="text-xs text-helper">{count} of {target}</p>
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
-    <section className="space-y-3"><h2 className="text-lg font-semibold">Added to your logbook by others</h2><Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, ...(psychiatrySessionTitle(row.values) ? { topic: psychiatrySessionTitle(row.values) } : {}), id: row.id, status: row.status, shared: true }))} /></section>
+    <section className="space-y-3">
+      <h2 className="font-display text-lg font-semibold text-ink">Added to your logbook by others</h2>
+      <Table columns={[["date", "Date"], ["topic", "Session"], ["status", "Status"]]} rows={added.map((row) => ({ ...row.values, ...(psychiatrySessionTitle(row.values) ? { topic: psychiatrySessionTitle(row.values) } : {}), id: row.id, status: row.status, shared: true }))} />
+    </section>
   </div>;
 }
 
@@ -643,6 +770,7 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
   const [postingError, setPostingError] = useState(false);
   const [thesis, setThesis] = useState<Thesis | null>(null);
   const [thesisState, setThesisState] = useState<"loading" | "loaded" | "error">("loading");
+  const [summaryTab, setSummaryTab] = useState<"all" | "short-cases" | "sections" | "postings">("all");
   useEffect(() => {
     const controller = new AbortController();
     apiGet<{ data: Thesis | null }>(`/api/students/${studentId}/thesis`, { signal: controller.signal })
@@ -671,39 +799,79 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
     ["Thesis", thesisState === "error" ? "Unable to load thesis" : thesisState === "loading" ? "Loading…" : thesis ? thesis.finalSubmissionStatus === "approved" ? "Final submission approved" : thesis.midTermStatus === "approved" ? "Mid-term approved" : thesis.iecClearanceDate ? "IEC clearance recorded" : `Protocol ${thesis.protocolStatus}` : "—"],
     ["Other achievements", count("ach")],
   ];
-  return <><Heading title="Summary · Clinical works" action={<Button className="print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
-    <p className="mb-5 font-medium">{user?.name} · {department.name}{data.profile?.collegeName && <> · {data.profile.collegeName}</>}</p>
-    <dl className={`${box} max-w-3xl divide-y divide-teal-100`}>{lines.map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-3"><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
-    <div className="mt-8 space-y-6">
-      <section aria-label="Short case details" className="space-y-3"><h2 className="text-xl font-semibold">Short case details</h2>
-        {shortCases.length === 0 && <p>No short cases to print.</p>}
+  const metricGroups: Array<{ title: string; items: Array<[string, number | string]>; span?: boolean }> = [
+    { title: "Clinical volume", items: [lines[0], lines[1], lines[2], lines[3], lines[8], lines[9], lines[10], lines[13]] },
+    { title: "Academics & teaching", items: [lines[4], lines[5], lines[6], lines[7], lines[11], lines[12], lines[14], lines[16]] },
+    { title: "Research, outreach & milestones", items: [lines[15], lines[17], lines[18], lines[19]], span: true },
+  ];
+  return <><Heading title="Summary · Clinical works" help="Resident logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
+    <p className="mb-5 text-sm font-medium text-soft-ink">{user?.name} · {department.name}{data.profile?.collegeName && <> · {data.profile.collegeName}</>}</p>
+    <div className="grid gap-4 md:grid-cols-2">
+      {metricGroups.map((group) => (
+        <section key={group.title} className={cn(box, "space-y-3", group.span && "md:col-span-2")}>
+          <h2 className="font-display text-base font-semibold text-ink">{group.title}</h2>
+          <dl className={cn("divide-y divide-line-soft/60", group.span && "md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0")}>
+            {group.items.map(([label, value]) => (
+              <div key={label} className={cn("flex items-baseline justify-between gap-3 py-2.5 text-sm", group.span && "md:border-b md:border-line-soft/60")}>
+                <dt className="text-soft-ink">{label}</dt>
+                <dd className="font-semibold tabular-nums text-ink">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+    <div className="mt-6 inline-flex flex-wrap rounded-xl border border-line-soft bg-white p-1 print:hidden" role="tablist" aria-label="Summary sections">
+      {([
+        ["all", "All"],
+        ["short-cases", "Short cases"],
+        ["sections", "Clinical & academics"],
+        ["postings", "Postings"],
+      ] as const).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={summaryTab === key}
+          onClick={() => setSummaryTab(key)}
+          className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", summaryTab === key ? "bg-forest text-white" : "text-soft-ink hover:bg-mist hover:text-forest")}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+    <div className="mt-6 space-y-6">
+      <section aria-label="Short case details" className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "short-cases" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Short case details</h2>
+        {shortCases.length === 0 && <p className="text-sm text-helper">No short cases to print.</p>}
         {shortCases.map((row) => <article className={`${box} break-inside-avoid space-y-2`} key={row.id}>
-          <h3 className="font-semibold">{row.diagnosisFinal}</h3><p>{row.date} · {row.status}</p>
+          <h3 className="font-semibold text-ink">{row.diagnosisFinal}</h3><p className="text-xs font-medium text-helper">{row.date} · {row.status}</p>
           <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.customFields?.psychiatryConsultantName ?? row.supervisorName],
             ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", formatShortCaseChips(row.customFields?.psychiatryTags)], ["Activities", formatShortCaseChips(row.customFields?.psychiatryActivities)],
             ["Medical diagnosis", row.customFields?.psychiatryMedicalDiagnosis], ["Management plan (earlier entry)", row.managementPlan], ["Management / learning outcome", row.learningPoints]]} />
         </article>)}
       </section>
-      {Object.entries(psychiatryPages).map(([section, page]) => {
-        const entries = valid.filter((row) => row.section === section);
-        if (!entries.length) return null;
-        const title = section.startsWith("psy-") ? `Clinical psychology · ${page.title}` : page.title;
-        return <section key={section} aria-label={title} className="space-y-3"><h2 className="text-xl font-semibold">{title}</h2>
-          {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
-            <p className="font-semibold">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
-            {page.shared && <p>{display(entryRow(row, page).role)}</p>}
-            <ReportFields fields={reportEntryFields(row, page)} />
-            {formatMonthlyTableRows(row.diagnosisRows ?? []).map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t pt-2">
-              <ReportFields fields={page.columns.map(([key, label]) => [label, diagnosisRow[key as keyof typeof diagnosisRow]])} />
-            </div>)}
-          </article>)}
-        </section>;
-      })}
-      <section className="space-y-3"><h2 className="text-xl font-semibold">Postings</h2>
-        {postingError ? <p role="alert">Unable to load postings. Reload before printing.</p> : !postingRows ? <p role="status">Loading postings…</p> :
-          <div className="space-y-3">{postingRows.length === 0 && <p>No postings to print.</p>}
+      <div className={cn("space-y-6", summaryTab !== "all" && summaryTab !== "sections" && "hidden print:block")}>
+        {Object.entries(psychiatryPages).map(([section, page]) => {
+          const entries = valid.filter((row) => row.section === section);
+          if (!entries.length) return null;
+          const title = section.startsWith("psy-") ? `Clinical psychology · ${page.title}` : page.title;
+          return <section key={section} aria-label={title} className="space-y-3"><h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
+            {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
+              <p className="font-semibold text-ink">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
+              {page.shared && <p className="text-sm font-medium text-forest">{display(entryRow(row, page).role)}</p>}
+              <ReportFields fields={reportEntryFields(row, page)} />
+              {formatMonthlyTableRows(row.diagnosisRows ?? []).map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t border-line-soft pt-2">
+                <ReportFields fields={page.columns.map(([key, label]) => [label, diagnosisRow[key as keyof typeof diagnosisRow]])} />
+              </div>)}
+            </article>)}
+          </section>;
+        })}
+      </div>
+      <section className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "postings" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Postings</h2>
+        {postingError ? <p role="alert" className="text-sm text-terracotta">Unable to load postings. Reload before printing.</p> : !postingRows ? <p role="status" className="text-sm text-helper">Loading postings…</p> :
+          <div className="space-y-3">{postingRows.length === 0 && <p className="text-sm text-helper">No postings to print.</p>}
             {postingRows.map((row) => <article key={row.id} className={`${box} break-inside-avoid`}>
-              <h3 className="font-semibold">{postings.find(({ value }) => value === row.ward)?.name ?? row.ward}</h3>
+              <h3 className="font-semibold text-ink">{postings.find(({ value }) => value === row.ward)?.name ?? row.ward}</h3>
               <ReportFields fields={[["Start date", row.startDate], ["End date", row.endDate], ["Consultant", row.supervisorName], ["Status", row.status]]} />
             </article>)}
           </div>}
@@ -742,8 +910,8 @@ function reportEntryFields(row: Entry, page: PsychiatryPage): Array<[string, unk
 }
 
 function ReportFields({ fields }: { fields: Array<[string, unknown]> }) {
-  return <dl className="grid gap-2 sm:grid-cols-2">{fields.filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length > 0))
-    .map(([label, value]) => <div className="min-w-0 break-words" key={label}><dt className="text-sm font-semibold">{label}</dt><dd className="whitespace-pre-wrap">{display(value)}</dd></div>)}</dl>;
+  return <dl className="grid gap-2.5 sm:grid-cols-2">{fields.filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length > 0))
+    .map(([label, value]) => <div className="min-w-0 break-words" key={label}><dt className="text-xs font-bold uppercase tracking-wide text-helper">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap text-sm text-ink">{display(value)}</dd></div>)}</dl>;
 }
 
 function iconFor(section: string) {
@@ -756,7 +924,7 @@ function iconFor(section: string) {
   return FileText;
 }
 
-export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: () => void; accessNotice?: React.ReactNode }) {
+export function PsychiatryWorkspace({ onSignOut, accessNotice, demoBanner }: { onSignOut: () => void; accessNotice?: ReactNode; demoBanner?: ReactNode }) {
   const [location, navigate] = useLocation();
   const user = useCurrentUser();
   const { department } = useDepartment();
@@ -767,6 +935,13 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
   const [notifications, setNotifications] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [section = "home", action, extra] = location.startsWith(`${PSYCHIATRY_BASE}/`) ? location.slice(PSYCHIATRY_BASE.length + 1).split("/") : [];
+  const activeSectionKey = parentSection(section);
+  const activeGroupLabel = psychiatryNavigation.find((group) => group.links.some(([key]) => key === activeSectionKey))?.label ?? psychiatryNavigation[0].label;
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({ [activeGroupLabel]: true }));
+
+  useEffect(() => {
+    setOpenGroups((prev) => (prev[activeGroupLabel] ? prev : { ...prev, [activeGroupLabel]: true }));
+  }, [activeGroupLabel]);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!studentId) return;
@@ -794,23 +969,23 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
   }
 
   function content() {
-    if (!studentId) return <p role="alert">An active resident profile is required.</p>;
+    if (!studentId) return <p role="alert" className="text-sm text-terracotta">An active resident profile is required.</p>;
     if (section === "short-cases") return <PsychiatryShortCasesPage key={location} mode={action === "new" ? "add" : extra === "edit" ? "edit" : "list"} entryId={Number(action)} onSave={() => void refresh()} />;
     if (section === "postings") return <PostingsPage />;
-    if (error) return <div className={box}><p role="alert">{error}</p><Button className="mt-3" variant="outline" onClick={() => void refresh()}>Try again</Button></div>;
-    if (!bundle) return <p role="status">Loading your Psychiatry logbook…</p>;
+    if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => void refresh()}>Try again</Button></div>;
+    if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
     const { records, data } = bundle;
     if (section === "home") return <HomePage records={records} data={data} />;
     if (section === "summary") return <Summary records={records} data={data} studentId={studentId} />;
     if (section === "psy") return <><Heading title="Clinical psychology" /><div className="space-y-6">{(["psy-intervention", "psy-assessment", "psy-month"] as const).map((key) => <WorkList key={key} section={key} page={key === "psy-month" ? { ...psychiatryPages[key], title: "Monthly sign-off" } : psychiatryPages[key]} records={records.filter((entry) => entry.section === key)} />)}</div></>;
     const page = psychiatryPages[section];
-    if (!Object.hasOwn(psychiatryPages, section) || !page) return <p role="alert">This Psychiatry page was not found. <Link href={entryLink("home")} className="underline">Go to Home</Link></p>;
+    if (!Object.hasOwn(psychiatryPages, section) || !page) return <p role="alert" className="text-sm text-ink">This Psychiatry page was not found. <Link href={entryLink("home")} className="font-semibold text-forest underline">Go to Home</Link></p>;
     const list = records.filter((entry) => entry.section === section);
     if (action === "new") return <EntryForm key={location} section={section} page={page} existing={list} onSaved={saved} />;
     if (action) {
       const record = list.find((entry) => entry.id === Number(action));
       if (!record && page.shared && /^\d+$/.test(action)) return <DepartmentSession key={location} section={section} id={Number(action)} page={page} />;
-      if (!record) return <p role="alert">This entry is unavailable. <Link className="underline" href={entryLink(parentSection(section))}>Back</Link></p>;
+      if (!record) return <p role="alert" className="text-sm text-ink">This entry is unavailable. <Link className="font-semibold text-forest underline" href={entryLink(parentSection(section))}>Back</Link></p>;
       if (extra === "edit" && canEditEntry(record, page)) return <EntryForm key={location} section={section} page={page} entry={record} existing={list} onSaved={saved} />;
       return <EntryDetails entry={record} page={page} />;
     }
@@ -820,50 +995,106 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice }: { onSignOut: ()
   const returned = bundle?.records.filter((row) => row.own && row.status === "rejected") ?? [];
   const returnedShort = bundle?.data.caseLogs.filter((row) => isPsychiatryShortCase(row) && row.status === "rejected") ?? [];
   const notificationCount = returned.length + returnedShort.length;
-  return <div className="mobile-psychiatry min-h-screen bg-[#edf8f4] text-slate-900" style={{ backgroundImage: "linear-gradient(#cde5df 1px, transparent 1px), linear-gradient(90deg, #cde5df 1px, transparent 1px)", backgroundSize: "28px 28px" }}>
-    {menu && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" aria-hidden="true" onClick={() => setMenu(false)} />}
-    <aside className={`${menu ? "flex" : "hidden"} fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-teal-100 bg-white lg:flex print:hidden`}>
-      <div className="flex items-center gap-3 border-b border-teal-100 p-5"><span className="rounded-xl bg-teal-600 p-2.5 text-white"><ClipboardList className="size-5" /></span>
-        <div className="flex-1"><p className="font-bold">E-Logbook</p><p className="text-xs text-slate-600">Clinical training records</p></div>
-        <button type="button" className="lg:hidden" aria-label="Close menu" onClick={() => setMenu(false)}><X className="size-5" /></button>
+  return <div className="mobile-psychiatry min-h-screen bg-background text-ink">
+    {menu && <div className="fixed inset-0 z-20 bg-scrim backdrop-blur-[2px] lg:hidden" aria-hidden="true" onClick={() => setMenu(false)} />}
+    <aside className={`${menu ? "flex" : "hidden"} fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-line-soft bg-white/95 backdrop-blur-sm lg:flex print:hidden`}>
+      <div className="flex items-center gap-3 border-b border-line-soft px-4 py-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-forest text-white shadow-sm">
+          <BookOpenCheck className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-base font-bold text-ink">E-Logbook</p>
+          <p className="text-xs text-helper">Clinical training records</p>
+        </div>
+        <button type="button" className="grid min-h-10 min-w-10 place-items-center rounded-xl text-forest hover:bg-mist lg:hidden" aria-label="Close menu" onClick={() => setMenu(false)}><X className="size-5" aria-hidden="true" /></button>
       </div>
-      <nav aria-label="Psychiatry logbook" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {psychiatryNavigation.map((group) => <div key={group.label}><p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-slate-600">{group.label}</p>
-          {group.links.map(([key, label, badge]) => { const Icon = iconFor(key); const active = parentSection(section) === key;
-            return <Link key={key} href={entryLink(key)} aria-current={active ? "page" : undefined} className={`flex items-center gap-3 rounded-lg px-2 py-2 text-sm ${active ? "bg-[#116f68] font-semibold text-white" : "text-slate-800 hover:bg-teal-50"}`}>
-              <Icon className="size-4 shrink-0" /><span className="flex-1">{label}</span>{badge && <span className="rounded-full bg-amber-100 px-2 text-xs text-amber-900">New</span>}
-            </Link>;
-          })}
-        </div>)}
+      <nav aria-label="Psychiatry logbook" className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
+        {psychiatryNavigation.map((group) => {
+          const isOpen = Boolean(openGroups[group.label]);
+          return (
+            <div key={group.label} className="space-y-1">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenGroups((prev) => ({ ...prev, [group.label]: !isOpen }))}
+                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[11px] font-bold uppercase tracking-[0.14em] text-helper transition-colors hover:bg-mist hover:text-forest"
+              >
+                <span>{group.label}</span>
+                <ChevronDown className={cn("size-4 transition-transform duration-200", isOpen ? "rotate-0" : "-rotate-90")} aria-hidden="true" />
+              </button>
+              {isOpen && (
+                <div className="space-y-0.5 pb-2">
+                  {group.links.map(([key, label]) => {
+                    const Icon = iconFor(key);
+                    const active = activeSectionKey === key;
+                    return (
+                      <Link
+                        key={key}
+                        href={entryLink(key)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
+                          active ? "bg-forest font-semibold text-white shadow-sm" : "text-soft-ink hover:bg-mist hover:text-forest"
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </nav>
-      <div className="flex items-center justify-between gap-2 border-t border-teal-100 px-4 py-3"><Link className="rounded-md hover:underline" href="/profile"><p className="text-sm font-semibold">{user?.name}</p><p className="text-xs text-slate-600">Resident</p></Link>
-        <div className="flex items-center gap-3"><Link href="/cases/legacy" aria-label="Older case records" title="Older case records" className="inline-flex min-h-11 min-w-11 items-center justify-center"><BookOpen className="size-4" /></Link>
-          <button type="button" aria-label="Sign out" className="inline-flex min-h-11 min-w-11 items-center justify-center" onClick={onSignOut}><LogOut className="size-4" /></button></div></div>
+      <div className="border-t border-line-soft p-3">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-line-soft bg-mist/60 px-3 py-2.5">
+          <Link className="min-w-0 flex-1 rounded-md hover:underline" href="/profile">
+            <p className="truncate text-sm font-semibold text-ink">{user?.name}</p>
+            <p className="text-xs text-helper">Resident</p>
+          </Link>
+          <div className="flex items-center gap-1">
+            <Link href="/cases/legacy" aria-label="Older case records" title="Older case records" className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-soft-ink transition-colors hover:bg-white hover:text-forest"><BookOpen className="size-4" aria-hidden="true" /></Link>
+            <button type="button" aria-label="Sign out" className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-soft-ink transition-colors hover:bg-white hover:text-forest" onClick={onSignOut}><LogOut className="size-4" aria-hidden="true" /></button>
+          </div>
+        </div>
+      </div>
     </aside>
     <div className="lg:ml-64 print:m-0">
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-teal-100 bg-white px-5 py-3 print:hidden">
-        <div className="flex items-center gap-3"><button className="inline-flex min-h-11 min-w-11 items-center justify-center lg:hidden" type="button" aria-label="Open menu" onClick={() => setMenu(true)}><Menu className="size-5" /></button>
-          <div><p className="font-semibold">{department.name.toLowerCase().startsWith("department of") ? department.name : `Department of ${department.name}`}</p><p className="text-xs text-slate-600">Resident workspace</p></div>
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line-soft bg-white/90 px-4 py-3 backdrop-blur-xl md:px-6 print:hidden">
+        <div className="flex min-w-0 items-center gap-3">
+          <button className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line-soft bg-white text-forest hover:bg-mist lg:hidden" type="button" aria-label="Open menu" onClick={() => setMenu(true)}><Menu className="size-5" aria-hidden="true" /></button>
+          <div className="hidden h-6 w-px bg-sage lg:block" />
+          <div className="min-w-0">
+            <p className="truncate font-display text-base font-bold text-ink">{department.name.toLowerCase().startsWith("department of") ? department.name : `Department of ${department.name}`}</p>
+            <p className="text-xs font-medium text-helper">Resident workspace</p>
+          </div>
         </div>
-        <div className="relative flex items-center gap-2"><Button variant="outline" asChild><Link href={entryLink("summary")}><Printer className="size-4" />Print</Link></Button>
-          <Button variant="outline" aria-label="Notifications" aria-expanded={notifications} onClick={() => setNotifications(!notifications)}><Bell className="size-4" />{notificationCount > 0 && <span>{notificationCount}</span>}</Button>
+        <div className="relative flex items-center gap-2">
+          <Button variant="outline" size="sm" className="border-line-soft bg-white text-forest hover:bg-mist" asChild><Link href={entryLink("summary")}><Printer className="size-4" aria-hidden="true" /><span>Print</span></Link></Button>
+          <Button variant="outline" size="sm" className="relative border-line-soft bg-white text-forest hover:bg-mist" aria-label="Notifications" aria-expanded={notifications} onClick={() => setNotifications(!notifications)}>
+            <Bell className="size-4" aria-hidden="true" />
+            {notificationCount > 0 && <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-bold text-white">{notificationCount}</span>}
+          </Button>
           {notifications && <>
             <div className="fixed inset-0 z-20" aria-hidden="true" onClick={() => setNotifications(false)} />
-            <div className="absolute right-0 top-11 z-30 w-72 rounded-lg border bg-white p-4 shadow-lg"><p className="mb-2 font-semibold">Notifications</p>
-              {returned.map((row) => <Link key={row.id} className="block py-1 text-sm text-teal-900 underline" href={`${entryLink(row.section)}/${row.id}`}>{psychiatryPages[row.section]?.title} entry returned</Link>)}
-              {returnedShort.map((row) => <Link key={`short-${row.id}`} className="block py-1 text-sm text-teal-900 underline" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>Short case returned</Link>)}
-              {!notificationCount && <p className="text-sm text-slate-600">No returned entries.</p>}
+            <div className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line-soft bg-white p-4 shadow-[0_20px_50px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)]">
+              <p className="mb-2 font-display text-sm font-bold text-ink">Notifications</p>
+              {returned.map((row) => <Link key={row.id} className="block rounded-lg px-2 py-1.5 text-sm font-medium text-forest transition-colors hover:bg-mist" href={`${entryLink(row.section)}/${row.id}`}>{psychiatryPages[row.section]?.title} entry returned</Link>)}
+              {returnedShort.map((row) => <Link key={`short-${row.id}`} className="block rounded-lg px-2 py-1.5 text-sm font-medium text-forest transition-colors hover:bg-mist" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>Short case returned</Link>)}
+              {!notificationCount && <p className="text-sm text-helper">No returned entries.</p>}
             </div>
           </>}
         </div>
       </header>
-      <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{accessNotice}{content()}</main>
-      {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-teal-100 bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
-        <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Home className="size-5" />Home</Link>
-        <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Stethoscope className="size-5" />Short cases</Link>
-        <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><span className="grid size-10 place-items-center rounded-2xl bg-teal-700 text-white"><Plus className="size-5" /></span>Add</button>
-        <Link href={entryLink("summary")} aria-current={section === "summary" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><ChartNoAxesCombined className="size-5" />Summary</Link>
-        <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-teal-800"><Menu className="size-5" />More</button>
+      <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{demoBanner && <div className="print:hidden">{demoBanner}</div>}{accessNotice}{content()}</main>
+      {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-line-soft bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden">
+        <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><Home className="size-5" aria-hidden="true" />Home</Link>
+        <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><Stethoscope className="size-5" aria-hidden="true" />Short cases</Link>
+        <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-forest"><span className="grid size-10 place-items-center rounded-2xl bg-forest text-white shadow-sm"><Plus className="size-5" aria-hidden="true" /></span>Add</button>
+        <Link href={entryLink("summary")} aria-current={section === "summary" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><ChartNoAxesCombined className="size-5" aria-hidden="true" />Summary</Link>
+        <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink"><Menu className="size-5" aria-hidden="true" />More</button>
       </nav>}
       <PsychiatryAddSheet open={addOpen} onOpenChange={setAddOpen} iconFor={iconFor} />
     </div>
@@ -916,36 +1147,53 @@ export function PsychiatryReviewPage() {
     setComment("");
     setSelected(row);
   };
-  return <div className="space-y-4" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" />
+  return <div className="space-y-5" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" help="Faculty & HOD review" />
     {user?.role === "hod" && <UnitChiefsPanel />}
-    {error && !selected && <div role="alert" className="flex flex-wrap items-center gap-3 text-rose-800"><span>{error}</span>{!rows && <Button type="button" variant="outline" size="sm" onClick={() => void loadReviews()}>Retry</Button>}</div>}
-    <div className="flex gap-2">{[[false, "Pending"], [true, "History"]].map(([view, title]) => <Button key={String(view)} variant={history === view ? "default" : "outline"} disabled={busy} onClick={() => {
-      if (history !== view) { setHistory(Boolean(view)); setSelected(null); }
-    }}>{title}</Button>)}</div>
-    {!rows && !error && <p role="status">Loading reviews…</p>}
-    {rows?.length === 0 && <p className={box}>{history ? "No review history yet." : "No pending reviews."}</p>}
-    {rows && rows.length > 0 && <ul className="space-y-3">{rows.map((row) => <li key={row.id} className={`${box} flex flex-wrap items-center justify-between gap-3`}>
-      <div className="min-w-0 break-words"><h2 className="font-semibold">{psychiatryPages[row.section]?.title}</h2>
-        <p className="text-sm">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3"><Flag status={row.status} />
-        <Button className="min-h-11" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
-      </div>
-    </li>)}</ul>}
+    {error && !selected && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{!rows && <Button type="button" variant="outline" size="sm" onClick={() => void loadReviews()}>Retry</Button>}</div>}
+    <div className="inline-flex rounded-xl border border-line-soft bg-white p-1">
+      {([[false, "Pending"], [true, "History"]] as const).map(([view, title]) => (
+        <button
+          key={String(view)}
+          type="button"
+          disabled={busy}
+          onClick={() => { if (history !== view) { setHistory(view); setSelected(null); } }}
+          className={cn("rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors disabled:opacity-50", history === view ? "bg-forest text-white" : "text-soft-ink hover:bg-mist hover:text-forest")}
+        >
+          {title}
+        </button>
+      ))}
+    </div>
+    {!rows && !error && <p role="status" className="text-sm text-helper">Loading reviews…</p>}
+    {rows?.length === 0 && <p className={cn(box, "text-sm text-helper")}>{history ? "No review history yet." : "No pending reviews."}</p>}
+    {rows && rows.length > 0 && <ul className="space-y-3">{rows.map((row) => {
+      const page = psychiatryPages[row.section];
+      return <li key={row.id} className={cn(box, "flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5")}>
+        <div className="min-w-0 space-y-1 break-words">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-base font-semibold text-ink">{page?.title}</h2>
+          </div>
+          <p className="text-sm text-helper">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Flag status={row.status} monthly={Boolean(page?.monthly)} shared={page?.shared} />
+          <Button className="min-h-10 border-line-soft text-forest hover:bg-mist" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
+        </div>
+      </li>;
+    })}</ul>}
     <Dialog open={Boolean(selected && reviewPage)} onOpenChange={(open) => { if (!open && !busy) setSelected(null); }}>
-      <DialogContent className="max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden" onCloseAutoFocus={(event) => {
+      <DialogContent className="max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border-line-soft bg-white" onCloseAutoFocus={(event) => {
         event.preventDefault();
         (reviewTrigger.current?.isConnected ? reviewTrigger.current : queue.current)?.focus();
       }}>
-        <DialogTitle>{history ? "Review history" : "Review Psychiatry entry"}</DialogTitle>
-        <DialogDescription>{selected?.residentName}{reviewPage && ` · ${reviewPage.title}`}</DialogDescription>
-        {selected && reviewPage && <div className="min-w-0 overflow-y-auto"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
-        {reviewPage && (history ? <Button variant="outline" onClick={() => setSelected(null)}>Close</Button> : <div className="space-y-3 border-t pt-3">
-          {error && <p role="alert" className="text-rose-800">{error}</p>}
-          {!reviewPage.noComment && <label className="block space-y-2">Review comments<Textarea maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
+        <DialogTitle className="font-display text-xl text-ink">{history ? "Review history" : "Review Psychiatry entry"}</DialogTitle>
+        <DialogDescription className="text-sm text-helper">{selected?.residentName}{reviewPage && ` · ${reviewPage.title}`}</DialogDescription>
+        {selected && reviewPage && <div className="min-w-0 overflow-y-auto pr-1"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
+        {reviewPage && (history ? <div className="border-t border-line-soft pt-3"><Button variant="outline" className="border-line-soft text-forest hover:bg-mist" onClick={() => setSelected(null)}>Close</Button></div> : <div className="space-y-3 border-t border-line-soft pt-4">
+          {error && <p role="alert" className="text-sm text-terracotta">{error}</p>}
+          {!reviewPage.noComment && <label className="block space-y-1.5 text-sm font-medium text-ink"><span>Review comments</span><Textarea className={inputStyle} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
           <div className="psychiatry-review-actions flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
-            <Button disabled={busy} variant="outline" onClick={() => void review("rejected")}>Return</Button>
+            <Button className="bg-forest text-white hover:bg-deep" disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
+            <Button disabled={busy} variant="outline" className="border-terracotta-border text-terracotta hover:bg-terracotta-soft" onClick={() => void review("rejected")}>Return</Button>
           </div>
         </div>)}
       </DialogContent>
