@@ -4,7 +4,7 @@
 Update the Forensic Medicine department to remove clinical cases/procedures/clinical work, restrict logging to the 8 requested Forensic items (autopsies, scene examination, 3 lab/bureau postings, interdepartmental, workshop/conferences/CME, and summary), and add a config-driven monthly student assessment (criteria A–I on a 0–4 scale).
 
 ## Plan reference
-Unplanned (not roadmap-driven; `AGENTS.md §14.7`) — requested directly by the developer for the Forensic Medicine department with 3 uploaded handwritten/printed reference sheets (`forensic_department_elogbook_updates`, base commit `f97d41c`). Detailed numbered plan in `.ai-state/PLAN.md`.
+Unplanned (not roadmap-driven; `AGENTS.md §14.7`) — requested directly by the developer for the Forensic Medicine department with 3 uploaded handwritten/printed reference sheets (`forensic_department_elogbook_updates`, base commit `f97d41c`). The [detailed numbered plan](docs/FORENSIC_MEDICINE_PLAN.md) is available in this branch. Copy it to the ignored `.ai-state/PLAN.md` when preparing an approved execution worktree.
 
 ## MASTER_PLAN.md update
 - None — repo has no `MASTER_PLAN.md` (`AGENTS.md §14.7`).
