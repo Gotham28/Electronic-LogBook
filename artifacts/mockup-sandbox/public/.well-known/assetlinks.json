@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "sha256_cert_fingerprints": [
+        "78:26:D9:6C:DE:21:C1:A6:B5:27:3B:EE:52:AD:A6:C9:EC:04:97:78:86:DB:89:BD:2A:71:84:14:D3:58:7F:3D"
+      ],
+      "package_name": "com.gothoslabs.elogbook.dev"
+    }
+  }
+]
