@@ -1,7 +1,8 @@
-import { db, departmentsTable, departmentConfigsTable, departmentLogbookSectionsTable, departmentCatalogTable } from "@workspace/db";
+import { db, departmentsTable, departmentConfigsTable, departmentLogbookSectionsTable, departmentCatalogTable,
+  departmentLabelOverridesTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { physiologyLogbook, forensicLogbook, defaultLogbookCategories, logbookSectionSettingsSchema,
-  type AcademicLogbookProfile, type ManagedLogbookSection } from "@workspace/api-zod";
+import { physiologyLogbook, forensicLogbook, defaultLogbookCategories, logbookSectionSettingsSchema, resolveDepartmentLabel,
+  type AcademicLogbookCategory, type AcademicLogbookProfile, type ManagedLogbookSection } from "@workspace/api-zod";
 
 // Specialty-specific content is declarative configuration. Resolve the real
 // department, so test departments inherit exactly the same forms and validation.
@@ -17,8 +18,8 @@ export function academicLogbookForDepartment(config: { academicLogbookProfile?: 
 export async function getLogbookSectionConfiguration(configSourceId: number, database: Pick<typeof db, "select"> = db) {
   const [[department], [config], overrides, catalog] = await Promise.all([
     database.select({ id: departmentsTable.id }).from(departmentsTable).where(eq(departmentsTable.id, configSourceId)).limit(1),
-    database.select({ academicLogbookProfile: departmentConfigsTable.academicLogbookProfile }).from(departmentConfigsTable)
-      .where(eq(departmentConfigsTable.departmentId, configSourceId)).limit(1),
+    database.select({ academicLogbookProfile: departmentConfigsTable.academicLogbookProfile, enabledFeatures: departmentConfigsTable.enabledFeatures })
+      .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configSourceId)).limit(1),
     database.select().from(departmentLogbookSectionsTable).where(eq(departmentLogbookSectionsTable.departmentId, configSourceId)),
     database.select().from(departmentCatalogTable).where(and(eq(departmentCatalogTable.departmentId, configSourceId), eq(departmentCatalogTable.kind, "academic"))),
   ]);
@@ -40,12 +41,30 @@ export async function getLogbookSectionConfiguration(configSourceId: number, dat
     if (index === -1) sections.push(section); else sections[index] = section;
   }
   sections.sort((a, b) => a.sortOrder - b.sortOrder || a.value.localeCompare(b.value));
-  return { base, overrides, catalog, sections, categories };
+  return { base, overrides, catalog, sections, categories, features: config?.enabledFeatures ?? {} };
+}
+
+// A logbook built from a department's own sections replaces the menu with its groups. A department
+// that sets logbookRelatedPages links its record pages from those groups, as built-in profiles do.
+async function linkRecordPages(configSourceId: number, categories: AcademicLogbookCategory[], features: Record<string, unknown>) {
+  const labelRows = await db.select({ key: departmentLabelOverridesTable.key, value: departmentLabelOverridesTable.value })
+    .from(departmentLabelOverridesTable).where(eq(departmentLabelOverridesTable.departmentId, configSourceId));
+  const labels = Object.fromEntries(labelRows.map((row) => [row.key, row.value]));
+  const pages: Record<string, AcademicLogbookCategory["relatedPages"]> = {
+    "practicals-postings": features.hidePostings ? undefined : [{ title: resolveDepartmentLabel("nav.postings", labels), href: "/postings" }],
+    "research-events": [{ title: "Thesis", href: "/thesis" },
+      ...(features.attendedConferences ? [{ title: "CME and Conferences", href: "/conferences" }] : [])],
+    "assessments-appraisal": [{ title: "Assessments", href: "/assessments" }],
+  };
+  for (const category of categories) {
+    if (pages[category.id]) category.relatedPages = pages[category.id];
+  }
 }
 
 export async function getAcademicLogbook(configSourceId: number): Promise<AcademicLogbookProfile | null> {
-  const { base, overrides, catalog, sections, categories } = await getLogbookSectionConfiguration(configSourceId);
+  const { base, overrides, catalog, sections, categories, features } = await getLogbookSectionConfiguration(configSourceId);
   if (!overrides.length) return base;
+  if (!base && features.logbookRelatedPages) await linkRecordPages(configSourceId, categories, features);
   for (const category of categories) category.sectionValues = sections.filter((section) => section.categoryId === category.id).map((section) => section.value);
   // Keep existing generic academic options reachable when a department first adds a structured logbook.
   if (!base) categories[0].sectionValues.push(...catalog.filter((item) => !sections.some((section) => section.value === item.value)).map((item) => item.value));

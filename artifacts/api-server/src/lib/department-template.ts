@@ -2,15 +2,30 @@ import { z } from "zod";
 import { and, eq, sql } from "drizzle-orm";
 import {
   db, collegesTable, departmentsTable, departmentConfigsTable, departmentCatalogTable,
-  departmentPostingScheduleTable, departmentLabelOverridesTable, procedureTypesTable,
+  departmentPostingScheduleTable, departmentLabelOverridesTable, departmentLogbookSectionsTable, procedureTypesTable,
 } from "@workspace/db";
 import {
-  departmentLabelValueSchema, isDepartmentLabelKey, logCustomFieldDefinitionsSchema, studentNavOrderSchema,
+  defaultLogbookCategories, departmentLabelValueSchema, isDepartmentLabelKey, logbookSectionSettingsSchema,
+  logCustomFieldDefinitionsSchema, studentNavOrderSchema,
 } from "@workspace/api-zod";
 import { recomputeCatalogRequirements } from "./department-requirements.js";
 
 const templateKinds = ["posting", "academic", "case_category", "clinical_work_category", "clinical_work_subtype", "competency_level", "organ_system_option"] as const;
 const catalogLabel = z.string().trim().min(1).max(160);
+
+// A template lists each section flat: its stable value beside the same settings the HOD edits.
+const templateLogbookSectionSchema = z.object({ value: catalogLabel }).passthrough().transform(({ value, ...settings }, ctx) => {
+  const definition = logbookSectionSettingsSchema.safeParse(settings);
+  if (!definition.success) {
+    for (const issue of definition.error.issues) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+    return z.NEVER;
+  }
+  if (!defaultLogbookCategories.some((category) => category.id === definition.data.categoryId)) {
+    ctx.addIssue({ code: "custom", path: ["categoryId"], message: "Unknown logbook navigation group" });
+    return z.NEVER;
+  }
+  return { value, definition: definition.data };
+});
 
 const scopedLayoutSchema = z.object({
   target: z.object({ college: catalogLabel, name: catalogLabel, code: catalogLabel }).strict(),
@@ -20,6 +35,9 @@ const scopedLayoutSchema = z.object({
   procedures: z.array(z.object({ group: catalogLabel, name: catalogLabel }).strict())
     .refine((items) => new Set(items.map(({ group, name }) => JSON.stringify([group, name]))).size === items.length,
       "Laboratory activity group and name pairs must be unique"),
+  logbookSections: z.array(templateLogbookSectionSchema).max(200)
+    .refine((items) => new Set(items.map(({ value }) => value)).size === items.length, "Logbook section values must be unique")
+    .optional(),
 }).strict();
 
 export const departmentTemplateSchema = z.object({
@@ -67,7 +85,7 @@ export type ApplyTemplateResult = {
   catalogAdded: number;
   catalogAlreadyPresent: number;
   scheduleRowsWritten: number;
-  layoutAdded?: { caseFields: number; wording: number; procedures: number };
+  layoutAdded?: { caseFields: number; wording: number; procedures: number; logbookSections: number };
 };
 
 class DryRun extends Error {}
@@ -148,7 +166,16 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
         if (procedures.length) {
           await tx.insert(procedureTypesTable).values(procedures.map((item) => ({ departmentId, ...item })));
         }
-        layoutAdded = { caseFields: caseFields.length, wording: insertedLabels.length, procedures: procedures.length };
+        const sections = (layout.logbookSections ?? []).map((item) => ({ departmentId, ...item }));
+        const insertedSections = sections.length
+          ? await tx.insert(departmentLogbookSectionsTable).values(sections)
+            .onConflictDoNothing({ target: [departmentLogbookSectionsTable.departmentId, departmentLogbookSectionsTable.value] })
+            .returning({ value: departmentLogbookSectionsTable.value })
+          : [];
+        layoutAdded = {
+          caseFields: caseFields.length, wording: insertedLabels.length, procedures: procedures.length,
+          logbookSections: insertedSections.length,
+        };
       }
 
       let catalogAdded = 0;

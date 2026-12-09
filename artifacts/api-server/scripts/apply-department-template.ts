@@ -59,8 +59,8 @@ try {
   console.log(`Catalog rows added: ${result.catalogAdded}, already present: ${result.catalogAlreadyPresent}`);
   console.log(`Posting schedule rows written: ${result.scheduleRowsWritten}`);
   if (result.layoutAdded) {
-    const { caseFields, wording, procedures } = result.layoutAdded;
-    console.log(`Layout additions: ${caseFields} case fields, ${wording} wording labels, ${procedures} laboratory activities`);
+    const { caseFields, wording, procedures, logbookSections } = result.layoutAdded;
+    console.log(`Layout additions: ${caseFields} case fields, ${wording} wording labels, ${procedures} laboratory activities, ${logbookSections} logbook sections`);
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Failed");
