@@ -69,7 +69,8 @@ import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type Dep
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
 import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
-import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, isLogCreateEligible, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope } from "@/lib/log-create-navigation";
+import { studentLogTypes } from "@/lib/log-types";
 import { DemoBanner } from "@/components/layout/DemoBanner";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
@@ -481,88 +482,10 @@ export function AppLayout({
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
   const studentAddLogOptions = React.useMemo<MobileAddLogOption[]>(() => {
     if (activeRole !== "Student" || isDepartmentSwitching || !config) return [];
-    const options: MobileAddLogOption[] = [];
-    const seenIds = new Set<string>();
-
-    const pushOption = (option: MobileAddLogOption) => {
-      if (seenIds.has(option.id)) return;
-      seenIds.add(option.id);
-      options.push(option);
-    };
-
-    const tryPush = (id: string, labelText: string, href: string, action: LogCreateActionId, icon: React.ComponentType<{ className?: string }>) => {
-      if (!isLogCreateEligible({
-        action,
-        targetPath: href,
-        isStudent: true,
-        config,
-        demoMode,
-        academicLogbook,
-        academics,
-        clinicalWorkCategoriesCount: clinicalWorkCategories.length,
-      })) {
-        return;
-      }
-      pushOption({ id, label: labelText, href, action, icon });
-    };
-
-    const addForRoute = (href: string, labelText: string, icon: React.ComponentType<{ className?: string }>) => {
-      if (href === "/" || href === "/dashboard" || href === "/assessments" || href === "/summary") return;
-      if (href === "/cases") {
-        tryPush("case", labelText, href, "case", icon);
-        return;
-      }
-      if (href === "/procedures") {
-        tryPush("procedure", labelText, href, "procedure", icon);
-        return;
-      }
-      if (href === "/clinical-works") {
-        tryPush("clinical-work", labelText, href, "clinical-work", icon);
-        return;
-      }
-      if (href === "/academics" || href.startsWith("/academics/")) {
-        tryPush(href, labelText, href, "academic", icon);
-        return;
-      }
-      if (href === "/conferences") {
-        tryPush("conference", labelText, href, "conference", icon);
-        return;
-      }
-      if (href === "/postings") {
-        tryPush("posting", labelText, href, "posting", icon);
-        return;
-      }
-      if (href === "/awards") {
-        tryPush("award", labelText, href, "award", icon);
-        return;
-      }
-      if (href === "/certifications") {
-        tryPush("certification", labelText, href, "certification", icon);
-        return;
-      }
-      if (href === "/thesis") {
-        tryPush("thesis", labelText, href, "thesis", icon);
-        return;
-      }
-      if (href === "/milestones") {
-        tryPush("milestone-thesis", `${labelText} — Thesis`, href, "milestone-thesis", FileText);
-        tryPush("milestone-certification", `${labelText} — Certification`, href, "milestone-certification", Award);
-        return;
-      }
-    };
-
-    for (const item of navigationItems) {
-      addForRoute(item.href, item.title, item.icon);
-      if (item.href.startsWith("/academics/") && academicLogbook) {
-        const categoryId = item.href.slice("/academics/".length);
-        const category = academicLogbook.navigationCategories?.find((c) => c.id === categoryId);
-        for (const related of category?.relatedPages ?? []) {
-          addForRoute(related.href, related.title, item.icon);
-        }
-      }
-    }
-
-    return options;
+    return studentLogTypes({
+      config, navigation: navigationItems, demoMode, academicLogbook, academics,
+      clinicalWorkCategoriesCount: clinicalWorkCategories.length,
+    });
   }, [activeRole, isDepartmentSwitching, config, demoMode, navigationItems, academicLogbook, academics, clinicalWorkCategories.length]);
 
   const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption) => {
