@@ -1,7 +1,8 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, request, accounts as a, departmentIds, password, sentEmails, simulateFailure } from "./support.js";
-import { engine, db, collegesTable, usersTable, studentsTable, caseLogsTable, departmentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, departmentPostingScheduleTable, departmentLogbookSectionsTable } from "./database.js";
+import { engine, db, collegesTable, usersTable, studentsTable, caseLogsTable, departmentsTable, departmentConfigsTable, departmentCatalogTable, procedureTypesTable, assignmentTypesTable, assignmentsTable, assignmentRecipientsTable, departmentPostingScheduleTable, departmentLogbookSectionsTable, departmentLabelOverridesTable } from "./database.js";
+import { isDepartmentLabelKey } from "@workspace/api-zod";
 import { eq, and, sql } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -131,6 +132,20 @@ test("selected college scope returns 401, 403, 200 and 404 for the four roster c
 
   await db.insert(departmentPostingScheduleTable).values({ departmentId: departmentIds[0], trainingYear: 1, postingValue: "test-unit", months: 2 });
   await db.insert(departmentLogbookSectionsTable).values({ departmentId: departmentIds[0], value: "test-section", definition: { fields: [] } });
+  const initialSourceConfig = (await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentIds[0])))[0];
+  const sampleCaseLogFields = [{ key: "short_note", label: "Short note", type: "text" as const, maxLength: 100 }];
+  await db.update(departmentConfigsTable).set({
+    caseLogFields: sampleCaseLogFields,
+    academicLogbookProfile: "physiology",
+  }).where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
+  const sampleOverride = { key: "postings.unitTitle", value: "Copied Unit Title" };
+  assert.equal(isDepartmentLabelKey(sampleOverride.key), true);
+  await db.insert(departmentLabelOverridesTable).values({
+    departmentId: departmentIds[0],
+    key: sampleOverride.key,
+    value: sampleOverride.value,
+    updatedBy: adminAccount.id,
+  });
   const sourceConfig = (await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentIds[0])))[0];
   const sourceCatalogCount = (await db.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, departmentIds[0]))).length;
   const sourceProcedureCount = (await db.select().from(procedureTypesTable).where(eq(procedureTypesTable.departmentId, departmentIds[0]))).length;
@@ -144,15 +159,35 @@ test("selected college scope returns 401, 403, 200 and 404 for the four roster c
   assert.equal(copiedConfig.requiredCases, sourceConfig.requiredCases);
   assert.equal(copiedConfig.requiredProcedures, sourceConfig.requiredProcedures);
   assert.deepEqual(copiedConfig.enabledFeatures, sourceConfig.enabledFeatures);
+  assert.deepEqual(copiedConfig.caseLogFields, sourceConfig.caseLogFields);
+  assert.equal(copiedConfig.academicLogbookProfile, "physiology");
   assert.equal((await db.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, copiedDepartmentId))).length, sourceCatalogCount);
   assert.equal((await db.select().from(procedureTypesTable).where(eq(procedureTypesTable.departmentId, copiedDepartmentId))).length, sourceProcedureCount);
   assert.equal((await db.select().from(departmentPostingScheduleTable).where(eq(departmentPostingScheduleTable.departmentId, copiedDepartmentId))).length, 1);
   assert.equal((await db.select().from(departmentLogbookSectionsTable).where(eq(departmentLogbookSectionsTable.departmentId, copiedDepartmentId))).length, 1);
+  const copiedOverrides = await db.select().from(departmentLabelOverridesTable).where(eq(departmentLabelOverridesTable.departmentId, copiedDepartmentId));
+  assert.equal(copiedOverrides.length, 1);
+  assert.equal(copiedOverrides[0].key, sampleOverride.key);
+  assert.equal(copiedOverrides[0].value, sampleOverride.value);
+  assert.equal(copiedOverrides[0].updatedBy, null);
   assert.equal((await db.select().from(usersTable).where(eq(usersTable.departmentId, copiedDepartmentId))).length, 1);
   await db.update(departmentConfigsTable).set({ requiredCases: 999 }).where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
   assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, copiedDepartmentId)))[0].requiredCases,
     sourceConfig.requiredCases, "later source edits must not affect copied settings");
-  await db.update(departmentConfigsTable).set({ requiredCases: sourceConfig.requiredCases }).where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
+  await db.update(departmentLabelOverridesTable).set({ value: "Edited Source Unit Title" })
+    .where(and(eq(departmentLabelOverridesTable.departmentId, departmentIds[0]), eq(departmentLabelOverridesTable.key, sampleOverride.key)));
+  const copiedOverridesAfter = await db.select().from(departmentLabelOverridesTable).where(eq(departmentLabelOverridesTable.departmentId, copiedDepartmentId));
+  assert.equal(copiedOverridesAfter.length, 1);
+  assert.equal(copiedOverridesAfter[0].value, sampleOverride.value, "later source wording edits must not affect copied overrides");
+  await db.update(departmentConfigsTable).set({
+    requiredCases: initialSourceConfig.requiredCases,
+    caseLogFields: initialSourceConfig.caseLogFields,
+    academicLogbookProfile: initialSourceConfig.academicLogbookProfile,
+  }).where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
+  await db.delete(departmentLabelOverridesTable).where(and(
+    eq(departmentLabelOverridesTable.departmentId, departmentIds[0]),
+    eq(departmentLabelOverridesTable.key, sampleOverride.key),
+  ));
 });
 
 test("college deletion requires platform admin access and an empty college", async () => {

@@ -7,6 +7,7 @@ import { physiologyLogbook, forensicLogbook, defaultLogbookCategories, logbookSe
 // Specialty-specific content is declarative configuration. Resolve the real
 // department, so test departments inherit exactly the same forms and validation.
 const profiles: AcademicLogbookProfile[] = [physiologyLogbook, forensicLogbook];
+export const academicLogbookProfileIds = profiles.map((p) => p.id);
 
 // The profile comes from the department's stored configuration (department_configs.academic_logbook_profile),
 // never from its name or code. An unknown or missing value means no profile.

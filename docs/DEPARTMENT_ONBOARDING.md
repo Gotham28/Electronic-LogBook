@@ -42,7 +42,7 @@ All department administration routes in [`superadmin.ts`](../artifacts/api-serve
    - Optional `copyFromDepartmentId` (see §5 below).
    - Initial **HOD** (`hod.fullName`, `hod.email`).
 3. `provisionDepartment` ([`department-provisioning.ts`](../artifacts/api-server/src/lib/department-provisioning.ts)) runs in a staged sequence:
-   - **Initial transaction (`db.transaction`)**: inserts the real department (`isTest = false`), copies settings, catalog, procedures, posting schedule, and logbook sections if `copyFromDepartmentId` is set, enforces at most one approved HOD per department (`users_one_approved_hod_per_department` in [`users.ts`](../lib/db/src/schema/users.ts)), creates the approved `"hod"` user with a hashed generated initial password, creates/updates `department_configs`, and inserts supplied procedures and catalog rows plus default `competency_level` and `leave_type` rows. This transaction commits before the follow-up steps below.
+   - **Initial transaction (`db.transaction`)**: inserts the real department (`isTest = false`), copies settings (including `caseLogFields` and `academicLogbookProfile`), catalog, procedures, posting schedule, logbook sections, and department label overrides (copying `key` and `value` only, never `updatedBy`) if `copyFromDepartmentId` is set, enforces at most one approved HOD per department (`users_one_approved_hod_per_department` in [`users.ts`](../lib/db/src/schema/users.ts)), creates the approved `"hod"` user with a hashed generated initial password, creates/updates `department_configs`, and inserts supplied procedures and catalog rows plus default `competency_level` and `leave_type` rows. This transaction commits before the follow-up steps below.
    - **Outside that transaction**:
      - Recomputes `department_configs` totals (`recomputeProcedureRequirement`, `recomputeCatalogRequirements`) when configuring manually.
      - Calls `provisionMirrorForRealDepartment` in its own separate transaction (`try/catch`). If mirror provisioning fails, the real department and HOD remain committed without a mirror; follow up with **Provision test departments** (`POST /api/superadmin/departments/backfill-test-departments`) in [`AdminPortal.tsx`](../artifacts/mockup-sandbox/src/components/AdminPortal.tsx).
@@ -75,6 +75,8 @@ Department behavior is driven strictly by database configuration (`department_co
      pnpm --dir artifacts/api-server run db:apply-department-template --department-id <id> --expect-name "<Exact Name>" --template <name>
      ```
    - After verifying the dry-run diff, the **developer** re-runs the same command with `--apply` added (`--set flag=true|false` can also toggle individual flags). With `--apply`, `applyDepartmentTemplate` commits those writes, runs `recomputeCatalogRequirements`, and refuses mirror departments (`configSourceDepartmentId !== null`).
+
+   A template may also set `academicLogbookProfile` (known ids: `physiology`, `forensic`), only when the department currently has none; if the department already uses a different profile, applying the template fails with nothing changed.
 3. **Ongoing HOD configuration**:
    - The real HOD manages procedure targets, catalog options, custom case/procedure fields, logbook sections, wording labels, and feature toggles in [`DepartmentSettings.tsx`](../artifacts/mockup-sandbox/src/components/DepartmentSettings.tsx) (`/api/admin/department/*`).
 
@@ -84,7 +86,7 @@ Department behavior is driven strictly by database configuration (`department_co
 
 | Mechanism | Purpose | Source Scope | Sync Behavior |
 |---|---|---|---|
-| **Copy** (`copyFromDepartmentId`) | Seed a **new real department** from an existing real department at creation time | Any real department (`isTest = false`) across any college via `GET /api/superadmin/configuration-sources` | **One-time copy** of `department_configs`, `department_catalog`, `procedure_types`, `department_posting_schedule`, and `department_logbook_sections`. Accounts and clinical records are **never** copied. Future edits in either department are independent. |
+| **Copy** (`copyFromDepartmentId`) | Seed a **new real department** from an existing real department at creation time | Any real department (`isTest = false`) across any college via `GET /api/superadmin/configuration-sources` | **One-time copy** of `department_configs` (including `caseLogFields` and `academicLogbookProfile`), `department_catalog`, `procedure_types`, `department_posting_schedule`, `department_logbook_sections`, and `department_label_overrides` (copying `key` and `value` only, never `updatedBy`). Accounts and clinical records are **never** copied. Future edits in either department are independent. |
 | **Mirror** (`isTest = true`, `configSourceDepartmentId`) | Isolated **sandbox / QA department** paired with one real department | Same college only (`departments_mirror_same_college_fk` in [`users.ts`](../lib/db/src/schema/users.ts)), one hop only | **Live inheritance** via `resolveConfigDepartmentId` ([`department-config-source.ts`](../artifacts/api-server/src/lib/department-config-source.ts)). Mirrors read config, catalog, schedules, logbook sections, and wording from the real department and block mirrored settings writes with `403`. |
 
 - **Backfilling missing mirrors**: If a real department in the selected college lacks a mirror, click **Provision test departments** in [`AdminPortal.tsx`](../artifacts/mockup-sandbox/src/components/AdminPortal.tsx) (`POST /api/superadmin/departments/backfill-test-departments`). Existing mirrors are skipped idempotently.
@@ -119,7 +121,7 @@ Open the department in [`AdminPortal.tsx`](../artifacts/mockup-sandbox/src/compo
 1. **Migration prerequisite**: Before deploying code that queries Psychiatry tables, the developer applies `lib/db/migrations/0037_psychiatry_workspace.sql` via `pnpm --dir artifacts/api-server run db:migrate` (`src/migrate.ts`).
 2. **Department activation**:
    - Sign in as the **real** department's HOD (mirrors are read-only for configuration).
-   - Open **Department Settings → Psychiatry workspace → Enable Psychiatry workspace** ([`PsychiatrySettings.tsx`](../artifacts/mockup-sandbox/src/components/PsychiatrySettings.tsx)), which reads the current `psychiatryWorkspace` setting, verifies it matches the expected toggle value, and sends `PATCH /api/admin/department/config/settings/psychiatryWorkspace` with `{ value, expectedValue }`.
+   - Run `pnpm db:apply-department-template --department-id <id> --expect-name "<name>" --set psychiatryWorkspace=true --apply` as the developer on the **real** department; the **Psychiatry workspace** settings tab ([`PsychiatrySettings.tsx`](../artifacts/mockup-sandbox/src/components/PsychiatrySettings.tsx)) appears based on the `psychiatryWorkspace` flag, never the department name or code (once enabled, the HOD can manage its sub-settings or turn it off there).
    - The setting is off by default; once enabled on the real department, the linked mirror inherits `enabledFeatures.psychiatryWorkspace = true` automatically via `resolveConfigDepartmentId`.
 
 After activating the workspace (and applying `lib/db/migrations/0043_psychiatry_signoff_workflow.sql` via `src/migrate.ts`), the HOD must set the Unit 1 and Unit 2 chiefs on the **Psychiatry reviews** page (`/psychiatry/reviews`) before residents can submit entries that name a Unit (short cases, long cases, OPD months, and ward months); in a mirror test department, the test HOD sets the unit chiefs for the mirror's own roster.
@@ -150,7 +152,7 @@ pnpm run typecheck
 pnpm run build
 
 # Focused PGlite suites for provisioning, backfill, test-account management, mirror isolation, and Psychiatry
-pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 --test-reporter=dot tests/auto-provision.test.ts tests/backfill-test-departments.test.ts tests/admin-test-account-management.test.ts tests/mirror-department.test.ts tests/psychiatry-workspace.test.ts
+pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 --test-reporter=dot tests/auto-provision.test.ts tests/backfill-test-departments.test.ts tests/admin-test-account-management.test.ts tests/mirror-department.test.ts tests/psychiatry-workspace.test.ts tests/superadmin.test.ts tests/department-template.test.ts
 
 # Real SQL migrations against in-process PGlite
 pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test tests/migrations.test.ts
