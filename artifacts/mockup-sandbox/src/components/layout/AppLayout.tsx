@@ -899,10 +899,6 @@ export function AppLayout({
             onDismiss={() => setBubbleNotice(null)}
           />}
 
-          {maintenanceLoadError && !arogyaOpen && !bubbleNotice && <div role="alert" className="print:hidden fixed bottom-[calc(144px+env(safe-area-inset-bottom))] right-4 z-40 max-w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-status-border bg-white p-3 text-xs text-status-foreground shadow-lg sm:bottom-24 sm:right-6">
-            {maintenanceLoadError} <button type="button" className="ml-1 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
-          </div>}
-
           <Dialog open={isChangePasswordOpen} onOpenChange={setIsChangePasswordOpen}>
             <DialogContent className="sm:max-w-md rounded-[20px]">
               <DialogHeader>

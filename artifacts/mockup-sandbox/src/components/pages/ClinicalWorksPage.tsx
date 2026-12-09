@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Clock, Edit3, Loader2, PlusCircle, Search, S
 import { toast } from "sonner";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
@@ -394,12 +395,16 @@ export function ClinicalWorksPage() {
               <p className="text-sm text-helper">Loading clinical work...</p>
             </div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-4 p-8 text-center" role="alert">
-              <p className="text-sm font-medium text-status-foreground">{error}</p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => void fetchLogs()} className="border-status-border text-status-foreground">Try again</Button>
-                <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
-              </div>
+            <div className="p-4 sm:p-6">
+              <MochiFetchError
+                title="Unable to load clinical work"
+                message={error}
+                onRetry={() => void fetchLogs()}
+                retrying={loading}
+                secondaryAction={{ label: "Ask Mochi about this", onClick: () => openArogya() }}
+                scope="clinical-works"
+                className="min-h-0 border-none shadow-none"
+              />
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex h-48 flex-col items-center justify-center gap-2 text-center">

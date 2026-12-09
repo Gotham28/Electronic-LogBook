@@ -32,6 +32,7 @@ import { apiGet, apiPost, apiDelete, updateStudentDateOfJoining } from "@/lib/ap
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { ProfessorPortal } from "@/components/ProfessorPortal";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { DemoCount, useDemoAnimatedValue, useDemoMotionEnabled } from "@/components/DemoMotion";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
@@ -556,20 +557,27 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
   // itself does not render at all.
   if (error) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center space-y-4 text-center" role="alert">
-        <p className="text-sm font-medium text-status-foreground">{error}</p>
-        <Button onClick={fetchData} variant="outline">Try again</Button>
-      </div>
+      <MochiFetchError
+        title="Unable to load department dashboard"
+        message={error}
+        onRetry={fetchData}
+        retrying={loading}
+        scope="hod-portal"
+      />
     );
   }
 
   return (
     <div className="mobile-portal space-y-6 pb-12">
       {analyticsError && (
-        <div role="alert" className="flex items-center justify-between gap-4 rounded-md border border-status-border bg-status px-4 py-3">
-          <p className="text-sm font-medium text-status-foreground">{analyticsError}</p>
-          <Button size="sm" variant="outline" onClick={fetchData}>Try again</Button>
-        </div>
+        <MochiFetchError
+          compact
+          title="Department analytics unavailable"
+          message={analyticsError}
+          onRetry={fetchData}
+          retrying={loading}
+          scope="hod-analytics"
+        />
       )}
 
       <div data-tour="hod-overview" className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -657,10 +665,14 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
           {rosterLoading ? (
             <div className="flex h-40 items-center justify-center"><div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" /></div>
           ) : rosterError ? (
-            <div className="flex h-40 flex-col items-center justify-center space-y-4 text-center" role="alert">
-              <p className="text-sm font-medium text-status-foreground">{rosterError}</p>
-              <Button onClick={fetchRoster} variant="outline">Try again</Button>
-            </div>
+            <MochiFetchError
+              compact
+              title="Unable to load department roster"
+              message={rosterError}
+              onRetry={fetchRoster}
+              retrying={rosterLoading}
+              scope="hod-roster"
+            />
           ) : (
             <>
               {isDemoMode() && analyticsData && <DemoLogStatsChart logStats={analyticsData.logStats} />}
@@ -993,10 +1005,18 @@ export function HODPortal({ activeTab }: { activeTab?: string }) {
               <CardTitle className="text-xl">Existing Faculty</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              {rosterError ? <div role="alert" className="space-y-3 p-5 text-sm">
-                <p>{rosterError}</p>
-                <Button size="sm" variant="outline" onClick={fetchRoster}>Try again</Button>
-              </div> : rosterLoading || !roster ? <p role="status" className="p-5 text-sm text-helper">Loading faculty…</p>
+              {rosterError ? (
+                <div className="p-4">
+                  <MochiFetchError
+                    compact
+                    title="Unable to load department faculty"
+                    message={rosterError}
+                    onRetry={fetchRoster}
+                    retrying={rosterLoading}
+                    scope="hod-roster-faculty"
+                  />
+                </div>
+              ) : rosterLoading || !roster ? <p role="status" className="p-5 text-sm text-helper">Loading faculty…</p>
                 : roster.professors.length === 0 ? <p className="p-5 text-sm text-helper">No faculty in this department.</p>
                 : <ul className="max-h-96 divide-y divide-line-soft overflow-y-auto" aria-label="Department faculty">
                   {roster.professors.map((faculty) => <li key={faculty.id} className="flex flex-wrap items-start justify-between gap-2 px-5 py-3">

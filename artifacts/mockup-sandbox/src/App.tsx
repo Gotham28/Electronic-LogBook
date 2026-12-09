@@ -6,6 +6,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { ProfessorPortal } from "@/components/ProfessorPortal";
 import { HODPortal } from "@/components/HODPortal";
 import { AdminPortal } from "@/components/AdminPortal";
+import { MochiErrorBoundary } from "@/components/MochiErrorBoundary";
 import { LoginPage } from "@/components/LoginPage";
 import { RegistrationPage } from "@/components/RegistrationPage";
 import { PaymentStep } from "@/components/PaymentStep";
@@ -123,9 +124,10 @@ function PreviewRenderer({
 
   if (error) {
     return (
-      <pre style={{ color: "var(--gothos-ink)", padding: "2rem", fontFamily: "system-ui" }}>
-        {error}
-      </pre>
+      <div className="mx-auto my-8 max-w-2xl rounded-2xl border border-card-edge bg-white p-6 text-sm text-ink shadow-sm" role="alert">
+        <p className="font-semibold text-ink">Preview unavailable</p>
+        <p className="mt-2 whitespace-pre-wrap text-soft-ink">{error}</p>
+      </div>
     );
   }
 
@@ -560,22 +562,47 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, childr
   activeRole: RoleType; demo: boolean; accessNotice: ReactNode; onSignOut: () => void; children: ReactNode;
 }) {
   const { config } = useDepartment();
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   if (location === "/leave-approvals") return <Redirect to="/" replace />;
   const psychiatryPath = location === "/" || location === "/dashboard" || location === "/psychiatry" || location.startsWith("/psychiatry/");
   if (activeRole === "Student" && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
-    if (psychiatryPath) return <Suspense fallback={<p role="status" className="p-6">Loading your Psychiatry logbook…</p>}><PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} demoBanner={demo ? <DemoBanner /> : undefined} /></Suspense>;
+    if (psychiatryPath) {
+      return (
+        <MochiErrorBoundary scope="workspace" resetKey={location} onNavigateHome={() => setLocation("/")}>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-helper">Loading your Psychiatry logbook…</p>}>
+            <PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} demoBanner={demo ? <DemoBanner /> : undefined} />
+          </Suspense>
+        </MochiErrorBoundary>
+      );
+    }
   }
   if (location === "/print" && activeRole === "Student") {
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;
   }
-  return <AppLayout activeRole={activeRole} onSignOut={onSignOut}>{accessNotice}{children}</AppLayout>;
+  return (
+    <AppLayout activeRole={activeRole} onSignOut={onSignOut}>
+      {accessNotice}
+      <MochiErrorBoundary scope="workspace" resetKey={location} onNavigateHome={() => setLocation("/")}>
+        {children}
+      </MochiErrorBoundary>
+    </AppLayout>
+  );
 }
 
 function AccessDeniedPage() {
-  return <main className="mx-auto max-w-3xl p-6"><div role="alert" className="rounded-2xl border border-status-border bg-white p-6"><h1 className="text-xl font-bold text-ink">Access unavailable</h1><p className="mt-2 text-sm text-soft-ink">These saved name-change notices are available to the current department HOD.</p></div></main>;
+  return (
+    <main className="mx-auto max-w-3xl p-6">
+      <div role="alert" className="overflow-hidden rounded-2xl border border-card-edge bg-white shadow-sm">
+        <div aria-hidden="true" className="h-1 w-full bg-gradient-to-r from-forest via-emerald-500 to-teal-400" />
+        <div className="p-6">
+          <h1 className="text-xl font-bold text-ink">Access unavailable</h1>
+          <p className="mt-2 text-sm text-soft-ink">These saved name-change notices are available to the current department HOD.</p>
+        </div>
+      </div>
+    </main>
+  );
 }
 
 function FeatureGate({ hiddenBy, requires, children }: { hiddenBy?: string; requires?: string; children: ReactNode }) {

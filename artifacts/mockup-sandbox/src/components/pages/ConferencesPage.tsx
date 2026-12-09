@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { apiGet, apiPost, apiPatch, apiPutFile, openConferenceFile } from "@/lib/apiClient";
 import { compressImage } from "@/lib/compressImage";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { Badge } from "@/components/ui/badge";
@@ -205,13 +206,15 @@ export function ConferencesPage() {
   return (
     <div className="space-y-6 pb-12">
       {error && (
-        <div className="flex flex-col items-center justify-center p-8 text-center border rounded-2xl bg-status border-status-border">
-          <p className="text-status-foreground mb-4">{error}</p>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button onClick={fetchLogs} variant="outline" className="border-status-border text-status-foreground">Try Again</Button>
-            <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
-          </div>
-        </div>
+        <MochiFetchError
+          title="Unable to load conferences & CME logs"
+          message={error}
+          onRetry={fetchLogs}
+          retrying={loading}
+          secondaryAction={{ label: "Ask Mochi about this", onClick: () => openArogya() }}
+          scope="conferences"
+          className="min-h-0"
+        />
       )}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>

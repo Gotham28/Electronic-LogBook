@@ -11,6 +11,7 @@ import { apiGet, apiPost } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 
 const dateFields = [
   ["protocolSubmissionDate", "Protocol submission"], ["iecClearanceDate", "IEC clearance"],
@@ -84,7 +85,16 @@ export function ThesisPageView({ hiddenMilestones }: { hiddenMilestones?: readon
   return <div className="space-y-6 pb-12">
     <div><p className="page-eyebrow">Research</p><h2 className="page-title mt-1">{label}</h2>
       <p className="mt-2 text-sm text-helper">{isPubOnly ? "Record your thesis and publications." : "Record your research timeline and milestones."}</p></div>
-    {error && <div role="alert" className="rounded-xl border border-status-border bg-status p-4 text-status-foreground">{error} <Button variant="outline" onClick={load}>Try again</Button></div>}
+    {error && (
+      <MochiFetchError
+        title="Unable to load research details"
+        message={error}
+        onRetry={load}
+        retrying={loading}
+        scope="thesis"
+        className="min-h-0"
+      />
+    )}
     {loading ? <p role="status">Loading?</p> : !error && <>
       <Card data-tour="student-thesis" className="overflow-hidden border-card-edge bg-card">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">

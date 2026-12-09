@@ -13,29 +13,8 @@ import { Printer, X, BookOpen } from "lucide-react";
 import { useMobileCellLabels } from "@/components/ui/table";
 import { QuarterlyAppraisalBody } from "@/components/QuarterlyAppraisalRecord";
 import { MonthlyAssessmentMatrix } from "@/components/MonthlyAssessmentSection";
+import { MochiErrorBoundary, MochiFetchError } from "@/components/MochiErrorBoundary";
 import { type QuarterlyAppraisal } from "@/lib/quarterly-appraisal";
-
-class PrintErrorBoundary extends React.Component<{children: React.ReactNode}, {error: Error | null}> {
-  constructor(props: {children: React.ReactNode}) {
-    super(props);
-    this.state = { error: null };
-  }
-  static getDerivedStateFromError(error: Error) {
-    return { error };
-  }
-  render() {
-    if (this.state.error) {
-      return (
-        <div className="p-8 text-status-foreground bg-status border border-status-border rounded m-8">
-          <h1 className="text-2xl font-bold mb-4">Print Render Crash</h1>
-          <p className="mb-4">The PDF generation crashed during rendering:</p>
-          <pre className="p-4 bg-white text-xs overflow-auto rounded border">{this.state.error.message}\n{this.state.error.stack}</pre>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 const STATUS_LABELS: Record<string, string> = {
   verified: "Verified",
@@ -271,14 +250,15 @@ export function PrintableLogbook() {
 
   if (error) {
     return (
-      <div className="p-12 text-center print:hidden" role="alert">
-        <p className="text-lg font-semibold text-status-foreground">Your logbook could not be printed</p>
-        <p className="mt-2 text-sm text-soft-ink">{error}</p>
-        <p className="mt-1 text-xs text-helper">Nothing was printed. Some sections could not be loaded.</p>
-        <div className="mt-6 flex justify-center gap-3">
-          <button onClick={fetchAll} className="rounded-xl bg-forest px-5 py-2 text-sm text-white font-semibold">Try again</button>
-          <button onClick={closePrintView} className="rounded-xl border border-input bg-white px-5 py-2 text-sm text-ink">Cancel</button>
-        </div>
+      <div className="px-4 py-10 print:hidden">
+        <MochiFetchError
+          title="Your logbook could not be printed"
+          message={error}
+          onRetry={fetchAll}
+          retrying={loading}
+          secondaryAction={{ label: "Cancel", onClick: closePrintView }}
+          scope="print-fetch"
+        />
       </div>
     );
   }
@@ -294,7 +274,7 @@ export function PrintableLogbook() {
   const joiningYear = data?.profile?.joiningYear ?? "—";
 
   return (
-    <PrintErrorBoundary>
+    <MochiErrorBoundary scope="print">
       <style>{`
         @media print {
           @page { size: A4; margin: 15mm 16mm 16mm 16mm; }
@@ -661,6 +641,6 @@ export function PrintableLogbook() {
           </button>
         </div>
       </div>
-    </PrintErrorBoundary>
+    </MochiErrorBoundary>
   );
 }

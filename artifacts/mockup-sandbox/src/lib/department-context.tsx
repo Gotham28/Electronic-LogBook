@@ -3,7 +3,7 @@ import { apiGet } from "./apiClient";
 import { clearSession } from "./session";
 import { isDemoMode } from "./session";
 import { DEMO_WORKSPACE_CHANGED_EVENT } from "./demoDepartments";
-import { Button } from "@/components/ui/button";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import type { AcademicLogbookProfile } from "./academic-logbook";
 import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition } from "./procedure-log-fields";
 import type { LogCustomFieldDefinition } from "./log-custom-fields";
@@ -97,12 +97,45 @@ export function DepartmentProvider({ departmentId, children }: { departmentId: n
   // An override if one exists, else the default (which follows the existing wording flag).
   const label = React.useCallback((key: DepartmentLabelKey) => resolveDepartmentLabel(key, labels,
     { useThesisAndMandatoryCertificationsLabel: mandatoryCertifications }), [labels, mandatoryCertifications]);
-  if (!data) return <div className="mx-auto max-w-lg space-y-4 p-10" role="status">
-    <p>{error || "Loading your department…"}</p>
-    {error && <><Button onClick={refresh}>Try again</Button><Button variant="outline" onClick={() => { clearSession(); window.location.assign("/"); }}>Return to sign in</Button></>}
-  </div>;
+  if (!data) {
+    if (error) {
+      return (
+        <div className="mx-auto max-w-lg px-4 py-8 sm:p-10">
+          <MochiFetchError
+            title="Unable to load department settings"
+            message={error}
+            onRetry={() => void refresh()}
+            secondaryAction={{
+              label: "Return to sign in",
+              onClick: () => {
+                clearSession();
+                window.location.assign("/");
+              },
+            }}
+            scope="department-context"
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="mx-auto max-w-lg space-y-4 p-10" role="status">
+        <p>Loading your department…</p>
+      </div>
+    );
+  }
   return <DepartmentContext.Provider value={{ ...data, refresh, label }}>
-    {error && <p role="alert" className="bg-status p-3 text-status-foreground">{error}</p>}{children}
+    {error && (
+      <div className="px-4 pt-3">
+        <MochiFetchError
+          compact
+          title="Department settings unavailable"
+          message={error}
+          onRetry={() => void refresh()}
+          scope="department-context-inline"
+        />
+      </div>
+    )}
+    {children}
   </DepartmentContext.Provider>;
 }
 
