@@ -322,3 +322,80 @@ test("a department with its own sections gets no record-page links unless its co
   await db.insert(departmentConfigsTable).values({ departmentId: department.id, enabledFeatures: { logbookRelatedPages: true, hidePostings: true } });
   assert.deepEqual((await linked()).map((page) => page.href), ["/thesis", "/assessments"]);
 });
+
+test("a template with an unknown academicLogbookProfile is rejected by the schema", () => {
+  const unknown = departmentTemplateSchema.safeParse({ academicLogbookProfile: "unknown-profile" });
+  assert.equal(unknown.success, false);
+  assert.equal(unknown.error?.issues[0]?.message, "Unknown academic logbook profile");
+  assert.equal(departmentTemplateSchema.safeParse({ academicLogbookProfile: "physiology" }).success, true);
+  assert.equal(departmentTemplateSchema.safeParse({ academicLogbookProfile: "forensic" }).success, true);
+});
+
+test("applying a template with an academicLogbookProfile sets it once, dry run saves nothing, re-apply is a no-op, and a conflicting profile fails closed", async () => {
+  const collegeId = await getTestCollegeId();
+  const [freshDept] = await db.insert(departmentsTable).values({ name: "Profile Fresh", code: "TEST-PROF-FRESH", collegeId }).returning();
+  const [existingDept] = await db.insert(departmentsTable).values({ name: "Profile Existing", code: "TEST-PROF-EXIST", collegeId }).returning();
+  await db.insert(departmentConfigsTable).values({
+    departmentId: existingDept.id,
+    enabledFeatures: { procedureExperience: true },
+    academicLogbookProfile: null,
+  });
+
+  const physiologyTemplate = departmentTemplateSchema.parse({
+    academicLogbookProfile: "physiology",
+    features: { summaryPage: true },
+    catalog: [{ kind: "academic", name: "Profile Seminar", required: 0 }],
+  });
+
+  // Dry run on a department with no config row reports the change and saves nothing.
+  const dryFresh = await applyDepartmentTemplate({ departmentId: freshDept.id, expectName: "Profile Fresh", template: physiologyTemplate, apply: false });
+  assert.equal(dryFresh.applied, false);
+  assert.deepEqual(dryFresh.academicLogbookProfile, { before: null, after: "physiology" });
+  assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, freshDept.id))).length, 0);
+  assert.equal((await db.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, freshDept.id))).length, 0);
+
+  // Applying on the insert branch sets academicLogbookProfile.
+  const appliedFresh = await applyDepartmentTemplate({ departmentId: freshDept.id, expectName: "Profile Fresh", template: physiologyTemplate, apply: true });
+  assert.equal(appliedFresh.applied, true);
+  assert.deepEqual(appliedFresh.academicLogbookProfile, { before: null, after: "physiology" });
+  const [freshConfig] = await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, freshDept.id));
+  assert.equal(freshConfig.academicLogbookProfile, "physiology");
+
+  // Dry run on an existing config row with academicLogbookProfile=null saves nothing; applying updates it.
+  const dryExisting = await applyDepartmentTemplate({ departmentId: existingDept.id, expectName: "Profile Existing", template: physiologyTemplate, apply: false });
+  assert.deepEqual(dryExisting.academicLogbookProfile, { before: null, after: "physiology" });
+  assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id)))[0].academicLogbookProfile, null);
+
+  const appliedExisting = await applyDepartmentTemplate({ departmentId: existingDept.id, expectName: "Profile Existing", template: physiologyTemplate, apply: true });
+  assert.deepEqual(appliedExisting.academicLogbookProfile, { before: null, after: "physiology" });
+  assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id)))[0].academicLogbookProfile, "physiology");
+
+  // Applying the same profile a second time is a no-op.
+  const repeated = await applyDepartmentTemplate({ departmentId: existingDept.id, expectName: "Profile Existing", template: physiologyTemplate, apply: true });
+  assert.deepEqual(repeated.academicLogbookProfile, { before: "physiology", after: "physiology" });
+  assert.equal(repeated.catalogAdded, 0);
+  assert.equal(repeated.catalogAlreadyPresent, 1);
+  assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id)))[0].academicLogbookProfile, "physiology");
+
+  // Applying a template without academicLogbookProfile omits the field from result and preserves existing profile.
+  const noProfile = await applyDepartmentTemplate({ departmentId: existingDept.id, expectName: "Profile Existing", set: { awards: true }, apply: true });
+  assert.equal(noProfile.academicLogbookProfile, undefined);
+  assert.equal((await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id)))[0].academicLogbookProfile, "physiology");
+
+  // Applying a different profile throws in both dry-run and apply mode, leaving flags and catalog unchanged.
+  const configBeforeConflict = await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id));
+  const catalogBeforeConflict = await db.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, existingDept.id)).orderBy(departmentCatalogTable.id);
+  const forensicTemplate = departmentTemplateSchema.parse({
+    academicLogbookProfile: "forensic",
+    features: { dailyAttendance: true },
+    catalog: [{ kind: "academic", name: "Forensic Autopsy", required: 2 }],
+  });
+  for (const apply of [false, true]) {
+    await assert.rejects(
+      applyDepartmentTemplate({ departmentId: existingDept.id, expectName: "Profile Existing", template: forensicTemplate, apply }),
+      new RegExp(`Department ${existingDept.id} already uses the "physiology" academic logbook profile, not "forensic"\\. Nothing was changed\\.`),
+    );
+  }
+  assert.deepEqual(await db.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, existingDept.id)), configBeforeConflict);
+  assert.deepEqual(await db.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, existingDept.id)).orderBy(departmentCatalogTable.id), catalogBeforeConflict);
+});
