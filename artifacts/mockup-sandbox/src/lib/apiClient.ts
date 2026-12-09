@@ -512,6 +512,16 @@ export function restoreTestFaculty(
   );
 }
 
+export function createAdminTestAccount(
+  departmentId: number,
+  role: "student" | "professor",
+): Promise<{ user: { id: number; fullName: string; email: string; role: "student" | "professor"; status: string } }> {
+  return apiPost(
+    adminCollegePath(`/api/superadmin/departments/${departmentId}/test-accounts`),
+    { role },
+  );
+}
+
 export function resetTestCredentials(
   departmentId: number,
   expectedMirrorDepartmentId?: number,

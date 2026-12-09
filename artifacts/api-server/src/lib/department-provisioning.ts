@@ -1,7 +1,7 @@
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
-import { eq, and, or, sum, inArray } from "drizzle-orm";
+import { eq, and, or, sum, inArray, like } from "drizzle-orm";
 import { db, collegesTable, departmentsTable, usersTable, departmentConfigsTable, procedureTypesTable, departmentCatalogTable,
   departmentPostingScheduleTable, departmentLogbookSectionsTable, studentsTable, caseLogsTable, procedureLogsTable } from "@workspace/db";
 import { configSchema, emailSchema, nameSchema, passwordSchema, targetSchema } from "./validation.js";
@@ -175,6 +175,21 @@ export type ResetMirrorCredentialsResult =
   | { status: "stale_mirror" }
   | { status: "lock_conflict" }
   | { status: "ok"; departmentId: number; mirrorDepartmentId: number; mirrorCode: string };
+
+export type OneClickTestAccountRole = "student" | "professor";
+
+export type CreateOneClickTestAccountResult =
+  | { status: "missing_department" }
+  | { status: "missing_mirror" }
+  | { status: "ambiguous_mirror" }
+  | { status: "stale_mirror" }
+  | { status: "lock_conflict" }
+  | { status: "collision"; mirrorDepartmentId: number }
+  | {
+      status: "created";
+      mirrorDepartmentId: number;
+      user: Pick<typeof usersTable.$inferSelect, "id" | "fullName" | "email" | "role" | "status">;
+    };
 
 const LOCK_CONFLICT_SQLSTATES = new Set(["55P03", "40P01"]);
 
@@ -596,6 +611,103 @@ export async function restoreMirrorTestFaculty(
       }
 
       return { status: "collision", mirrorDepartmentId: target.mirror.id };
+    });
+  } catch (error) {
+    if (isLockConflictError(error)) {
+      return { status: "lock_conflict" };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Creates a numbered approved test resident or faculty account inside the single
+ * linked mirror department for realDepartmentId in collegeId, using a random
+ * discarded password hash and without sending email.
+ */
+export async function createOneClickTestAccount(
+  realDepartmentId: number,
+  collegeId: number,
+  role: OneClickTestAccountRole,
+  options?: MirrorMutationOptions,
+): Promise<CreateOneClickTestAccountResult> {
+  const precheck = await resolveSingleMirrorDepartment(db, realDepartmentId, collegeId, options?.expectedMirrorDepartmentId);
+  if (precheck.status !== "ok") return { status: precheck.status };
+
+  const [college] = await db.select({ code: collegesTable.code }).from(collegesTable)
+    .where(eq(collegesTable.id, precheck.collegeId))
+    .limit(1);
+
+  const safeName = buildMirrorSafeName(precheck.realDepartmentId, college?.code, precheck.mirror.code);
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(24).toString("base64url"), 12);
+
+  if (options?.onBeforeLockTransaction) {
+    await options.onBeforeLockTransaction();
+  }
+
+  try {
+    return await db.transaction(async (tx) => {
+      const target = await resolveLockedMirrorDepartment(tx, realDepartmentId, collegeId, precheck.mirror);
+      if (target.status !== "ok") return { status: target.status };
+
+      const prefix = role === "student" ? "test.student" : "test.prof";
+      const existingUsers = await tx.select({ email: usersTable.email })
+        .from(usersTable)
+        .where(like(usersTable.email, `${prefix}%@${safeName}.test`));
+      const usedEmails = new Set(existingUsers.map((u) => u.email));
+
+      let number = 2;
+      while (usedEmails.has(`${prefix}${number}@${safeName}.test`)) {
+        number += 1;
+      }
+      const email = `${prefix}${number}@${safeName}.test`;
+
+      const values: typeof usersTable.$inferInsert = role === "professor"
+        ? { ...buildDefaultMirrorProfessor(target.mirror.id, email, passwordHash), fullName: `Test Faculty ${number}` }
+        : {
+            fullName: `Test Student ${number}`,
+            email,
+            passwordHash,
+            role: "student",
+            status: "approved",
+            departmentId: target.mirror.id,
+          };
+
+      const [inserted] = await tx.insert(usersTable)
+        .values(values)
+        .onConflictDoNothing({ target: usersTable.email })
+        .returning({
+          id: usersTable.id,
+          fullName: usersTable.fullName,
+          email: usersTable.email,
+          role: usersTable.role,
+          status: usersTable.status,
+        });
+
+      if (!inserted) {
+        return { status: "collision", mirrorDepartmentId: target.mirror.id };
+      }
+
+      if (role === "student") {
+        const [mirrorDept] = await tx.select({ name: departmentsTable.name })
+          .from(departmentsTable)
+          .where(eq(departmentsTable.id, target.mirror.id))
+          .limit(1);
+        if (!mirrorDept) {
+          throw new Error("Mirror department not found");
+        }
+        await tx.insert(studentsTable).values({
+          userId: inserted.id,
+          registrationNumber: `TEST-${inserted.id}`,
+          batch: new Date().getFullYear().toString(),
+          dateOfJoining: new Date().toISOString().slice(0, 10),
+          kuhsId: `UNIV-${inserted.id}`,
+          specialty: mirrorDept.name,
+          adminProvisioned: true,
+        });
+      }
+
+      return { status: "created", mirrorDepartmentId: target.mirror.id, user: inserted };
     });
   } catch (error) {
     if (isLockConflictError(error)) {

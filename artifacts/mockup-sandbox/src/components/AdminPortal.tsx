@@ -31,6 +31,7 @@ import {
   impersonateAdminUser,
   backfillTestDepartments,
   restoreTestFaculty,
+  createAdminTestAccount,
   resetTestCredentials,
   deactivateAdminUser,
   reactivateAdminUser,
@@ -756,10 +757,11 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [addFormType, setAddFormType] = useState<"faculty" | "resident">("faculty");
-  const [addTarget, setAddTarget] = useState<{ id: number; name: string; isTest: boolean } | null>(null);
+  const [addTarget, setAddTarget] = useState<{ id: number; name: string } | null>(null);
   const [approvalMode, setApprovalMode] = useState<"hod" | "automatic">("automatic");
   const [addForm, setAddForm] = useState(() => generateDefaultResidentForm());
   const [addingUser, setAddingUser] = useState(false);
+  const [addingTestRole, setAddingTestRole] = useState<"student" | "professor" | null>(null);
   
   const [activeTab, setActiveTab] = useState<"faculty" | "residents" | "test-accounts">("faculty");
 
@@ -834,6 +836,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
     setShowAddForm(false);
     setAddTarget(null);
     setAddingUser(false);
+    setAddingTestRole(null);
     setShowDeleteConfirm(false);
     setDeleting(false);
     setDeleteError(null);
@@ -945,6 +948,27 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
       toast.error(message);
     } finally {
       if (isViewSnapshotCurrent(snapshot)) setRestoringTestFaculty(false);
+    }
+  };
+
+  const handleAddTestAccount = async (role: "student" | "professor") => {
+    if (addingTestRole || !hasLoadedCurrentMirror) return;
+    const snapshot = captureViewSnapshot();
+    setAddingTestRole(role);
+    try {
+      await createAdminTestAccount(snapshot.deptId, role);
+      if (!isViewSnapshotCurrent(snapshot)) return;
+      toast.success(
+        role === "student"
+          ? "Test resident added — use Log in as to enter it"
+          : "Test faculty added — use Log in as to enter it",
+      );
+      await fetchMirrorRoster(snapshot);
+    } catch (err: any) {
+      if (!isViewSnapshotCurrent(snapshot)) return;
+      toast.error(err?.message || "Failed to add test account");
+    } finally {
+      if (isViewSnapshotCurrent(snapshot)) setAddingTestRole(null);
     }
   };
 
@@ -1066,15 +1090,11 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
   const openAddForm = () => {
     if (activeTab === "faculty") {
       setAddFormType("faculty");
-      setAddTarget({ id: department.id, name: department.name, isTest: false });
+      setAddTarget({ id: department.id, name: department.name });
     } else if (activeTab === "residents") {
       setAddFormType("resident");
-      setAddTarget({ id: department.id, name: department.name, isTest: false });
-    } else if (hasLoadedCurrentMirror && loadedMirror && department.mirrorDepartmentName) {
-      setAddFormType("resident");
-      setAddTarget({ id: loadedMirror.mirrorDepartmentId, name: department.mirrorDepartmentName, isTest: true });
+      setAddTarget({ id: department.id, name: department.name });
     } else {
-      toast.error("Test department details are unavailable. Reload departments and try again.");
       return;
     }
     setApprovalMode("automatic");
@@ -1136,8 +1156,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
       setShowAddForm(false);
       setAddTarget(null);
       onRefresh(); // Refresh counts
-      if (target.isTest) await fetchMirrorRoster(snapshot);
-      else await fetchRoster(snapshot);
+      await fetchRoster(snapshot);
     } catch (err: any) {
       if (!isViewSnapshotCurrent(snapshot)) return;
       toast.error(err.message || `Failed to create ${formType} account`);
@@ -1640,14 +1659,38 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                   Test accounts
                 </TabsTrigger>
               </TabsList>
-              <Button variant="ghost" size="sm" onClick={() => showAddForm ? (setShowAddForm(false), setAddTarget(null)) : openAddForm()}
-                disabled={activeTab === "test-accounts" && !hasLoadedCurrentMirror}
-                className="text-forest hover:text-forest hover:bg-mist">
-                <Plus className="h-4 w-4 mr-1" /> Add
-              </Button>
+              {activeTab === "test-accounts" ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleAddTestAccount("student")}
+                    disabled={!hasLoadedCurrentMirror || addingTestRole !== null}
+                    className="text-forest hover:text-forest hover:bg-mist"
+                  >
+                    <Plus className="h-4 w-4 mr-1" /> {addingTestRole === "student" ? "Adding..." : "Add test resident"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleAddTestAccount("professor")}
+                    disabled={!hasLoadedCurrentMirror || addingTestRole !== null}
+                    className="text-forest hover:text-forest hover:bg-mist"
+                  >
+                    <Plus className="h-4 w-4 mr-1" /> {addingTestRole === "professor" ? "Adding..." : "Add test faculty"}
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => showAddForm ? (setShowAddForm(false), setAddTarget(null)) : openAddForm()}
+                  className="text-forest hover:text-forest hover:bg-mist">
+                  <Plus className="h-4 w-4 mr-1" /> Add
+                </Button>
+              )}
             </div>
 
-            {showAddForm && (
+            {showAddForm && activeTab !== "test-accounts" && (
               <div className="p-3 sm:p-4 bg-mist border-b border-line-soft">
                 <h4 className="font-semibold text-ink mb-3 flex items-center gap-2">
                   <UserPlus className="h-4 w-4 text-forest" />
@@ -1675,14 +1718,14 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                   {addFormType === "resident" && (
                     <>
                     <div className="rounded-md border border-line-soft bg-mist p-3 text-sm text-forest" role="status">
-                      Adding this resident to <strong>{addTarget?.name}</strong>{addTarget?.isTest ? " (test department)" : ""}.
+                      Adding this resident to <strong>{addTarget?.name}</strong>.
                     </div>
                     <fieldset className="space-y-2">
                       <legend className="text-sm font-medium text-ink">Approval</legend>
                       <div className="flex flex-col sm:flex-row gap-3">
                         <label className="flex items-start gap-2 rounded-md border bg-white p-3 text-sm">
                           <input type="radio" name="resident-approval" value="hod" checked={approvalMode === "hod"} onChange={() => setApprovalMode("hod")} />
-                          <span><strong>Approve by HOD</strong><br />{(addTarget?.isTest ? department.mirrorHod : department.hod)?.fullName
+                          <span><strong>Approve by HOD</strong><br />{department.hod?.fullName
                             ? `The ${addTarget?.name} HOD will review this resident.`
                             : "If there is no active HOD in this department, the resident will be approved automatically."}</span>
                         </label>

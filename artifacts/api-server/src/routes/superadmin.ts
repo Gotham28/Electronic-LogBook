@@ -11,6 +11,7 @@ import { getEmailFailure, sendAccountCreatedEmail, sendHODAppointmentEmail } fro
 import {
   buildCanonicalMirrorEmails,
   buildMirrorSafeName,
+  createOneClickTestAccount,
   provisionDepartment,
   provisionMirrorForRealDepartment,
   resetMirrorTestCredentials,
@@ -491,6 +492,69 @@ router.post("/departments/:id/reset-test-credentials", validate(resetTestCredent
     return res.json({ mirrorCode: outcome.mirrorCode });
   } catch (error) {
     req.log.error({ userId: req.user!.id, status: 500 }, "Error resetting test credentials");
+    return res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/superadmin/departments/:id/test-accounts
+// Creates a numbered approved test resident or professor in the single linked
+// mirror department for :id. Scoped to the selected college.
+// ---------------------------------------------------------------------------
+const createTestAccountBody = z.object({ role: z.enum(["student", "professor"]) }).strict();
+
+router.post("/departments/:id/test-accounts", validate(createTestAccountBody), async (req, res) => {
+  const realDepartmentId = Number(req.params.id);
+  const { role } = req.body as { role: "student" | "professor" };
+  try {
+    const result = await createOneClickTestAccount(realDepartmentId, req.adminCollegeId!, role);
+    if (result.status === "missing_department") {
+      res.status(404).json({ message: "Department not found" });
+      return;
+    }
+    if (result.status === "missing_mirror") {
+      res.status(404).json({ message: "No test department found for this department" });
+      return;
+    }
+    if (result.status === "ambiguous_mirror") {
+      req.log.error({ adminId: req.user!.id, realDepartmentId, role, status: 409 }, "One-click test account blocked by multiple linked test departments");
+      res.status(409).json({ message: "Multiple test departments are linked to this department" });
+      return;
+    }
+    if (result.status === "stale_mirror") {
+      req.log.error({ adminId: req.user!.id, realDepartmentId, role, status: 409 }, "One-click test account blocked by stale or replaced test department");
+      res.status(409).json({ message: STALE_MIRROR_CONFLICT_MESSAGE });
+      return;
+    }
+    if (result.status === "lock_conflict") {
+      req.log.error({ adminId: req.user!.id, realDepartmentId, role, status: 409 }, "One-click test account blocked by concurrent account lock");
+      res.status(409).json({ message: MIRROR_LOCK_CONFLICT_MESSAGE });
+      return;
+    }
+    if (result.status === "collision") {
+      req.log.error({ adminId: req.user!.id, realDepartmentId, mirrorDepartmentId: result.mirrorDepartmentId, role, status: 409 }, "One-click test account blocked by email collision");
+      res.status(409).json({ message: "A test account with this email already exists. Please try again." });
+      return;
+    }
+
+    const user = {
+      id: result.user.id,
+      fullName: result.user.fullName,
+      email: result.user.email,
+      role: result.user.role,
+      status: result.user.status,
+    };
+    req.log.info({
+      adminId: req.user!.id,
+      realDepartmentId,
+      mirrorDepartmentId: result.mirrorDepartmentId,
+      createdId: user.id,
+      role: user.role,
+      status: 201,
+    }, "One-click test account created");
+    return res.status(201).json({ user });
+  } catch {
+    req.log.error({ adminId: req.user!.id, realDepartmentId, role, status: 500 }, "Error creating one-click test account");
     return res.status(500).json({ message: "Internal server error" });
   }
 });
