@@ -14,6 +14,7 @@ import { compressImage, MAX_PDF_BYTES } from "@/lib/compressImage";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 
 type Certificate = { id: string; title: string; provider: string | null; issueDate: string; expiryDate: string; certificateUrl: string | null; certificateFileType?: string | null; certificateFileName?: string | null };
 const emptyCertificate = { title: "", provider: "", issueDate: "", expiryDate: "", certificateUrl: "" };
@@ -117,7 +118,16 @@ export function CertificationsPage() {
   return <div className="space-y-6 pb-12">
     <div><p className="page-eyebrow">Training</p><h2 className="page-title mt-1">Certifications</h2>
       <p className="mt-2 text-sm text-helper">Record your completed training and certifications.</p></div>
-    {error && <div role="alert" className="rounded-xl border border-status-border bg-status p-4 text-status-foreground">{error} <Button variant="outline" onClick={load}>Try again</Button></div>}
+    {error && (
+      <MochiFetchError
+        title="Unable to load certifications"
+        message={error}
+        onRetry={load}
+        retrying={loading}
+        scope="certifications"
+        className="min-h-0"
+      />
+    )}
     {loading ? <p role="status">Loading certifications…</p> : !error && <>
       <Card className="border-card-edge bg-card">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">

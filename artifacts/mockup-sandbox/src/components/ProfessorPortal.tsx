@@ -55,12 +55,10 @@ import {
   ChevronRight,
   FileCheck,
   Award,
-  AlertTriangle,
   PlusCircle,
   BookOpen,
   FileText,
   X,
-  RefreshCw,
   Trash2,
   Pencil,
   CalendarDays,
@@ -70,6 +68,7 @@ import {
 } from "lucide-react";
 import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { PostingAttachments } from "@/components/PostingAttachments";
 import { apiGet, apiPatch, apiPost, apiDelete, openCaseLogPhoto, openCertificateFile, openConferenceFile } from "@/lib/apiClient";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -449,13 +448,17 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
   if (error) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center space-y-4">
-        <p className="text-status-foreground">{error}</p>
-        <div className="flex items-center gap-2">
-          <Button onClick={fetchProfessorData} variant="outline">Try Again</Button>
-          {askMochiButton}
-        </div>
-      </div>
+      <MochiFetchError
+        title="Unable to load faculty review queue"
+        message={error}
+        onRetry={fetchProfessorData}
+        retrying={loading}
+        secondaryAction={{
+          label: "Ask Mochi about this",
+          onClick: () => openArogya("Why is this record flagged or pending review?"),
+        }}
+        scope="professor-portal"
+      />
     );
   }
 
@@ -1278,51 +1281,44 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
                     </div>
                   ) : menteeProgressError ? (
                     /* ── Error state — never show zeros on fetch failure ── */
-                    <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-status-border bg-status p-8 text-center">
-                      <AlertTriangle className="h-8 w-8 text-status-foreground" />
-                      <div>
-                        <p className="font-semibold text-status-foreground">Failed to load progress data</p>
-                        <p className="mt-1 text-xs text-status-foreground">{menteeProgressError}</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="border-status-border text-status-foreground gap-2"
-                        onClick={() => {
-                          if (!selectedMentee) return;
-                          // Capture the mentee at click time so a navigation
-                          // away during the async fetch cannot write stale state.
-                          const menteeIdAtClick = selectedMentee.id;
-                          setMenteeProgressError(null);
-                          setMenteeLogsLoading(true);
-                          (async () => {
-                            try {
-                              const logs = await apiGet(`/api/students/${menteeIdAtClick}/logs`);
-                              if (selectedMentee?.id === menteeIdAtClick) {
-                                setMenteeLogs(logs);
-                                setMenteeLoadErrors(({ logs: _cleared, ...rest }) => rest);
-                              }
-                            } catch {
-                              // Toast already shown by the original effect; keep the tables' error visible.
-                              if (selectedMentee?.id === menteeIdAtClick) {
-                                setMenteeLoadErrors((current) => ({ ...current, logs: "Could not load this student's logs. Close and reopen to try again." }));
-                              }
+                    <MochiFetchError
+                      title="Failed to load progress data"
+                      message={menteeProgressError}
+                      retrying={menteeLogsLoading}
+                      scope="professor-mentee-progress"
+                      className="min-h-0"
+                      onRetry={() => {
+                        if (!selectedMentee) return;
+                        // Capture the mentee at click time so a navigation
+                        // away during the async fetch cannot write stale state.
+                        const menteeIdAtClick = selectedMentee.id;
+                        setMenteeProgressError(null);
+                        setMenteeLogsLoading(true);
+                        (async () => {
+                          try {
+                            const logs = await apiGet(`/api/students/${menteeIdAtClick}/logs`);
+                            if (selectedMentee?.id === menteeIdAtClick) {
+                              setMenteeLogs(logs);
+                              setMenteeLoadErrors(({ logs: _cleared, ...rest }) => rest);
                             }
-                            try {
-                              const progress = await apiGet(`/api/students/${menteeIdAtClick}/progress`);
-                              if (selectedMentee?.id === menteeIdAtClick) setMenteeProgress(progress as MenteeProgress);
-                            } catch (err: any) {
-                              if (selectedMentee?.id === menteeIdAtClick) {
-                                setMenteeProgressError(err?.message || "Failed to load progress data");
-                              }
+                          } catch {
+                            // Toast already shown by the original effect; keep the tables' error visible.
+                            if (selectedMentee?.id === menteeIdAtClick) {
+                              setMenteeLoadErrors((current) => ({ ...current, logs: "Could not load this student's logs. Close and reopen to try again." }));
                             }
-                            if (selectedMentee?.id === menteeIdAtClick) setMenteeLogsLoading(false);
-                          })();
-                        }}
-                      >
-                        <RefreshCw className="h-4 w-4" /> Retry
-                      </Button>
-                    </div>
+                          }
+                          try {
+                            const progress = await apiGet(`/api/students/${menteeIdAtClick}/progress`);
+                            if (selectedMentee?.id === menteeIdAtClick) setMenteeProgress(progress as MenteeProgress);
+                          } catch (err: any) {
+                            if (selectedMentee?.id === menteeIdAtClick) {
+                              setMenteeProgressError(err?.message || "Failed to load progress data");
+                            }
+                          }
+                          if (selectedMentee?.id === menteeIdAtClick) setMenteeLogsLoading(false);
+                        })();
+                      }}
+                    />
                   ) : menteeProgress ? (
                     <ProgressTabContent studentId={selectedMentee.id}
                       progress={menteeProgress}

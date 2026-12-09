@@ -22,6 +22,7 @@ import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 
 type AwardEntry = {
   id: number;
@@ -159,9 +160,15 @@ export function AwardsPage() {
           {loading ? (
              <div className="p-8 text-center text-helper">Loading...</div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-4 p-8 text-center" role="alert">
-              <p className="text-sm font-medium text-status-foreground">{error}</p>
-              <Button size="sm" variant="outline" onClick={fetchAwards} className="border-status-border text-status-foreground">Try again</Button>
+            <div className="p-4 sm:p-6">
+              <MochiFetchError
+                title="Unable to load awards"
+                message={error}
+                onRetry={fetchAwards}
+                retrying={loading}
+                scope="awards"
+                className="min-h-0 border-none shadow-none"
+              />
             </div>
           ) : awards.length === 0 ? (
             <Empty className="py-14">

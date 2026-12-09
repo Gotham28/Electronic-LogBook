@@ -9,9 +9,9 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { apiGet } from "@/lib/apiClient";
 import { getCurrentUser } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
-import { toast } from "sonner";
 import { QuarterlyAppraisalRecord } from "@/components/QuarterlyAppraisalRecord";
 import { MonthlyAssessmentMatrix } from "@/components/MonthlyAssessmentSection";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import type { QuarterlyAppraisal } from "@/lib/quarterly-appraisal";
 import type { MonthlyAssessment } from "@workspace/api-zod";
 
@@ -49,7 +49,6 @@ export function AssessmentsPage() {
       const data = await apiGet(`/api/students/${user.studentProfileId}/assessments`);
       setAssessments(data || []);
     } catch (e: any) {
-      toast.error("Failed to fetch assessments");
       // AGENTS.md sec 7 (SEC-17): assessments stays [] on failure, which otherwise
       // renders identically to "you genuinely have none yet" below.
       setError(e?.message || "Could not load your assessments");
@@ -120,9 +119,15 @@ export function AssessmentsPage() {
           {loading ? (
              <div className="p-8 text-center text-helper">Loading...</div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-4 p-8 text-center" role="alert">
-              <p className="text-sm font-medium text-status-foreground">{error}</p>
-              <Button size="sm" variant="outline" onClick={fetchAssessments} className="border-status-border text-status-foreground">Try again</Button>
+            <div className="p-6">
+              <MochiFetchError
+                title="Unable to load assessment records"
+                message={error}
+                onRetry={fetchAssessments}
+                retrying={loading}
+                scope="assessments"
+                className="min-h-0 border-none shadow-none"
+              />
             </div>
           ) : assessments.length === 0 ? (
             <Empty className="py-14">
@@ -171,7 +176,14 @@ export function AssessmentsPage() {
           {monthlyLoading ? (
             <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading monthly evaluations…</CardContent></Card>
           ) : monthlyError ? (
-            <Card className="border-status-border bg-white"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5" role="alert"><p className="text-sm text-status-foreground">{monthlyError}</p><Button size="sm" variant="outline" onClick={fetchMonthlyAssessments}>Try again</Button></CardContent></Card>
+            <MochiFetchError
+              compact
+              title="Unable to load monthly evaluations"
+              message={monthlyError}
+              onRetry={fetchMonthlyAssessments}
+              retrying={monthlyLoading}
+              scope="assessments-monthly"
+            />
           ) : (
             <Card className="border-card-edge bg-card">
               <CardContent className="p-5 sm:p-6">
@@ -192,7 +204,14 @@ export function AssessmentsPage() {
           {appraisalsLoading ? (
             <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading quarterly appraisals…</CardContent></Card>
           ) : appraisalsError ? (
-            <Card className="border-status-border bg-white"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-5" role="alert"><p className="text-sm text-status-foreground">{appraisalsError}</p><Button size="sm" variant="outline" onClick={fetchAppraisals}>Try again</Button></CardContent></Card>
+            <MochiFetchError
+              compact
+              title="Unable to load quarterly appraisals"
+              message={appraisalsError}
+              onRetry={fetchAppraisals}
+              retrying={appraisalsLoading}
+              scope="assessments-appraisals"
+            />
           ) : appraisals.length === 0 ? (
             <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-sm text-helper">No quarterly appraisal forms have been saved for you yet.</CardContent></Card>
           ) : appraisals.map((appraisal) => <QuarterlyAppraisalRecord key={appraisal.id} appraisal={appraisal} />)}

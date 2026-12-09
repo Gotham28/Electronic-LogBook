@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useLocation } from "wouter";
 import {
-  AlertTriangle,
   Award,
   CalendarDays,
   ClipboardCheck,
@@ -10,10 +9,10 @@ import {
   Loader2,
   Presentation,
   Printer,
-  RefreshCcw,
   Stethoscope,
 } from "lucide-react";
 import { apiGet } from "@/lib/apiClient";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDepartment } from "@/lib/department-context";
 import { academicSectionName } from "@/lib/academic-logbook";
@@ -183,16 +182,13 @@ export function SummaryPage() {
 
   if (error) {
     return (
-      <div role="alert" className="flex min-h-[45vh] flex-col items-center justify-center space-y-4 rounded-2xl border border-status-border bg-status p-8 text-center">
-        <AlertTriangle className="h-10 w-10 text-status-foreground" />
-        <div className="space-y-1">
-          <p className="text-base font-semibold text-status-foreground">Unable to load logbook summary</p>
-          <p className="text-sm text-soft-ink">{error}</p>
-        </div>
-        <Button onClick={() => void fetchSummary()} variant="outline" className="border-status-border text-status-foreground">
-          <RefreshCcw className="mr-2 h-4 w-4" /> Try again
-        </Button>
-      </div>
+      <MochiFetchError
+        title="Unable to load logbook summary"
+        message={error}
+        onRetry={() => void fetchSummary()}
+        retrying={loading}
+        scope="summary"
+      />
     );
   }
 

@@ -18,7 +18,77 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "";
+const API_BASE_URL = import.meta.env?.VITE_API_URL || "";
+
+export const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+export const GATEWAY_UNAVAILABLE_MESSAGE =
+  "The server is waking up or temporarily unavailable. Please try again in a moment.";
+export const NETWORK_UNAVAILABLE_MESSAGE =
+  "Unable to reach the server right now. Please check your internet connection and try again.";
+export const DEFAULT_GET_RETRY_DELAYS_MS = [500, 1100] as const;
+
+export function isIdempotentMethod(method?: string): boolean {
+  const normalized = (method || "GET").toUpperCase();
+  return normalized === "GET" || normalized === "HEAD";
+}
+
+export function isRetryableGatewayStatus(status: number): boolean {
+  return TRANSIENT_GATEWAY_STATUSES.has(status);
+}
+
+export function isTransientNetworkError(error: unknown): boolean {
+  if (typeof DOMException !== "undefined" && error instanceof DOMException && error.name === "AbortError") {
+    return false;
+  }
+  if (error instanceof Error && error.name === "AbortError") {
+    return false;
+  }
+  if (error instanceof TypeError) return true;
+  if (error instanceof Error) {
+    return /failed to fetch|load failed|networkerror|network request failed/i.test(error.message);
+  }
+  return false;
+}
+
+function looksLikeHtmlText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return (
+    /^<!doctype\b/i.test(trimmed) ||
+    /^<html\b/i.test(trimmed) ||
+    /<\/?(?:html|head|body|title|h1|p|div)\b/i.test(trimmed)
+  );
+}
+
+export function sanitizeNonJsonErrorMessage(status: number, bodyText = ""): string {
+  if (TRANSIENT_GATEWAY_STATUSES.has(status) || looksLikeHtmlText(bodyText)) {
+    return GATEWAY_UNAVAILABLE_MESSAGE;
+  }
+  if (status >= 500) {
+    return "The server encountered a temporary issue. Please try again in a moment.";
+  }
+  if (status === 404) {
+    return "The requested service could not be found.";
+  }
+  return "Unexpected response from the server. Please try again.";
+}
+
+function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 export interface ArogyaAction { id: string; label: string; href: string }
 // Mochi's department edits (task 4): a preview the HOD confirms, or a refusal. Mirrors
@@ -56,7 +126,7 @@ export interface ArogyaContextResponse {
   capabilitySignature: string;
 }
 
-if (!import.meta.env.VITE_API_URL && import.meta.env.PROD) {
+if (!import.meta.env?.VITE_API_URL && import.meta.env?.PROD) {
   console.error("VITE_API_URL is not set — API requests will fail in production");
 }
 
@@ -75,7 +145,7 @@ async function fetchWithAuth(
   options: RequestInit = {}
 ): Promise<any> {
   // --- DEMO MODE INTERCEPTION ---
-  const userStr = window.sessionStorage.getItem("elogbook-user");
+  const userStr = typeof window !== "undefined" ? window.sessionStorage.getItem("elogbook-user") : null;
   if (userStr && endpoint !== "/api/announcements/public-current") {
     let demoUser: any = null;
     try {
@@ -99,7 +169,7 @@ async function fetchWithAuth(
   const headers = new Headers(options.headers || {});
 
   // Send JWT as Bearer token — works in all browsers regardless of cookie policy
-  const token = getAuthToken();
+  const token = typeof window !== "undefined" ? getAuthToken() : null;
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -109,18 +179,50 @@ async function fetchWithAuth(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(url, {
-    credentials: "include", // kept for backward compat in browsers that do support cookies
-    ...options,
-    headers,
-  });
+  const canRetry = isIdempotentMethod(options.method);
+  const maxRetries = canRetry ? DEFAULT_GET_RETRY_DELAYS_MS.length : 0;
+
+  let response!: Response;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.signal?.aborted) {
+      throw options.signal.reason ?? new DOMException("Aborted", "AbortError");
+    }
+    try {
+      response = await fetch(url, {
+        credentials: "include", // kept for backward compat in browsers that do support cookies
+        ...options,
+        headers,
+      });
+    } catch (err) {
+      if (attempt < maxRetries && canRetry && isTransientNetworkError(err) && !options.signal?.aborted) {
+        await waitWithSignal(DEFAULT_GET_RETRY_DELAYS_MS[attempt], options.signal ?? undefined);
+        continue;
+      }
+      if (isTransientNetworkError(err)) {
+        throw new ApiError(0, NETWORK_UNAVAILABLE_MESSAGE, null);
+      }
+      throw err;
+    }
+
+    if (!response.ok && attempt < maxRetries && canRetry && isRetryableGatewayStatus(response.status) && !options.signal?.aborted) {
+      try {
+        await response.body?.cancel();
+      } catch {
+        // Ignore stream cancel errors before retrying.
+      }
+      await waitWithSignal(DEFAULT_GET_RETRY_DELAYS_MS[attempt], options.signal ?? undefined);
+      continue;
+    }
+
+    break;
+  }
 
   if (!response.ok) {
     let errorData;
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
-      const text = await response.text();
-      throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+      const text = await response.text().catch(() => "");
+      throw new ApiError(response.status, sanitizeNonJsonErrorMessage(response.status, text), null);
     }
 
     try {
@@ -137,7 +239,13 @@ async function fetchWithAuth(
       }
       throw new ApiError(402, "Your subscription has expired. Renew to make changes to your logbook.", errorData);
     }
-    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
+    const rawMessage = typeof errorData?.message === "string" ? errorData.message : "";
+    const errorMessage =
+      rawMessage && !looksLikeHtmlText(rawMessage)
+        ? rawMessage
+        : isRetryableGatewayStatus(response.status)
+          ? GATEWAY_UNAVAILABLE_MESSAGE
+          : (response.statusText || "An API error occurred");
     if (response.status === 401 && usedSessionToken && requestIsCurrent && !SESSION_CHECK_EXEMPT.some((path) => endpoint.startsWith(path))) {
       clearSession();
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
@@ -152,8 +260,8 @@ async function fetchWithAuth(
 
   const contentType = response.headers.get("content-type") || "";
   if (!contentType.includes("application/json")) {
-    const text = await response.text();
-    throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+    const text = await response.text().catch(() => "");
+    throw new ApiError(response.status, sanitizeNonJsonErrorMessage(response.status, text), null);
   }
 
   return response.json();
@@ -165,19 +273,27 @@ export function apiGet<T = any>(path: string, options?: RequestInit): Promise<T>
 
 /** Fetch /api/auth/me with an explicit bearer token without touching stored session state. */
 export async function fetchMeWithToken(token: string): Promise<any> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-    method: "GET",
-    credentials: "omit",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+      method: "GET",
+      credentials: "omit",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch (err) {
+    if (isTransientNetworkError(err)) {
+      throw new ApiError(0, NETWORK_UNAVAILABLE_MESSAGE, null);
+    }
+    throw err;
+  }
 
   const contentType = response.headers.get("content-type") || "";
   if (!response.ok) {
     if (!contentType.includes("application/json")) {
-      const text = await response.text();
-      throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+      const text = await response.text().catch(() => "");
+      throw new ApiError(response.status, sanitizeNonJsonErrorMessage(response.status, text), null);
     }
     let errorData;
     try {
@@ -185,13 +301,19 @@ export async function fetchMeWithToken(token: string): Promise<any> {
     } catch {
       // Not JSON, ignore
     }
-    const errorMessage = errorData?.message || response.statusText || "An API error occurred";
+    const rawMessage = typeof errorData?.message === "string" ? errorData.message : "";
+    const errorMessage =
+      rawMessage && !looksLikeHtmlText(rawMessage)
+        ? rawMessage
+        : isRetryableGatewayStatus(response.status)
+          ? GATEWAY_UNAVAILABLE_MESSAGE
+          : (response.statusText || "An API error occurred");
     throw new ApiError(response.status, errorMessage, errorData);
   }
 
   if (!contentType.includes("application/json")) {
-    const text = await response.text();
-    throw new ApiError(response.status, `Non-JSON response: ${text.slice(0, 200)}`, null);
+    const text = await response.text().catch(() => "");
+    throw new ApiError(response.status, sanitizeNonJsonErrorMessage(response.status, text), null);
   }
 
   return response.json();
@@ -243,7 +365,7 @@ export function apiPostAudio<T = VoiceLogExtractResponse>(
   audio: Blob,
   options?: { signal?: AbortSignal }
 ): Promise<T> {
-  const userStr = window.sessionStorage.getItem("elogbook-user");
+  const userStr = typeof window !== "undefined" ? window.sessionStorage.getItem("elogbook-user") : null;
   if (userStr) {
     let demoUser: any = null;
     try {
@@ -271,7 +393,15 @@ export async function apiGetBlob(path: string): Promise<Blob> {
   const headers = new Headers();
   const token = getAuthToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_BASE_URL}${path}`, { credentials: "include", headers });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { credentials: "include", headers });
+  } catch (err) {
+    if (isTransientNetworkError(err)) {
+      throw new ApiError(0, NETWORK_UNAVAILABLE_MESSAGE, null);
+    }
+    throw err;
+  }
   if (!response.ok) {
     let message = response.statusText || "An API error occurred";
     try { message = (await response.json())?.message || message; } catch { /* not JSON */ }

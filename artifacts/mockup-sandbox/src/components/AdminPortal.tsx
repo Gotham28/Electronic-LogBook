@@ -2,6 +2,7 @@ import {apiDelete, apiPost} from "@/lib/apiClient";
 import { MaintenanceAnnouncements } from './MaintenanceAnnouncements';
 import { SupportTicketsAdmin } from './SupportTicketsAdmin';
 import { SUPPORT_FEATURE_ENABLED } from './SupportWidget';
+import { MochiFetchError } from './MochiErrorBoundary';
 import { Link, useLocation } from "wouter";
 import { lazy, Suspense, useEffect, useState, useMemo, useRef } from "react";
 import { toast } from "sonner";
@@ -391,9 +392,14 @@ export function AdminPortal({ onSignOut }: { onSignOut?: () => void }) {
 
   if (!isFinance && error) {
     return (
-      <div className="flex h-64 flex-col items-center justify-center space-y-4 text-center" role="alert">
-        <p className="text-sm font-medium text-status-foreground">{error}</p>
-        <Button onClick={() => void fetchDepartments()} variant="outline">Try again</Button>
+      <div className="px-4 py-8">
+        <MochiFetchError
+          title="Unable to load departments"
+          message={error}
+          onRetry={() => void fetchDepartments()}
+          retrying={loading}
+          scope="admin-portal"
+        />
       </div>
     );
   }

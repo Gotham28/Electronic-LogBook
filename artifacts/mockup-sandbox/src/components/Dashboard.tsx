@@ -1,10 +1,9 @@
 import { ProgressRing } from "@/components/ui/progress";
 import { ArogyaCharacter } from "@/components/arogya/ArogyaCharacter";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import * as React from "react";
 import { Link } from "wouter";
 import {
-  AlertCircle,
-  AlertTriangle,
   ArrowRight,
   Award,
   CalendarDays,
@@ -13,7 +12,6 @@ import {
   GraduationCap,
   Stethoscope,
   Loader2,
-  RefreshCcw,
   RotateCcw,
   Target,
   ChevronDown,
@@ -99,13 +97,13 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
 
   if (error) {
     return (
-      <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4">
-        <AlertTriangle className="h-10 w-10 text-status-foreground" />
-        <p className="text-sm font-medium text-ink">{error}</p>
-        <Button onClick={fetchDashboardData} variant="outline" className="text-forest">
-          <RefreshCcw className="mr-2 h-4 w-4" /> Try again
-        </Button>
-      </div>
+      <MochiFetchError
+        title="Unable to load your logbook"
+        message={error}
+        onRetry={fetchDashboardData}
+        retrying={isLoading}
+        scope="dashboard"
+      />
     );
   }
 
@@ -451,15 +449,17 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </CardHeader>
           <CardContent className="p-4 sm:p-6">
             {"error" in progressGaps ? (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-rose-900">
-                <div className="flex items-center gap-2 text-sm font-medium text-rose-800">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-                  <span>{progressGaps.error}</span>
-                </div>
-                <Button type="button" variant="outline" size="sm" className="h-8 border-rose-300 bg-white text-xs font-medium text-rose-800 hover:bg-rose-100" onClick={() => setProgressRetry((value) => value + 1)}>
-                  <RefreshCcw className="mr-1.5 h-3 w-3" /> Try again
-                </Button>
-              </div>
+              <MochiFetchError
+                compact
+                title="Unable to load shortfall breakdown"
+                message={progressGaps.error}
+                onRetry={() => setProgressRetry((v) => v + 1)}
+                secondaryAction={{
+                  label: "Ask Mochi about this",
+                  onClick: () => openArogya("What are my current training targets and progress deficits?"),
+                }}
+                scope="dashboard-gaps"
+              />
             ) : (
               <div className="space-y-4">
                 {/* Core Category Targets (e.g. Cases, Procedures, Academics) */}

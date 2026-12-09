@@ -10,13 +10,21 @@ import App from "./App";
 import { CookieConsentBanner } from "./components/CookieConsentBanner";
 import { PublicMaintenanceNotice } from "./components/PublicMaintenanceNotice";
 import { SupportWidget } from "./components/SupportWidget";
+import { MochiErrorBoundary } from "./components/MochiErrorBoundary";
 import "./index.css";
+
+if (typeof window !== "undefined" && typeof Image !== "undefined") {
+  const preloadMochi = new Image();
+  preloadMochi.src = `${import.meta.env?.BASE_URL ?? "/"}hoot-body.png`;
+}
 
 createRoot(document.getElementById("root")!).render(
   <>
     <PublicMaintenanceNotice />
     <SupportWidget />
-    <App />
+    <MochiErrorBoundary scope="root">
+      <App />
+    </MochiErrorBoundary>
     <CookieConsentBanner />
   </>
 );

@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PostingAttachments } from "@/components/PostingAttachments";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -263,9 +264,15 @@ export function PostingsPage() {
           {loading ? (
              <div className="p-8 text-center text-helper">Loading...</div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-4 p-8 text-center" role="alert">
-              <p className="text-sm font-medium text-status-foreground">{error}</p>
-              <Button size="sm" variant="outline" onClick={fetchPostings} className="border-status-border text-status-foreground">Try again</Button>
+            <div className="p-4 sm:p-6">
+              <MochiFetchError
+                title="Unable to load posting records"
+                message={error}
+                onRetry={fetchPostings}
+                retrying={loading}
+                scope="postings"
+                className="min-h-0 border-none shadow-none"
+              />
             </div>
           ) : postings.length === 0 ? (
             <Empty className="py-14">

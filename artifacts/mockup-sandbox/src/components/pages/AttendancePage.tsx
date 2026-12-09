@@ -12,6 +12,7 @@ import { apiGet } from "@/lib/apiClient";
 import { getCurrentUser } from "@/lib/session";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { useDepartment } from "@/lib/department-context";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 
 type AttendanceRecord = {
   id: number;
@@ -133,11 +134,15 @@ function StudentDailyAttendanceView() {
               <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" />
             </div>
           ) : error ? (
-            <div className="p-6 text-center text-status-foreground text-sm font-medium">
-              <p>{error}</p>
-              <Button size="sm" variant="outline" onClick={fetchAttendance} className="mt-3">
-                Try again
-              </Button>
+            <div className="p-4 sm:p-6">
+              <MochiFetchError
+                title="Unable to load attendance history"
+                message={error}
+                onRetry={fetchAttendance}
+                retrying={loading}
+                scope="attendance-history"
+                className="min-h-0 border-none shadow-none"
+              />
             </div>
           ) : records.length === 0 ? (
             <Empty className="py-14">
@@ -290,11 +295,15 @@ function StudentYearlyAttendanceView() {
               <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" />
             </div>
           ) : error ? (
-            <div className="p-6 text-center text-status-foreground text-sm font-medium">
-              <p>{error}</p>
-              <Button size="sm" variant="outline" onClick={fetchAttendance} className="mt-3">
-                Try again
-              </Button>
+            <div className="p-4 sm:p-6">
+              <MochiFetchError
+                compact
+                title="Unable to load yearly attendance"
+                message={error}
+                onRetry={fetchAttendance}
+                retrying={loading}
+                scope="attendance-yearly"
+              />
             </div>
           ) : validPercentages.length === 0 ? (
             <Empty className="py-14">

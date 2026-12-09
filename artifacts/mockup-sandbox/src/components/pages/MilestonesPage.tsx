@@ -14,6 +14,7 @@ import { compressImage, MAX_PDF_BYTES } from "@/lib/compressImage";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { MochiFetchError } from "@/components/MochiErrorBoundary";
 
 const dateFields = [
   ["protocolSubmissionDate", "Protocol submission"], ["iecClearanceDate", "IEC clearance"],
@@ -158,7 +159,16 @@ export function MilestonesPage() {
   return <div className="space-y-6 pb-12">
     <div><p className="page-eyebrow">Research and training</p><h2 className="page-title mt-1">{pageTitle}</h2>
       <p className="mt-2 text-sm text-helper">Record your research timeline and completed training.</p></div>
-    {error && <div role="alert" className="rounded-xl border border-status-border bg-status p-4 text-status-foreground">{error} <Button variant="outline" onClick={load}>Try again</Button></div>}
+    {error && (
+      <MochiFetchError
+        title="Unable to load milestones"
+        message={error}
+        onRetry={load}
+        retrying={loading}
+        scope="milestones"
+        className="min-h-0"
+      />
+    )}
     {loading ? <p role="status">Loading milestones…</p> : !error && <>
       <Card className="overflow-hidden border-card-edge bg-card">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
