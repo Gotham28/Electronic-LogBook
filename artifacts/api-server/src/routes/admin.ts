@@ -14,6 +14,7 @@ import { clinicalWorkTarget, verifiedClinicalWorkCounts } from "../lib/clinical-
 import { getEmailFailure, sendAccountCreatedEmail, sendStudentApprovalEmail } from "../lib/mailer.js";
 import { departmentLogbookSectionsTable } from "@workspace/db";
 import { getDepartmentFeatures } from "../lib/department-features.js";
+import { resolveConfigDepartmentId as resolveConfigDept } from "../lib/department-config-source.js";
 import {
   PROCEDURE_LOG_FIELDS,
   logCustomFieldDefinitionsSchema,
@@ -1323,6 +1324,68 @@ router.delete("/department/procedure-groups/:group", async (req, res) => {
     req.log.error({ groupName: req.params.group, status: 500 }, "Error deleting procedure group");
     res.status(500).json({ message: "Internal server error" });
   }
+});
+
+router.patch("/students/:id/co-guide", validate(z.object({ coGuideId: z.number().int().positive().nullable() }).strict()), async (req, res) => {
+  const studentId = Number(req.params.id);
+  const departmentId = req.user!.departmentId!;
+  const configDeptId = await resolveConfigDept(departmentId);
+  const [config] = await db.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configDeptId)).limit(1);
+  if (!Boolean((config?.enabledFeatures as Record<string, unknown> | null)?.extendedStudentProfile)) {
+    res.status(403).json({ message: "Extended student profile is not enabled for this department" });
+    return;
+  }
+
+  const [student] = await db.select({
+    id: studentsTable.id,
+    departmentId: usersTable.departmentId,
+    coGuideId: studentsTable.coGuideId,
+  })
+    .from(studentsTable)
+    .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId))
+    .where(eq(studentsTable.id, studentId))
+    .limit(1);
+
+  if (!student) {
+    res.status(404).json({ message: "Student not found" });
+    return;
+  }
+  if (student.departmentId !== departmentId) {
+    res.status(403).json({ message: "Forbidden: student belongs to another department" });
+    return;
+  }
+
+  const { coGuideId } = req.body as { coGuideId: number | null };
+  if (coGuideId !== null) {
+    const [coGuide] = await db.select({ id: usersTable.id })
+      .from(usersTable)
+      .where(and(
+        eq(usersTable.id, coGuideId),
+        eq(usersTable.departmentId, departmentId),
+        eq(usersTable.status, "approved"),
+        inArray(usersTable.role, ["professor", "hod"]),
+      ))
+      .limit(1);
+    if (!coGuide) {
+      res.status(400).json({ message: "Invalid coGuideId: must be an approved faculty member in the same department" });
+      return;
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.update(studentsTable).set({ coGuideId }).where(eq(studentsTable.id, studentId));
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(studentId),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: { eventType: "co_guide_assign", coGuideId: student.coGuideId },
+      afterState: { eventType: "co_guide_assign", coGuideId },
+    });
+  });
+
+  res.json({ studentId, coGuideId });
 });
 
 export default router;

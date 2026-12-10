@@ -2,7 +2,7 @@ import { Router } from "express";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
-  auditTable, db, departmentsTable, departmentNameChangeNotificationsTable,
+  auditTable, db, departmentConfigsTable, departmentsTable, departmentNameChangeNotificationsTable,
   nameChangeEmailOutboxTable, studentsTable, usersTable,
 } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth.js";
@@ -10,6 +10,8 @@ import { dateSchema, validate, profileNameSchema } from "../lib/validation.js";
 import {
   changeUserName, ProfileNameChangeError, profileNameChangeAuditFilter,
 } from "../lib/profile-name-changes.js";
+import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
+import { DATA_RESPONSIBILITY_DECLARATION_TEXT } from "../lib/legal-disclaimer.js";
 import { sessionProfile } from "./auth.js";
 
 const router = Router();
@@ -19,6 +21,13 @@ const profileUpdateBody = z.object({
 }).strict();
 const joiningDateUpdateBody = z.object({
   dateOfJoining: dateSchema,
+}).strict();
+const extendedProfileUpdateBody = z.object({
+  councilRegistrationNumber: z.string().trim().max(100).nullable().optional(),
+  contactPhone: z.string().trim().max(30).nullable().optional(),
+}).strict();
+const declarationAcceptBody = z.object({
+  accepted: z.literal(true),
 }).strict();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,6 +59,17 @@ function makeCursor(timestamp: string, id: string): string {
   return Buffer.from(JSON.stringify({ timestamp, id })).toString("base64url");
 }
 
+export async function isExtendedStudentProfileEnabled(departmentId: number | null): Promise<boolean> {
+  if (!departmentId) return false;
+  const configDeptId = await resolveConfigDepartmentId(departmentId);
+  const [config] = await db
+    .select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable)
+    .where(eq(departmentConfigsTable.departmentId, configDeptId))
+    .limit(1);
+  return Boolean((config?.enabledFeatures as Record<string, unknown> | null)?.extendedStudentProfile);
+}
+
 export async function readOwnProfile(userId: number, impersonated = false) {
   const [row] = await db.select({
     id: usersTable.id,
@@ -63,6 +83,11 @@ export async function readOwnProfile(userId: number, impersonated = false) {
     kuhsId: studentsTable.kuhsId,
     batch: studentsTable.batch,
     dateOfJoining: studentsTable.dateOfJoining,
+    coGuideId: studentsTable.coGuideId,
+    councilRegistrationNumber: studentsTable.councilRegistrationNumber,
+    contactPhone: studentsTable.contactPhone,
+    declarationAcceptedAt: studentsTable.declarationAcceptedAt,
+    declarationText: studentsTable.declarationText,
   }).from(usersTable)
     .leftJoin(departmentsTable, eq(usersTable.departmentId, departmentsTable.id))
     .leftJoin(studentsTable, eq(studentsTable.userId, usersTable.id))
@@ -71,6 +96,15 @@ export async function readOwnProfile(userId: number, impersonated = false) {
   if (!row) return null;
   if (row.role === "student" && row.studentId === null) {
     throw new ProfileNameChangeError("Your student profile could not be loaded.", 409, "PROFILE_INCOMPLETE");
+  }
+  const extendedStudentProfile = await isExtendedStudentProfileEnabled(row.departmentId);
+  let coGuideName: string | null = null;
+  if (extendedStudentProfile && row.coGuideId) {
+    const [coGuide] = await db.select({ fullName: usersTable.fullName })
+      .from(usersTable)
+      .where(eq(usersTable.id, row.coGuideId))
+      .limit(1);
+    coGuideName = coGuide?.fullName ?? null;
   }
   return {
     user: {
@@ -87,10 +121,19 @@ export async function readOwnProfile(userId: number, impersonated = false) {
       kuhsId: row.kuhsId,
       batch: row.batch,
       dateOfJoining: row.dateOfJoining,
+      ...(extendedStudentProfile ? {
+        councilRegistrationNumber: row.councilRegistrationNumber,
+        contactPhone: row.contactPhone,
+        coGuideId: row.coGuideId,
+        coGuideName,
+        declarationAcceptedAt: row.declarationAcceptedAt ? row.declarationAcceptedAt.toISOString() : null,
+        declarationText: row.declarationText,
+      } : {}),
     } : null,
     capabilities: {
       canEditName: !impersonated,
       readOnlyReason: impersonated ? "impersonation" : null,
+      extendedStudentProfile,
     },
   };
 }
@@ -226,6 +269,142 @@ router.patch("/date-of-joining", requireAuth, validate(joiningDateUpdateBody), a
     res.status(409).json({ code: "PROFILE_INCOMPLETE", message: "Your student profile could not be loaded." });
     return;
   }
+
+  const profile = await readOwnProfile(req.user!.id);
+  if (!profile) {
+    res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+    return;
+  }
+  res.json({ changed: true, profile });
+});
+
+router.patch("/extended", requireAuth, validate(extendedProfileUpdateBody), async (req, res) => {
+  if (req.tokenClaims?.impersonatedBy) {
+    res.status(403).json({ code: "PROFILE_READ_ONLY", message: "This profile is read-only while impersonating an account" });
+    return;
+  }
+  if (req.user!.role !== "student") {
+    res.status(403).json({ code: "STUDENT_ONLY", message: "Only students can update these profile details" });
+    return;
+  }
+  if (!(await isExtendedStudentProfileEnabled(req.user!.departmentId ?? null))) {
+    res.status(403).json({ code: "FEATURE_DISABLED", message: "Extended student profile is not enabled for your department" });
+    return;
+  }
+
+  const body = req.body as { councilRegistrationNumber?: string | null; contactPhone?: string | null };
+  const [student] = await db
+    .select({
+      id: studentsTable.id,
+      councilRegistrationNumber: studentsTable.councilRegistrationNumber,
+      contactPhone: studentsTable.contactPhone,
+    })
+    .from(studentsTable)
+    .where(eq(studentsTable.userId, req.user!.id))
+    .limit(1);
+
+  if (!student) {
+    res.status(409).json({ code: "PROFILE_INCOMPLETE", message: "Your student profile could not be loaded." });
+    return;
+  }
+
+  const nextCouncil = body.councilRegistrationNumber === undefined
+    ? student.councilRegistrationNumber
+    : (body.councilRegistrationNumber === "" ? null : body.councilRegistrationNumber);
+  const nextPhone = body.contactPhone === undefined
+    ? student.contactPhone
+    : (body.contactPhone === "" ? null : body.contactPhone);
+
+  if (nextCouncil === student.councilRegistrationNumber && nextPhone === student.contactPhone) {
+    const profile = await readOwnProfile(req.user!.id);
+    if (!profile) {
+      res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+      return;
+    }
+    res.json({ changed: false, profile });
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(studentsTable)
+      .set({ councilRegistrationNumber: nextCouncil, contactPhone: nextPhone })
+      .where(and(eq(studentsTable.id, student.id), eq(studentsTable.userId, req.user!.id)));
+
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(student.id),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: { eventType: "extended_profile_update", userId: req.user!.id },
+      afterState: { eventType: "extended_profile_update", userId: req.user!.id },
+    });
+  });
+
+  const profile = await readOwnProfile(req.user!.id);
+  if (!profile) {
+    res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+    return;
+  }
+  res.json({ changed: true, profile });
+});
+
+router.post("/declaration", requireAuth, validate(declarationAcceptBody), async (req, res) => {
+  if (req.tokenClaims?.impersonatedBy) {
+    res.status(403).json({ code: "PROFILE_READ_ONLY", message: "This profile is read-only while impersonating an account" });
+    return;
+  }
+  if (req.user!.role !== "student") {
+    res.status(403).json({ code: "STUDENT_ONLY", message: "Only students can accept the student declaration" });
+    return;
+  }
+  if (!(await isExtendedStudentProfileEnabled(req.user!.departmentId ?? null))) {
+    res.status(403).json({ code: "FEATURE_DISABLED", message: "Extended student profile is not enabled for your department" });
+    return;
+  }
+
+  const [student] = await db
+    .select({
+      id: studentsTable.id,
+      declarationAcceptedAt: studentsTable.declarationAcceptedAt,
+    })
+    .from(studentsTable)
+    .where(eq(studentsTable.userId, req.user!.id))
+    .limit(1);
+
+  if (!student) {
+    res.status(409).json({ code: "PROFILE_INCOMPLETE", message: "Your student profile could not be loaded." });
+    return;
+  }
+
+  if (student.declarationAcceptedAt) {
+    const profile = await readOwnProfile(req.user!.id);
+    if (!profile) {
+      res.status(401).json({ code: "ACCOUNT_UNAVAILABLE", message: "Account is no longer active" });
+      return;
+    }
+    res.json({ changed: false, profile });
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(studentsTable)
+      .set({
+        declarationAcceptedAt: new Date(),
+        declarationText: DATA_RESPONSIBILITY_DECLARATION_TEXT,
+      })
+      .where(and(eq(studentsTable.id, student.id), eq(studentsTable.userId, req.user!.id)));
+
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(student.id),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: { eventType: "student_declaration_accept", userId: req.user!.id, accepted: false },
+      afterState: { eventType: "student_declaration_accept", userId: req.user!.id, accepted: true },
+    });
+  });
 
   const profile = await readOwnProfile(req.user!.id);
   if (!profile) {

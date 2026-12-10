@@ -11,6 +11,11 @@ export const studentsTable = pgTable("students", {
   kuhsId: text("kuhs_id").notNull().unique(),
   specialty: text("specialty").notNull(),
   mentorId: integer("mentor_id").references(() => usersTable.id),
+  coGuideId: integer("co_guide_id").references(() => usersTable.id),
+  councilRegistrationNumber: text("council_registration_number"),
+  contactPhone: text("contact_phone"),
+  declarationAcceptedAt: timestamp("declaration_accepted_at", { withTimezone: true }),
+  declarationText: text("declaration_text"),
   adminProvisioned: boolean("admin_provisioned").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
