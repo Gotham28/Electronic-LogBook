@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, KeyRound, LogOut, Pencil, Printer } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,7 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiGet, getOwnProfile, updateOwnDateOfJoining, updateOwnName, type OwnProfile } from "@/lib/apiClient";
 import { saveCurrentUser } from "@/lib/session";
+import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { ProfileNameHistory, emailStatusLabel } from "@/components/ProfileNameHistory";
+
+const settingsRow = "flex min-h-12 w-full items-center gap-3 rounded-xl border border-line-soft bg-white px-3 text-left text-sm font-semibold hover:bg-mist";
 
 function canonicalName(value: string): string {
   return value.trim();
@@ -272,5 +275,13 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
       </CardContent>
     </Card> : null}
     <ProfileNameHistory refreshKey={historyRefresh} />
+    {!adminShell ? <Card className="rounded-2xl border-line-soft shadow-sm">
+      <CardHeader><CardTitle className="text-lg">Account &amp; settings</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {profile.user.role === "student" ? <button type="button" className={settingsRow} onClick={() => window.open('/print', '_blank')}><Printer className="h-5 w-5 text-forest" aria-hidden="true" />Print logbook</button> : null}
+        <button type="button" className={settingsRow} onClick={() => window.dispatchEvent(new Event(OPEN_CHANGE_PASSWORD_EVENT))}><KeyRound className="h-5 w-5 text-forest" aria-hidden="true" />Change password</button>
+        <button type="button" className={`${settingsRow} text-status-foreground`} onClick={() => window.dispatchEvent(new Event(SIGN_OUT_EVENT))}><LogOut className="h-5 w-5" aria-hidden="true" />Sign out</button>
+      </CardContent>
+    </Card> : null}
   </main>;
 }

@@ -43,6 +43,7 @@ import {
 import {
   Award,
   Bell,
+  BookOpen,
   BookOpenCheck,
   CalendarDays,
   ChevronDown,
@@ -64,6 +65,7 @@ import {
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
 import { ArogyaPanel } from "@/components/arogya/ArogyaPanel";
 import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
+import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { MaintenanceNoticeBubble } from "@/components/arogya/MaintenanceNoticeBubble";
 import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
@@ -306,6 +308,19 @@ export function AppLayout({
     return () => window.removeEventListener(AROGYA_OPEN_EVENT, onOpenArogya);
   }, []);
 
+  // Profile's "Account & settings" rows act through these events.
+  React.useEffect(() => {
+    const signOut = () => onSignOut?.();
+    window.addEventListener(SIGN_OUT_EVENT, signOut);
+    return () => window.removeEventListener(SIGN_OUT_EVENT, signOut);
+  }, [onSignOut]);
+
+  React.useEffect(() => {
+    const openChangePassword = () => setIsChangePasswordOpen(true);
+    window.addEventListener(OPEN_CHANGE_PASSWORD_EVENT, openChangePassword);
+    return () => window.removeEventListener(OPEN_CHANGE_PASSWORD_EVENT, openChangePassword);
+  }, []);
+
   // Fix: Get actual user from session for the sidebar profile
   const currentUser = useCurrentUser();
   const savedNameNotices = useNameChangeNotifications(currentUser, activeRole === "HOD");
@@ -473,12 +488,12 @@ export function AppLayout({
     if ((activeRole === "Faculty" || activeRole === "HOD") && config?.enabledFeatures?.psychiatryWorkspace) {
       items.splice(1, 0, { title: "Psychiatry reviews", icon: FileText, href: "/psychiatry/reviews" });
     }
-    return studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
-  }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder]);
-  const hasCustomStudentOrder = React.useMemo(
-    () => activeRole === "Student" && studentNavOrder.some((href) => href !== "/" && navigationItems.some((item) => item.href === href)),
-    [activeRole, studentNavOrder, navigationItems],
-  );
+    const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
+    if (activeRole === "Student" && !isDepartmentSwitching) {
+      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0, { title: "Logbook", icon: BookOpen, href: "/logbook" });
+    }
+    return ordered;
+  }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
   const studentAddLogOptions = React.useMemo<MobileAddLogOption[]>(() => {
     if (activeRole !== "Student" || isDepartmentSwitching || !config) return [];
@@ -792,13 +807,12 @@ export function AppLayout({
           </SidebarInset>
           <MobileBottomNav
             role={activeRole}
-            items={navigationItems}
             location={location}
             departmentKey={department.id}
             switching={isDepartmentSwitching}
-            hasCustomOrder={hasCustomStudentOrder}
             addLogOptions={studentAddLogOptions}
             onAddLogSelect={handleMobileAddLogSelect}
+            facultyAttendanceAvailable={navigationItems.some((item) => item.href === "/daily-attendance")}
           />
           <Toaster position="top-right" richColors />
 
