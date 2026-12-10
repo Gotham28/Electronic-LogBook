@@ -48,6 +48,10 @@ export const DEPARTMENT_SETTING_TIERS = {
   monthlyAssessment: "hod_only",
   summaryPage: "hod_only",
   extendedStudentProfile: "hod_only",
+  pgmerAttendanceRules: "hod_only",
+  extendedLogbookFields: "hod_only",
+  competencyAssessments: "hod_only",
+  rotationProcedureAlerts: "hod_only",
 } as const satisfies Record<string, DepartmentSettingTier>;
 
 export type DepartmentSettingKey = keyof typeof DEPARTMENT_SETTING_TIERS;

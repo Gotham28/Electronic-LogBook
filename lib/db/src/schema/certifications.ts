@@ -11,6 +11,7 @@ export const certificationsTable = pgTable("certifications", {
   studentId: integer("student_id").notNull().references(() => studentsTable.id),
   title: text("title").notNull(),
   provider: text("provider"),
+  certificateNumber: text("certificate_number"),
   issueDate: timestamp("issue_date").notNull(),
   expiryDate: timestamp("expiry_date").notNull(),
   certificateUrl: text("certificate_url"),

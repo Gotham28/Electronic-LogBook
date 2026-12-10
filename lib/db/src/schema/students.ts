@@ -16,6 +16,8 @@ export const studentsTable = pgTable("students", {
   contactPhone: text("contact_phone"),
   declarationAcceptedAt: timestamp("declaration_accepted_at", { withTimezone: true }),
   declarationText: text("declaration_text"),
+  trainingExtensionDays: integer("training_extension_days").notNull().default(0),
+  trainingExtensionReason: text("training_extension_reason"),
   adminProvisioned: boolean("admin_provisioned").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

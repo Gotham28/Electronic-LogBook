@@ -97,7 +97,7 @@ router.post(
       records: z.array(
         z.object({
           studentId: z.number().int().positive(),
-          status: z.enum(["present", "absent", "half_day", "leave"]),
+          status: z.enum(["present", "absent", "half_day", "leave", "weekly_off"]),
           clockIn: z.string().optional().nullable(),
           clockOut: z.string().optional().nullable(),
         })
@@ -109,6 +109,13 @@ router.post(
       const caller = req.user!;
       const deptId = caller.departmentId!;
       const { date, records } = req.body;
+      if (records.some((r: any) => r.status === "weekly_off")) {
+        const { features } = await getDepartmentFeatures(deptId);
+        if (!features.pgmerAttendanceRules) {
+          res.status(403).json({ message: "Weekly off attendance status is not enabled for this department" });
+          return;
+        }
+      }
 
       const studentIds = records.map((r: any) => r.studentId);
 
