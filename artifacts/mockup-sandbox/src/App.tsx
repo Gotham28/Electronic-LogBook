@@ -493,6 +493,7 @@ function App() {
           <Route path="/dashboard">{() => <Dashboard />}</Route>
           <Route path="/progress">{() => <Dashboard mobileView="progress" />}</Route>
           <Route path="/logbook">{() => <LogbookPage />}</Route>
+          <Route path="/mochi">{() => null}</Route>
           <Route path="/cases">{() => <FeatureGate hiddenBy="hideCaseLogs"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/cases/legacy">{() => <FeatureGate requires="psychiatryWorkspace"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/procedures">{() => <FeatureGate hiddenBy="hideProcedureLogs"><ProcedureLogsPage /></FeatureGate>}</Route>

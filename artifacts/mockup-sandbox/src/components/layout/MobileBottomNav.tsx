@@ -24,7 +24,6 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { navigationIsActive } from "@/lib/academic-navigation";
-import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { facultyAddActionRoute, mobileTabRoute } from "@/lib/mobile-nav-routes";
 import {
@@ -144,15 +143,12 @@ export function MobileBottomNav({
     }
 
     const target = mobileTabRoute(role, tab.id);
-    // A tab with no route is the Mochi action. Any tab is inert while the department switches.
+    // Any tab is inert while the department switches.
     if (!target || switching) {
       return (
         <button
           type="button"
-          aria-label={tab.id === "mochi" ? "Open Mochi" : undefined}
-          aria-haspopup={tab.id === "mochi" ? "dialog" : undefined}
           disabled={switching}
-          onClick={tab.id === "mochi" ? () => window.dispatchEvent(new Event(AROGYA_OPEN_EVENT)) : undefined}
           className={`${cell} text-helper disabled:opacity-40`}
         >
           <TabIcon icon={Icon} />

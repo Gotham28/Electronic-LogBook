@@ -40,9 +40,12 @@ interface ArogyaPanelProps {
   notifItems: PanelNotifItem[];
   maintenanceNotice?: { title: string; message: string } | null;
   onNavigate: (href: string) => void;
+  /** "bubble" is the floating launcher and popover; "page" fills the student Mochi page. */
+  presentation?: "bubble" | "page";
 }
 
-export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, studentProfileId, notifItems, maintenanceNotice, onNavigate }: ArogyaPanelProps) {
+export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, studentProfileId, notifItems, maintenanceNotice, onNavigate, presentation = "bubble" }: ArogyaPanelProps) {
+  const isPage = presentation === "page";
   const [characterState, setCharacterState] = React.useState<ArogyaState>("idle");
   const [question, setQuestion] = React.useState("");
   const [messages, setMessages] = React.useState<{
@@ -52,6 +55,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     error?: boolean;
     links?: SnapshotLink[];
     heading?: string;
+    emptyText?: string;
     answer?: ArogyaAnswer;
   }[]>([]);
   const [assistantContext, setAssistantContext] = React.useState<ArogyaContextResponse | null>(null);
@@ -62,7 +66,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const [selectedContext, setSelectedContext] = React.useState<ArogyaSelectedContext>({ studentId: studentProfileId });
   const requestSequence = React.useRef(0);
   const wasOpen = React.useRef(false);
-  const { refresh: refreshDepartment } = useDepartment();
+  const { refresh: refreshDepartment, config } = useDepartment();
 
   React.useEffect(() => registerArogyaPanelMount(), []);
 
@@ -169,8 +173,9 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
 
   React.useEffect(() => {
     if (!open) return undefined;
-    setCharacterState("waving");
-    const timer = setTimeout(() => setCharacterState("idle"), 1500);
+    // A prompt shortcut opens Mochi with its question already in flight; the greeting must not hide that.
+    setCharacterState((current) => current === "thinking" ? current : "waving");
+    const timer = setTimeout(() => setCharacterState((current) => current === "waving" ? "idle" : current), 1500);
     return () => clearTimeout(timer);
   }, [open]);
 
@@ -203,6 +208,67 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     ]);
     if (isDemoMode()) setCharacterState("talking");
   };
+
+  // Student chips that read the resident's own record. No model call; a failed read shows an error, never zeros.
+  const showRecordSummary = async (
+    label: string,
+    failure: string,
+    load: () => Promise<{ heading: string; links: SnapshotLink[]; emptyText?: string }>,
+  ) => {
+    if (characterState === "thinking") return;
+    setMessages((prev) => [...prev, { role: "user", text: label }]);
+    setCharacterState("thinking");
+    const requestId = ++requestSequence.current;
+    try {
+      const summary = await load();
+      if (requestId !== requestSequence.current) return;
+      setCharacterState(isDemoMode() ? "talking" : "idle");
+      setMessages((prev) => [...prev, { role: "arogya", ...summary }]);
+    } catch (err: any) {
+      if (requestId !== requestSequence.current) return;
+      setCharacterState("error");
+      setMessages((prev) => [...prev, { role: "arogya", text: displayAssistantError(err?.data?.error, failure), error: true }]);
+    }
+  };
+
+  const handleMyEntries = () => showRecordSummary("My entries", "Mochi couldn't load your entries.", async () => {
+    if (!studentProfileId || !config) throw new Error("Your record is not ready yet");
+    const logs = await apiGet<Record<string, unknown>>(`/api/students/${studentProfileId}/logs`);
+    const features = config.enabledFeatures ?? {};
+    // The same entry types the Logbook page lists.
+    const keys = [
+      ...(features.hideCaseLogs ? [] : ["caseLogs"]),
+      ...(features.hideProcedureLogs ? [] : ["procedureLogs"]),
+      "clinicalWorkLogs", "academicLogs", "conferenceLogs",
+    ];
+    const rows = keys.flatMap((key) => {
+      const list = logs?.[key];
+      if (!Array.isArray(list)) throw new Error("Invalid logbook response");
+      return list as Array<{ status?: string }>;
+    });
+    return {
+      heading: "Entries in your Logbook:",
+      links: ([["verified", "Verified"], ["pending", "Pending"], ["rejected", "Returned for revision"]] as const).map(([status, name]) => ({
+        id: status,
+        text: `${name}: ${rows.filter((row) => row.status === status).length}`,
+        href: `/logbook?status=${status}`,
+      })),
+    };
+  });
+
+  const handleMyGaps = () => showRecordSummary("My gaps", "Mochi couldn't load your progress targets.", async () => {
+    const data = await apiGet<{ gaps?: Array<{ label: string; verified: number; target: number }> }>("/api/arogya/progress-gaps");
+    if (!Array.isArray(data?.gaps)) throw new Error("Invalid progress response");
+    return {
+      heading: "Verified entries below your department's targets:",
+      emptyText: "No gaps against your department's configured targets.",
+      links: data.gaps.map((gap, index) => ({
+        id: `gap-${index}`,
+        text: `${gap.label}: ${gap.verified} of ${gap.target} verified`,
+        href: "/progress",
+      })),
+    };
+  });
 
   const handleAsk = async (e: React.FormEvent | Event, overrideQuestion?: string) => {
     e.preventDefault();
@@ -330,75 +396,9 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     }
   }, [assistantContext]);
 
-  return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-tour="arogya-launcher"
-          aria-label={open ? "Close Mochi assistant" : "Open Mochi assistant"}
-          className="print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-colors hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6"
-        >
-          <ArogyaCharacter state={characterState} size={44} closeUp />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="end"
-        avoidCollisions={false}
-        sideOffset={-56}
-        collisionPadding={12}
-        aria-labelledby="arogya-panel-heading"
-        aria-describedby="arogya-panel-description"
-        data-tour="arogya-panel"
-        data-demo-assistant-state={characterState}
-        onCloseAutoFocus={(event) => {
-          const shortcut = document.querySelector<HTMLButtonElement>("[data-dashboard-mochi]");
-          if (shortcut?.getClientRects().length) {
-            event.preventDefault();
-            shortcut.focus();
-          }
-        }}
-        onEscapeKeyDown={(event) => {
-          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
-            event.preventDefault();
-          }
-        }}
-        onPointerDownOutside={(event) => {
-          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
-            event.preventDefault();
-          }
-        }}
-        onFocusOutside={(event) => {
-          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
-            event.preventDefault();
-          }
-        }}
-        onInteractOutside={(event) => {
-          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
-            event.preventDefault();
-          }
-        }}
-        className="arogya-chat-surface z-[45] flex h-[min(68dvh,38rem)] min-h-0 w-[min(26rem,calc(100vw-1.5rem),var(--radix-popover-content-available-width,100vw))] max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden rounded-[1.5rem] border border-line-soft bg-white p-0 text-ink shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_22%,transparent)]"
-      >
-        <style>{`
-          @keyframes arogya-expand {
-            from { clip-path: inset(calc(100% - 56px) 0 0 calc(100% - 56px) round 28px); }
-            to { clip-path: inset(0 round 24px); }
-          }
-
-          .arogya-chat-surface[data-state="open"] {
-            animation: arogya-expand 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-          }
-
-          .arogya-chat-surface[data-state="closed"] {
-            animation: arogya-expand 220ms ease-in reverse both;
-          }
-
-          @media (prefers-reduced-motion: reduce) {
-            .arogya-chat-surface[data-state] { animation: none; }
-          }
-        `}</style>
+  // One conversation surface, shared by the bubble popover and the student page.
+  const conversation = (
+      <>
         <header className="flex shrink-0 items-center justify-between border-b border-line-soft bg-white px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-line-soft">
@@ -421,9 +421,9 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist"
             >
               <HelpCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Help
+              Inform the devs
             </Button>
-            <Button
+            {!isPage && <Button
               type="button"
               size="icon"
               variant="ghost"
@@ -432,7 +432,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               className="h-11 w-11 shrink-0 rounded-full text-helper hover:bg-card hover:text-ink"
             >
               <X className="h-4 w-4" aria-hidden="true" />
-            </Button>
+            </Button>}
           </div>
           <p id="arogya-panel-description" className="sr-only">Mochi assistant panel with role-specific suggestions and a prompt box.</p>
         </header>
@@ -452,6 +452,12 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             <div className="flex flex-wrap gap-2">
               {role === "Student" && (
                 <>
+                  <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyEntries}>
+                    My entries
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyGaps}>
+                    My gaps
+                  </Button>
                   <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleProgressCoach}>
                     My progress coach
                   </Button>
@@ -516,7 +522,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                       <p className="mb-1 font-semibold text-forest">{msg.heading}</p>
                       {/* Empty state wording MUST be exactly "No new notifications right now." — bell fetch errors are silent */}
                       {msg.links.length === 0 ? (
-                        <p className="text-helper">No new notifications right now.</p>
+                        <p className="text-helper">{msg.emptyText ?? "No new notifications right now."}</p>
                       ) : (
                         msg.links.map((item) => (
                           <button
@@ -647,6 +653,95 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             <p className="mt-1 text-center text-xs text-helper">Powered by Gothos Labs</p>
           </form>
         </footer>
+      </>
+  );
+
+  if (isPage) {
+    // Hidden, not unmounted, when closed: the hooks above keep the conversation and receive prompt shortcuts.
+    if (!open) return null;
+    return (
+      <section
+        aria-labelledby="arogya-panel-heading"
+        aria-describedby="arogya-panel-description"
+        data-tour="arogya-panel"
+        data-demo-assistant-state={characterState}
+        className="print:hidden flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-line-soft bg-white text-ink md:mx-auto md:max-w-3xl"
+      >
+        {conversation}
+      </section>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-tour="arogya-launcher"
+          aria-label={open ? "Close Mochi assistant" : "Open Mochi assistant"}
+          className="print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-colors hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6"
+        >
+          <ArogyaCharacter state={characterState} size={44} closeUp />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        avoidCollisions={false}
+        sideOffset={-56}
+        collisionPadding={12}
+        aria-labelledby="arogya-panel-heading"
+        aria-describedby="arogya-panel-description"
+        data-tour="arogya-panel"
+        data-demo-assistant-state={characterState}
+        onCloseAutoFocus={(event) => {
+          const shortcut = document.querySelector<HTMLButtonElement>("[data-dashboard-mochi]");
+          if (shortcut?.getClientRects().length) {
+            event.preventDefault();
+            shortcut.focus();
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
+            event.preventDefault();
+          }
+        }}
+        onPointerDownOutside={(event) => {
+          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
+            event.preventDefault();
+          }
+        }}
+        onFocusOutside={(event) => {
+          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
+            event.preventDefault();
+          }
+        }}
+        onInteractOutside={(event) => {
+          if (document.querySelector('[data-support-dialog="true"][data-state="open"]')) {
+            event.preventDefault();
+          }
+        }}
+        className="arogya-chat-surface z-[45] flex h-[min(68dvh,38rem)] min-h-0 w-[min(26rem,calc(100vw-1.5rem),var(--radix-popover-content-available-width,100vw))] max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden rounded-[1.5rem] border border-line-soft bg-white p-0 text-ink shadow-[0_24px_70px_color-mix(in_srgb,var(--gothos-forest)_22%,transparent)]"
+      >
+        <style>{`
+          @keyframes arogya-expand {
+            from { clip-path: inset(calc(100% - 56px) 0 0 calc(100% - 56px) round 28px); }
+            to { clip-path: inset(0 round 24px); }
+          }
+
+          .arogya-chat-surface[data-state="open"] {
+            animation: arogya-expand 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+          }
+
+          .arogya-chat-surface[data-state="closed"] {
+            animation: arogya-expand 220ms ease-in reverse both;
+          }
+
+          @media (prefers-reduced-motion: reduce) {
+            .arogya-chat-surface[data-state] { animation: none; }
+          }
+        `}</style>
+        {conversation}
       </PopoverContent>
     </Popover>
   );

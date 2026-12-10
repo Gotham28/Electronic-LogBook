@@ -17,11 +17,12 @@ type RouteTable = Partial<Record<NavigationTabId, MobileTabRoute>>;
 
 const route = (href: string, activePaths: string[] = []): MobileTabRoute => ({ href, activePaths });
 
-// "add" tabs open a sheet and the student "mochi" tab opens the Mochi panel, so neither has a route.
+// "add" tabs open a sheet, so they have no route.
 const TAB_ROUTES: Readonly<Record<NavigationContractRole, RouteTable>> = {
   Student: {
     home: route("/", ["/dashboard", "/progress"]),
     logbook: route("/logbook"),
+    mochi: route("/mochi"),
     profile: route("/profile"),
   },
   Faculty: {
