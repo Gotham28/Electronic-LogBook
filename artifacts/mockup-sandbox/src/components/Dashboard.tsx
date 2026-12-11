@@ -151,6 +151,13 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, 5);
 
+  // Home summary: every type the Logbook lists, newest first, from the same loaded data.
+  const mappedConferenceLogs = (logs.conferenceLogs || []).map((l: any) => ({
+    number: l.id, date: l.date, type: "Conference", title: l.conferenceName || "Conference Log", patientUhid: undefined, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/conferences"
+  }));
+  const summaryEntries: SummaryEntry[] = [...(features.hideCaseLogs ? [] : mappedCaseLogs), ...(features.hideProcedureLogs ? [] : mappedProcLogs), ...mappedClinicalLogs, ...mappedAcadLogs, ...mappedConferenceLogs]
+    .sort((a, b) => b.timestamp - a.timestamp);
+
   const overallRemaining = categories.reduce((sum, item) => sum + Math.max(item.required - item.verified, 0), 0);
   const pendingCount = [...(features.hideCaseLogs ? [] : logs.caseLogs || []), ...(features.hideProcedureLogs ? [] : logs.procedureLogs || []),
     ...(features.clinicalWorks ? logs.clinicalWorkLogs || [] : []), ...(logs.academicLogs || [])]
@@ -195,6 +202,14 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         </div>
         {mobileView === "home" && <Button className="mobile-dashboard-add mt-4 w-full justify-between rounded-xl" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}>Add to your logbook<ArrowRight className="h-4 w-4" /></Button>}
       </div>
+      {mobileView === "home" && (
+        <HomeSummary
+          targets={configured}
+          entries={summaryEntries}
+          gaps={!progressGaps ? null : "error" in progressGaps ? progressGaps : { gaps: allGaps }}
+          onRetryGaps={() => setProgressRetry((v) => v + 1)}
+        />
+      )}
       {rejectedCount > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up">
           <div className="flex items-center gap-3">
@@ -562,6 +577,97 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         </Card>
       )}
     </div>
+  );
+}
+
+type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number };
+type SummaryTarget = { label: string; logged: number; verified: number; required: number; href: string };
+
+function HomeSummary({ targets, entries, gaps, onRetryGaps }: {
+  targets: SummaryTarget[];
+  entries: SummaryEntry[];
+  gaps: { gaps: ProgressGap[] } | { error: string } | null;
+  onRetryGaps: () => void;
+}) {
+  const returned = entries.filter((entry) => entry.status === "rejected").slice(0, 3);
+  const latest = entries.slice(0, 5);
+  const row = "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2 hover:bg-mist";
+  const entryRow = (entry: SummaryEntry, href: string) => (
+    <li key={`${entry.type}-${entry.number}`}>
+      <Link href={href} className={row}>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-ink">{entry.title}</span>
+          <span className="block text-xs text-helper">{entry.type} · {formatLogbookDate(entry.date)}</span>
+        </span>
+        <Status value={entry.status} />
+      </Link>
+    </li>
+  );
+
+  return (
+    <section aria-label="Summary" className="space-y-4">
+      {targets.length > 0 && (
+        <ul aria-label="Progress against targets" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {targets.map((target) => {
+            // Procedure target credit counts credited work, as its category card does.
+            const credit = target.label === "Procedure target credit";
+            const count = credit ? target.verified : target.logged;
+            const percent = Math.min(Math.round(count / target.required * 100), 100);
+            return (
+              <li key={target.label}>
+                <Link href={target.href} className="flex h-full min-h-11 flex-col items-center gap-2 rounded-2xl border border-card-edge bg-card p-3 text-center">
+                  <CircularProgress value={percent} strokeClassName={getCategoryAccent(target.href.slice(1)).ringStroke} />
+                  <span className="text-xs font-semibold text-ink">{target.label}</span>
+                  <span className="text-[11px] text-helper">{count} of {target.required} {credit ? "credited" : "logged"}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {returned.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="text-sm font-semibold text-ink">Returned for revision</h2>
+          <ul className="space-y-2">{returned.map((entry) => entryRow(entry, "/logbook?status=rejected"))}</ul>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <h2 className="text-sm font-semibold text-ink">What's due</h2>
+        {!gaps ? (
+          <p role="status" className="text-sm text-helper">Loading your targets…</p>
+        ) : "error" in gaps ? (
+          <MochiFetchError compact title="Unable to load shortfall breakdown" message={gaps.error} onRetry={onRetryGaps} scope="dashboard-due" />
+        ) : gaps.gaps.length === 0 ? (
+          <p className="rounded-xl bg-mist p-3 text-sm text-forest">Nothing due right now</p>
+        ) : (
+          <>
+            <ul className="space-y-2">
+              {gaps.gaps.slice(0, 3).map((gap, index) => (
+                <li key={`${gap.label}-${index}`} className="flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2">
+                  <span className="min-w-0 break-words text-sm text-ink">{gap.label}</span>
+                  <span className="shrink-0 text-xs font-semibold text-forest">{gap.verified} of {gap.target}</span>
+                </li>
+              ))}
+            </ul>
+            {gaps.gaps.length > 3 && <p className="text-xs text-helper">{gaps.gaps.length - 3} more in your training targets.</p>}
+          </>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-ink">Recent activity</h2>
+          <Link href="/logbook" className="flex min-h-11 items-center gap-1 text-sm font-semibold text-forest">Open Logbook <ArrowRight className="h-4 w-4" /></Link>
+        </div>
+        {latest.length === 0 ? (
+          <p className="rounded-xl bg-mist p-3 text-sm text-forest">No entries yet</p>
+        ) : (
+          <ul className="space-y-2">{latest.map((entry) => entryRow(entry, "/logbook"))}</ul>
+        )}
+      </div>
+    </section>
   );
 }
 

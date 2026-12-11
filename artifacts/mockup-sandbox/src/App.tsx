@@ -31,6 +31,7 @@ import { PrivacyPolicyPage } from "@/components/pages/PrivacyPolicyPage";
 import { GrievanceOfficerPage } from "@/components/pages/GrievanceOfficerPage";
 import { DataRightsPage } from "@/components/pages/DataRightsPage";
 import { ProfilePage } from "@/components/pages/ProfilePage";
+import { LogbookPage } from "@/components/pages/LogbookPage";
 import { NotificationsPage } from "@/components/pages/NotificationsPage";
 import { NameChangeNotificationPage } from "@/components/pages/NameChangeNotificationPage";
 import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SESSION_EXPIRED_EVENT, SESSION_USER_CHANGED_EVENT,
@@ -491,6 +492,7 @@ function App() {
           <Route path="/">{() => <Dashboard />}</Route>
           <Route path="/dashboard">{() => <Dashboard />}</Route>
           <Route path="/progress">{() => <Dashboard mobileView="progress" />}</Route>
+          <Route path="/logbook">{() => <LogbookPage />}</Route>
           <Route path="/cases">{() => <FeatureGate hiddenBy="hideCaseLogs"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/cases/legacy">{() => <FeatureGate requires="psychiatryWorkspace"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/procedures">{() => <FeatureGate hiddenBy="hideProcedureLogs"><ProcedureLogsPage /></FeatureGate>}</Route>
