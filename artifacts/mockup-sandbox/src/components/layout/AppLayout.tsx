@@ -70,7 +70,8 @@ import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
 import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
 import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope } from "@/lib/log-create-navigation";
-import { studentLogTypes } from "@/lib/log-types";
+import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
+import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
@@ -135,6 +136,7 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   }
 
   const features = config?.enabledFeatures ?? {};
+  if (features.psychiatryWorkspace === true) return psychiatryStudentNavigation();
   const attendance: NavigationItem | undefined = features.yearlyAttendance || features.dailyAttendance
     ? { title: features.yearlyAttendance ? "Yearly Attendance" : "Attendance", icon: CalendarDays, href: "/attendance" }
     : undefined;
@@ -492,6 +494,7 @@ export function AppLayout({
     if (isDepartmentSwitching || !config) return;
     const scope = getCurrentLogCreateScope();
     if (!scope) return;
+    if (option.action === "psychiatry-entry") { setLocation(logTypeCreateHref(option.href, option.action)); return; }
     const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
     if (currentPath === option.href) {
       if (typeof window !== "undefined") {
