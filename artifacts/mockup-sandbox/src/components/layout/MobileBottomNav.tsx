@@ -24,7 +24,6 @@ import {
   DrawerTitle,
 } from "@/components/ui/drawer";
 import { navigationIsActive } from "@/lib/academic-navigation";
-import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { facultyAddActionRoute, mobileTabRoute } from "@/lib/mobile-nav-routes";
 import {
@@ -35,7 +34,9 @@ import {
   type NavigationTab,
   type NavigationTabId,
 } from "@/lib/navigation-contract";
-import type { LogCreateActionId } from "@/lib/log-create-navigation";
+import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { clearRelog, queueRelog } from "@/lib/quick-relog";
+import { RecentRelogList } from "@/components/RecentRelogList";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
@@ -141,15 +142,12 @@ export function MobileBottomNav({
     }
 
     const target = mobileTabRoute(role, tab.id);
-    // A tab with no route is the Mochi action. Any tab is inert while the department switches.
+    // Any tab is inert while the department switches.
     if (!target || switching) {
       return (
         <button
           type="button"
-          aria-label={tab.id === "mochi" ? "Open Mochi" : undefined}
-          aria-haspopup={tab.id === "mochi" ? "dialog" : undefined}
           disabled={switching}
-          onClick={tab.id === "mochi" ? () => window.dispatchEvent(new Event(AROGYA_OPEN_EVENT)) : undefined}
           className={`${cell} text-helper disabled:opacity-40`}
         >
           <TabIcon icon={Icon} />
@@ -204,6 +202,16 @@ export function MobileBottomNav({
             </DrawerClose>
           </DrawerHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {role === "Student" && (
+              <RecentRelogList
+                options={addLogOptions}
+                onSelect={(option, type, values) => {
+                  setAddOpen(false);
+                  queueRelog(type, values, getCurrentLogCreateScope());
+                  onAddLogSelect?.(option);
+                }}
+              />
+            )}
             <div className="space-y-1">
               {role === "Student"
                 ? addLogOptions.map((option) => (
@@ -212,6 +220,7 @@ export function MobileBottomNav({
                       key={option.id}
                       onClick={() => {
                         setAddOpen(false);
+                        clearRelog();
                         onAddLogSelect?.(option);
                       }}
                       className={sheetItem}

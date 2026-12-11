@@ -53,6 +53,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MessageCircle,
   Presentation,
   Printer,
   Stethoscope,
@@ -302,11 +303,20 @@ export function AppLayout({
     return () => window.removeEventListener(DEMO_DEPARTMENT_CHANGED_EVENT, onDepartmentChange);
   }, []);
 
+  // Students have no floating bubble: Mochi is the /mochi page, and every opener goes there.
+  const studentMochi = activeRole === "Student";
+  const onMochiPage = studentMochi && navigationIsActive(location, { href: "/mochi" });
+  const mochiOpen = studentMochi ? onMochiPage : arogyaOpen;
+  const setMochiOpen = React.useCallback((open: boolean) => {
+    if (!studentMochi) setArogyaOpen(open);
+    else if (open && !onMochiPage) setLocation("/mochi");
+  }, [studentMochi, onMochiPage, setLocation]);
+
   React.useEffect(() => {
-    const onOpenArogya = () => setArogyaOpen(true);
+    const onOpenArogya = () => setMochiOpen(true);
     window.addEventListener(AROGYA_OPEN_EVENT, onOpenArogya);
     return () => window.removeEventListener(AROGYA_OPEN_EVENT, onOpenArogya);
-  }, []);
+  }, [setMochiOpen]);
 
   // Profile's "Account & settings" rows act through these events.
   React.useEffect(() => {
@@ -490,7 +500,9 @@ export function AppLayout({
     }
     const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
     if (activeRole === "Student" && !isDepartmentSwitching) {
-      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0, { title: "Logbook", icon: BookOpen, href: "/logbook" });
+      // The Mochi entry is how a resident reaches the page on desktop, where the bottom bar is hidden.
+      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0,
+        { title: "Logbook", icon: BookOpen, href: "/logbook" }, { title: "Mochi", icon: MessageCircle, href: "/mochi" });
     }
     return ordered;
   }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
@@ -548,12 +560,12 @@ export function AppLayout({
       setBubbleNotice(null);
       return;
     }
-    if (!currentUser || disclaimerBlocksNotice || arogyaOpen) return;
+    if (!currentUser || disclaimerBlocksNotice || mochiOpen) return;
     const key = `elogbook-maintenance-notice-shown_${currentUser.id}_${currentActiveNotice.id}`;
     if (window.sessionStorage.getItem(key)) return;
     window.sessionStorage.setItem(key, "shown");
     setBubbleNotice(currentActiveNotice);
-  }, [currentActiveNotice?.id, currentActiveNotice?.updatedAt, currentUser?.id, disclaimerBlocksNotice, arogyaOpen]);
+  }, [currentActiveNotice?.id, currentActiveNotice?.updatedAt, currentUser?.id, disclaimerBlocksNotice, mochiOpen]);
 
   const handleChangePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -577,6 +589,24 @@ export function AppLayout({
       setChangingPassword(false);
     }
   };
+
+  const mochiActorKey = `${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`;
+  // One instance per signed-in actor: inside <main> as the student page, outside it as the staff bubble.
+  const mochiPanel = (
+    <ArogyaPanel
+      key={mochiActorKey}
+      presentation={studentMochi ? "page" : "bubble"}
+      open={mochiOpen}
+      onOpenChange={setMochiOpen}
+      role={activeRole}
+      actorKey={mochiActorKey}
+      workflowId={assistantWorkflowForPath(location, activeRole)}
+      studentProfileId={currentUser?.studentProfileId ?? undefined}
+      notifItems={allNotifItems}
+      maintenanceNotice={panelMaintenanceNotice}
+      onNavigate={(href) => setLocation(href)}
+    />
+  );
 
   return (
     <SidebarProvider defaultOpen style={{ "--sidebar-width": "17rem", "--sidebar-width-icon": "5rem" } as React.CSSProperties}>
@@ -761,7 +791,7 @@ export function AppLayout({
                           key={item.id}
                           onClick={() => {
                             if (item.id.startsWith("maintenance_")) {
-                              setArogyaOpen(true);
+                              setMochiOpen(true);
                               return;
                             }
                             item.onDismiss?.();
@@ -781,7 +811,7 @@ export function AppLayout({
               </div>
             </header>
 
-            <main data-demo-page={location} className="mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8">
+            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " flex min-h-[28rem] flex-col" : ""}`}>
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
@@ -803,6 +833,7 @@ export function AppLayout({
                   </motion.div>
                 </AnimatePresence>
               ) : children}
+              {studentMochi && mochiPanel}
             </main>
           </SidebarInset>
           <MobileBottomNav
@@ -816,23 +847,12 @@ export function AppLayout({
           />
           <Toaster position="top-right" richColors />
 
-          <ArogyaPanel 
-            key={`${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`}
-            open={arogyaOpen}
-            onOpenChange={setArogyaOpen}
-            role={activeRole}
-            actorKey={`${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`}
-            workflowId={assistantWorkflowForPath(location, activeRole)}
-            studentProfileId={currentUser?.studentProfileId ?? undefined}
-            notifItems={allNotifItems}
-            maintenanceNotice={panelMaintenanceNotice}
-            onNavigate={(href) => setLocation(href)}
-          />
+          {!studentMochi && mochiPanel}
 
-          {bubbleNotice && !arogyaOpen && !disclaimerBlocksNotice && <MaintenanceNoticeBubble
+          {bubbleNotice && !mochiOpen && !disclaimerBlocksNotice && <MaintenanceNoticeBubble
             heading={bubbleNotice.title}
             message={bubbleNotice.message}
-            onOpen={() => setArogyaOpen(true)}
+            onOpen={() => setMochiOpen(true)}
             onDismiss={() => setBubbleNotice(null)}
           />}
 

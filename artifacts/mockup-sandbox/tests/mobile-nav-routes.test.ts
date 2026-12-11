@@ -10,17 +10,21 @@ import {
 
 const roles: NavigationContractRole[] = ["Student", "Faculty", "HOD"];
 
-test("every contract tab maps to a route, except the add sheet and the student Mochi action", () => {
+test("every contract tab maps to a route, except the add sheet", () => {
   for (const role of roles) {
     for (const tab of navigationTabsForRole(role)) {
       const route = mobileTabRoute(role, tab.id);
-      if (tab.id === "add" || (role === "Student" && tab.id === "mochi")) {
+      if (tab.id === "add") {
         assert.equal(route, null, `${role} ${tab.id} should have no route`);
       } else {
         assert.match(route?.href ?? "", /^\//, `${role} ${tab.id} needs a route`);
       }
     }
   }
+});
+
+test("the student Mochi tab is its own page", () => {
+  assert.deepEqual(mobileTabRoute("Student", "mochi"), { href: "/mochi", activePaths: [] });
 });
 
 test("HOD home is the roster and student home stays active on dashboard and progress", () => {

@@ -6,7 +6,8 @@ import { compressImage } from "@/lib/compressImage";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { useLogCreateIntent, isLogCreateEligible } from "@/lib/log-create-navigation";
+import { useLogCreateIntent, isLogCreateEligible, getCurrentLogCreateScope } from "@/lib/log-create-navigation";
+import { takeRelog } from "@/lib/quick-relog";
 import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
@@ -206,7 +207,15 @@ export function CaseLogsPage() {
     setIsModalOpen(true);
   }, [editLogId, resetVoiceState]);
 
-  useLogCreateIntent(["case"], openNewCaseModal, {
+  useLogCreateIntent(["case"], () => {
+    openNewCaseModal();
+    // Quick re-log: an empty form plus the earlier entry's configured choices.
+    const relog = takeRelog("case", getCurrentLogCreateScope());
+    if (!relog) return;
+    setForm({ ...emptyForm, date: todayForInput(), ...relog });
+    setCustomFields({});
+    resetVoiceState();
+  }, {
     targetPath: "/cases",
     ready: Boolean(deptConfig),
     eligible: isLogCreateEligible({
