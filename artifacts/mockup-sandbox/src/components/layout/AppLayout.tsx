@@ -43,6 +43,7 @@ import {
 import {
   Award,
   Bell,
+  BookOpen,
   BookOpenCheck,
   CalendarDays,
   ChevronDown,
@@ -52,6 +53,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  MessageCircle,
   Presentation,
   Printer,
   Stethoscope,
@@ -64,13 +66,16 @@ import {
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
 import { ArogyaPanel } from "@/components/arogya/ArogyaPanel";
 import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
+import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { MaintenanceNoticeBubble } from "@/components/arogya/MaintenanceNoticeBubble";
 import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
 import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
 import { OutboxPill } from "@/components/offline/OutboxPill";
-import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, isLogCreateEligible, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
+import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
@@ -136,6 +141,7 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   }
 
   const features = config?.enabledFeatures ?? {};
+  if (features.psychiatryWorkspace === true) return psychiatryStudentNavigation();
   const attendance: NavigationItem | undefined = features.yearlyAttendance || features.dailyAttendance
     ? { title: features.yearlyAttendance ? "Yearly Attendance" : "Attendance", icon: CalendarDays, href: "/attendance" }
     : undefined;
@@ -302,10 +308,32 @@ export function AppLayout({
     return () => window.removeEventListener(DEMO_DEPARTMENT_CHANGED_EVENT, onDepartmentChange);
   }, []);
 
+  // Students have no floating bubble: Mochi is the /mochi page, and every opener goes there.
+  const studentMochi = activeRole === "Student";
+  const onMochiPage = studentMochi && navigationIsActive(location, { href: "/mochi" });
+  const mochiOpen = studentMochi ? onMochiPage : arogyaOpen;
+  const setMochiOpen = React.useCallback((open: boolean) => {
+    if (!studentMochi) setArogyaOpen(open);
+    else if (open && !onMochiPage) setLocation("/mochi");
+  }, [studentMochi, onMochiPage, setLocation]);
+
   React.useEffect(() => {
-    const onOpenArogya = () => setArogyaOpen(true);
+    const onOpenArogya = () => setMochiOpen(true);
     window.addEventListener(AROGYA_OPEN_EVENT, onOpenArogya);
     return () => window.removeEventListener(AROGYA_OPEN_EVENT, onOpenArogya);
+  }, [setMochiOpen]);
+
+  // Profile's "Account & settings" rows act through these events.
+  React.useEffect(() => {
+    const signOut = () => onSignOut?.();
+    window.addEventListener(SIGN_OUT_EVENT, signOut);
+    return () => window.removeEventListener(SIGN_OUT_EVENT, signOut);
+  }, [onSignOut]);
+
+  React.useEffect(() => {
+    const openChangePassword = () => setIsChangePasswordOpen(true);
+    window.addEventListener(OPEN_CHANGE_PASSWORD_EVENT, openChangePassword);
+    return () => window.removeEventListener(OPEN_CHANGE_PASSWORD_EVENT, openChangePassword);
   }, []);
 
   // Fix: Get actual user from session for the sidebar profile
@@ -475,103 +503,28 @@ export function AppLayout({
     if ((activeRole === "Faculty" || activeRole === "HOD") && config?.enabledFeatures?.psychiatryWorkspace) {
       items.splice(1, 0, { title: "Psychiatry reviews", icon: FileText, href: "/psychiatry/reviews" });
     }
-    return studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
-  }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder]);
-  const hasCustomStudentOrder = React.useMemo(
-    () => activeRole === "Student" && studentNavOrder.some((href) => href !== "/" && navigationItems.some((item) => item.href === href)),
-    [activeRole, studentNavOrder, navigationItems],
-  );
+    const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
+    if (activeRole === "Student" && !isDepartmentSwitching) {
+      // The Mochi entry is how a resident reaches the page on desktop, where the bottom bar is hidden.
+      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0,
+        { title: "Logbook", icon: BookOpen, href: "/logbook" }, { title: "Mochi", icon: MessageCircle, href: "/mochi" });
+    }
+    return ordered;
+  }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
   const studentAddLogOptions = React.useMemo<MobileAddLogOption[]>(() => {
     if (activeRole !== "Student" || isDepartmentSwitching || !config) return [];
-    const options: MobileAddLogOption[] = [];
-    const seenIds = new Set<string>();
-
-    const pushOption = (option: MobileAddLogOption) => {
-      if (seenIds.has(option.id)) return;
-      seenIds.add(option.id);
-      options.push(option);
-    };
-
-    const tryPush = (id: string, labelText: string, href: string, action: LogCreateActionId, icon: React.ComponentType<{ className?: string }>) => {
-      if (!isLogCreateEligible({
-        action,
-        targetPath: href,
-        isStudent: true,
-        config,
-        demoMode,
-        academicLogbook,
-        academics,
-        clinicalWorkCategoriesCount: clinicalWorkCategories.length,
-      })) {
-        return;
-      }
-      pushOption({ id, label: labelText, href, action, icon });
-    };
-
-    const addForRoute = (href: string, labelText: string, icon: React.ComponentType<{ className?: string }>) => {
-      if (href === "/" || href === "/dashboard" || href === "/assessments" || href === "/summary") return;
-      if (href === "/cases") {
-        tryPush("case", labelText, href, "case", icon);
-        return;
-      }
-      if (href === "/procedures") {
-        tryPush("procedure", labelText, href, "procedure", icon);
-        return;
-      }
-      if (href === "/clinical-works") {
-        tryPush("clinical-work", labelText, href, "clinical-work", icon);
-        return;
-      }
-      if (href === "/academics" || href.startsWith("/academics/")) {
-        tryPush(href, labelText, href, "academic", icon);
-        return;
-      }
-      if (href === "/conferences") {
-        tryPush("conference", labelText, href, "conference", icon);
-        return;
-      }
-      if (href === "/postings") {
-        tryPush("posting", labelText, href, "posting", icon);
-        return;
-      }
-      if (href === "/awards") {
-        tryPush("award", labelText, href, "award", icon);
-        return;
-      }
-      if (href === "/certifications") {
-        tryPush("certification", labelText, href, "certification", icon);
-        return;
-      }
-      if (href === "/thesis") {
-        tryPush("thesis", labelText, href, "thesis", icon);
-        return;
-      }
-      if (href === "/milestones") {
-        tryPush("milestone-thesis", `${labelText} — Thesis`, href, "milestone-thesis", FileText);
-        tryPush("milestone-certification", `${labelText} — Certification`, href, "milestone-certification", Award);
-        return;
-      }
-    };
-
-    for (const item of navigationItems) {
-      addForRoute(item.href, item.title, item.icon);
-      if (item.href.startsWith("/academics/") && academicLogbook) {
-        const categoryId = item.href.slice("/academics/".length);
-        const category = academicLogbook.navigationCategories?.find((c) => c.id === categoryId);
-        for (const related of category?.relatedPages ?? []) {
-          addForRoute(related.href, related.title, item.icon);
-        }
-      }
-    }
-
-    return options;
+    return studentLogTypes({
+      config, navigation: navigationItems, demoMode, academicLogbook, academics,
+      clinicalWorkCategoriesCount: clinicalWorkCategories.length,
+    });
   }, [activeRole, isDepartmentSwitching, config, demoMode, navigationItems, academicLogbook, academics, clinicalWorkCategories.length]);
 
   const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption) => {
     if (isDepartmentSwitching || !config) return;
     const scope = getCurrentLogCreateScope();
     if (!scope) return;
+    if (option.action === "psychiatry-entry") { setLocation(logTypeCreateHref(option.href, option.action)); return; }
     const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
     if (currentPath === option.href) {
       if (typeof window !== "undefined") {
@@ -636,12 +589,12 @@ export function AppLayout({
       setBubbleNotice(null);
       return;
     }
-    if (!currentUser || disclaimerBlocksNotice || arogyaOpen) return;
+    if (!currentUser || disclaimerBlocksNotice || mochiOpen) return;
     const key = `elogbook-maintenance-notice-shown_${currentUser.id}_${currentActiveNotice.id}`;
     if (window.sessionStorage.getItem(key)) return;
     window.sessionStorage.setItem(key, "shown");
     setBubbleNotice(currentActiveNotice);
-  }, [currentActiveNotice?.id, currentActiveNotice?.updatedAt, currentUser?.id, disclaimerBlocksNotice, arogyaOpen]);
+  }, [currentActiveNotice?.id, currentActiveNotice?.updatedAt, currentUser?.id, disclaimerBlocksNotice, mochiOpen]);
 
   const handleChangePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -665,6 +618,24 @@ export function AppLayout({
       setChangingPassword(false);
     }
   };
+
+  const mochiActorKey = `${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`;
+  // One instance per signed-in actor: inside <main> as the student page, outside it as the staff bubble.
+  const mochiPanel = (
+    <ArogyaPanel
+      key={mochiActorKey}
+      presentation={studentMochi ? "page" : "bubble"}
+      open={mochiOpen}
+      onOpenChange={setMochiOpen}
+      role={activeRole}
+      actorKey={mochiActorKey}
+      workflowId={assistantWorkflowForPath(location, activeRole)}
+      studentProfileId={currentUser?.studentProfileId ?? undefined}
+      notifItems={allNotifItems}
+      maintenanceNotice={panelMaintenanceNotice}
+      onNavigate={(href) => setLocation(href)}
+    />
+  );
 
   return (
     <SidebarProvider defaultOpen style={{ "--sidebar-width": "17rem", "--sidebar-width-icon": "5rem" } as React.CSSProperties}>
@@ -850,7 +821,7 @@ export function AppLayout({
                           key={item.id}
                           onClick={() => {
                             if (item.id.startsWith("maintenance_")) {
-                              setArogyaOpen(true);
+                              setMochiOpen(true);
                               return;
                             }
                             item.onDismiss?.();
@@ -870,7 +841,7 @@ export function AppLayout({
               </div>
             </header>
 
-            <main data-demo-page={location} className="mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8">
+            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " flex min-h-[28rem] flex-col" : ""}`}>
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
@@ -892,37 +863,26 @@ export function AppLayout({
                   </motion.div>
                 </AnimatePresence>
               ) : children}
+              {studentMochi && mochiPanel}
             </main>
           </SidebarInset>
           <MobileBottomNav
             role={activeRole}
-            items={navigationItems}
             location={location}
             departmentKey={department.id}
             switching={isDepartmentSwitching}
-            hasCustomOrder={hasCustomStudentOrder}
             addLogOptions={studentAddLogOptions}
             onAddLogSelect={handleMobileAddLogSelect}
+            facultyAttendanceAvailable={navigationItems.some((item) => item.href === "/daily-attendance")}
           />
           <Toaster position="top-right" richColors />
 
-          <ArogyaPanel 
-            key={`${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`}
-            open={arogyaOpen}
-            onOpenChange={setArogyaOpen}
-            role={activeRole}
-            actorKey={`${currentUser?.id ?? "signed-out"}:${currentUser?.departmentId ?? department.id}:${activeRole}:${demoMode ? "demo" : "live"}`}
-            workflowId={assistantWorkflowForPath(location, activeRole)}
-            studentProfileId={currentUser?.studentProfileId ?? undefined}
-            notifItems={allNotifItems}
-            maintenanceNotice={panelMaintenanceNotice}
-            onNavigate={(href) => setLocation(href)}
-          />
+          {!studentMochi && mochiPanel}
 
-          {bubbleNotice && !arogyaOpen && !disclaimerBlocksNotice && <MaintenanceNoticeBubble
+          {bubbleNotice && !mochiOpen && !disclaimerBlocksNotice && <MaintenanceNoticeBubble
             heading={bubbleNotice.title}
             message={bubbleNotice.message}
-            onOpen={() => setArogyaOpen(true)}
+            onOpen={() => setMochiOpen(true)}
             onDismiss={() => setBubbleNotice(null)}
           />}
 

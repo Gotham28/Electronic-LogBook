@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { ShieldAlert } from "lucide-react";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, isDemoMode } from "@/lib/session";
+import { acceptStudentDeclaration } from "@/lib/apiClient";
 
 interface Props {
   activeRole: string;
@@ -59,6 +60,9 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   const handleAccept = () => {
     if (user) {
       localStorage.setItem(`disclaimer_accepted_${user.id}`, "true");
+      if (!isDemoMode()) {
+        void acceptStudentDeclaration().catch(() => {});
+      }
     }
     document.body.style.overflow = 'unset';
     setIsOpen(false);

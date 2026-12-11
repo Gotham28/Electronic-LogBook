@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
-import { Activity, ArrowRight, Bell, BookOpen, BookOpenCheck, CalendarDays, ChartNoAxesCombined, ChevronDown, ChevronRight, ClipboardList, FileText, Home, LogOut, Menu, Plus, Printer, RotateCcw, Stethoscope, X } from "lucide-react";
+import { Link, Redirect, useLocation } from "wouter";
+import { ArrowRight, ChevronRight, ClipboardList, Printer, RotateCcw } from "lucide-react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryNavigation, psychiatryPages, psychiatryPresentedByMe,
+  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryPages, psychiatryPresentedByMe,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
   psychiatryAdditionalDiagnosisLimit, psychiatryOtherMaxCount, psychiatryOtherPrefix, psychiatryOtherTextLimit,
   normalizePsychiatryOpdLocation, SHORT_CASE_ACTIVITIES, SHORT_CASE_REFERRALS, SHORT_CASE_TAGS, isPsychiatryShortCase,
@@ -26,7 +26,6 @@ import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
 import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
-import { PsychiatryAddSheet } from "@/components/pages/PsychiatryAddSheet";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
@@ -862,7 +861,7 @@ function summarizeResidentProgress(records: Entry[], shortCases: ResidentData["c
   };
 }
 
-function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
+function HomePage({ data, records, embedded }: { data: ResidentData; records: Entry[]; embedded?: boolean }) {
   const user = useCurrentUser();
   const { config, department } = useDepartment();
   const short = data.caseLogs.filter(isPsychiatryShortCase);
@@ -897,7 +896,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
         </Button>
       </div>
     )}
-    <section className="surface-panel overflow-hidden rounded-[22px]">
+    {!embedded && <section className="surface-panel overflow-hidden rounded-[22px]">
       <div className="h-1.5 hero-rule" />
       <div className="grid items-stretch gap-5 p-4 sm:p-6 md:grid-cols-[1.2fr_1fr] md:gap-6">
         <div className="flex flex-col justify-center rounded-[20px] border border-line-soft bg-sage p-5 text-ink sm:p-6">
@@ -921,7 +920,7 @@ function HomePage({ data, records }: { data: ResidentData; records: Entry[] }) {
           </dl>
         </div>
       </div>
-    </section>
+    </section>}
     <div className="hidden gap-3 md:grid md:grid-cols-3">
       {[["Add short case", SHORT_CASES_PATH], ["Add long case", entryLink("long")], ["Add C-L month", entryLink("cl")]].map(([title, href]) => (
         <Link key={href} href={`${href}/new`} className="surface-interactive hover-elevate flex items-center gap-3 rounded-2xl border border-line-soft bg-white p-4 text-ink shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)] hover:border-forest/40">
@@ -1334,34 +1333,13 @@ function ReportFields({ fields }: { fields: Array<[string, unknown]> }) {
     .map(([label, value]) => <div className="min-w-0 break-words" key={label}><dt className="text-xs font-bold uppercase tracking-wide text-helper">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap text-sm text-ink">{display(value)}</dd></div>)}</dl>;
 }
 
-function iconFor(section: string) {
-  if (section === "home") return Home;
-  if (["opd", "ward", "postings"].includes(section)) return CalendarDays;
-  if (section === "summary") return Printer;
-  if (section.startsWith("a_")) return BookOpen;
-  if (["short-cases", "long", "proc"].includes(section)) return Stethoscope;
-  if (["cl", "emer", "psy", "comm"].includes(section)) return Activity;
-  return FileText;
-}
-
-export function PsychiatryWorkspace({ onSignOut, accessNotice, demoBanner }: { onSignOut: () => void; accessNotice?: ReactNode; demoBanner?: ReactNode }) {
+export function PsychiatryStudentPages() {
   const [location, navigate] = useLocation();
   const user = useCurrentUser();
-  const { department } = useDepartment();
   const studentId = user?.studentProfileId;
   const [bundle, setBundle] = useState<{ records: Entry[]; data: ResidentData } | null>(null);
   const [error, setError] = useState("");
-  const [menu, setMenu] = useState(false);
-  const [notifications, setNotifications] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
   const [section = "home", action, extra] = location.startsWith(`${PSYCHIATRY_BASE}/`) ? location.slice(PSYCHIATRY_BASE.length + 1).split("/") : [];
-  const activeSectionKey = parentSection(section);
-  const activeGroupLabel = psychiatryNavigation.find((group) => group.links.some(([key]) => key === activeSectionKey))?.label ?? psychiatryNavigation[0].label;
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => ({ [activeGroupLabel]: true }));
-
-  useEffect(() => {
-    setOpenGroups((prev) => (prev[activeGroupLabel] ? prev : { ...prev, [activeGroupLabel]: true }));
-  }, [activeGroupLabel]);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!studentId) return;
@@ -1381,7 +1359,6 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice, demoBanner }: { o
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-  useEffect(() => { setMenu(false); setNotifications(false); setAddOpen(false); }, [location]);
 
   function saved() {
     navigate(entryLink(parentSection(section)));
@@ -1389,13 +1366,13 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice, demoBanner }: { o
   }
 
   function content() {
+    if (section === "home") return <Redirect to="/" replace />;
     if (!studentId) return <p role="alert" className="text-sm text-terracotta">An active resident profile is required.</p>;
     if (section === "short-cases") return <PsychiatryShortCasesPage key={location} mode={action === "new" ? "add" : extra === "edit" ? "edit" : "list"} entryId={Number(action)} onSave={() => void refresh()} />;
     if (section === "postings") return <PostingsPage />;
     if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => void refresh()}>Try again</Button></div>;
     if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
     const { records, data } = bundle;
-    if (section === "home") return <HomePage records={records} data={data} />;
     if (section === "summary") return <Summary records={records} data={data} studentId={studentId} />;
     if (section === "psy") return <><Heading title="Clinical psychology" /><div className="space-y-6">{(["psy-intervention", "psy-assessment", "psy-month"] as const).map((key) => <WorkList key={key} section={key} page={key === "psy-month" ? { ...psychiatryPages[key], title: "Monthly sign-off" } : psychiatryPages[key]} records={records.filter((entry) => entry.section === key)} />)}</div></>;
     const page = psychiatryPages[section];
@@ -1412,113 +1389,35 @@ export function PsychiatryWorkspace({ onSignOut, accessNotice, demoBanner }: { o
     return <div className="space-y-5">{section === "thesis" && <ThesisPageView hiddenMilestones={["dataCollectionStartDate", "dataCollectionEndDate"]} />}<WorkList key={section} section={section} page={page} records={list} /></div>;
   }
 
-  const returned = bundle?.records.filter((row) => row.own && row.status === "rejected") ?? [];
-  const returnedShort = bundle?.data.caseLogs.filter((row) => isPsychiatryShortCase(row) && row.status === "rejected") ?? [];
-  const notificationCount = returned.length + returnedShort.length;
-  return <div className="mobile-psychiatry min-h-screen bg-background text-ink">
-    {menu && <div className="fixed inset-0 z-20 bg-scrim backdrop-blur-[2px] lg:hidden" aria-hidden="true" onClick={() => setMenu(false)} />}
-    <aside className={`${menu ? "flex" : "hidden"} fixed inset-y-0 left-0 z-30 w-64 flex-col border-r border-line-soft bg-white/95 backdrop-blur-sm lg:flex print:hidden`}>
-      <div className="flex items-center gap-3 border-b border-line-soft px-4 py-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-forest text-white shadow-sm">
-          <BookOpenCheck className="size-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-display text-base font-bold text-ink">E-Logbook</p>
-          <p className="text-xs text-helper">Clinical training records</p>
-        </div>
-        <button type="button" className="grid min-h-10 min-w-10 place-items-center rounded-xl text-forest hover:bg-mist lg:hidden" aria-label="Close menu" onClick={() => setMenu(false)}><X className="size-5" aria-hidden="true" /></button>
-      </div>
-      <nav aria-label="Psychiatry logbook" className="flex-1 space-y-2 overflow-y-auto px-3 py-4">
-        {psychiatryNavigation.map((group) => {
-          const isOpen = Boolean(openGroups[group.label]);
-          return (
-            <div key={group.label} className="space-y-1">
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                onClick={() => setOpenGroups((prev) => ({ ...prev, [group.label]: !isOpen }))}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[11px] font-bold uppercase tracking-[0.14em] text-helper transition-colors hover:bg-mist hover:text-forest"
-              >
-                <span>{group.label}</span>
-                <ChevronDown className={cn("size-4 transition-transform duration-200", isOpen ? "rotate-0" : "-rotate-90")} aria-hidden="true" />
-              </button>
-              {isOpen && (
-                <div className="space-y-0.5 pb-2">
-                  {group.links.map(([key, label]) => {
-                    const Icon = iconFor(key);
-                    const active = activeSectionKey === key;
-                    return (
-                      <Link
-                        key={key}
-                        href={entryLink(key)}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors",
-                          active ? "bg-forest font-semibold text-white shadow-sm" : "text-soft-ink hover:bg-mist hover:text-forest"
-                        )}
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate">{label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
-      <div className="border-t border-line-soft p-3">
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-line-soft bg-mist/60 px-3 py-2.5">
-          <Link className="min-w-0 flex-1 rounded-md hover:underline" href="/profile">
-            <p className="truncate text-sm font-semibold text-ink">{user?.name}</p>
-            <p className="text-xs text-helper">Resident</p>
-          </Link>
-          <div className="flex items-center gap-1">
-            <Link href="/cases/legacy" aria-label="Older case records" title="Older case records" className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-soft-ink transition-colors hover:bg-white hover:text-forest"><BookOpen className="size-4" aria-hidden="true" /></Link>
-            <button type="button" aria-label="Sign out" className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-soft-ink transition-colors hover:bg-white hover:text-forest" onClick={onSignOut}><LogOut className="size-4" aria-hidden="true" /></button>
-          </div>
-        </div>
-      </div>
-    </aside>
-    <div className="lg:ml-64 print:m-0">
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line-soft bg-white/90 px-4 py-3 backdrop-blur-xl md:px-6 print:hidden">
-        <div className="flex min-w-0 items-center gap-3">
-          <button className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-line-soft bg-white text-forest hover:bg-mist lg:hidden" type="button" aria-label="Open menu" onClick={() => setMenu(true)}><Menu className="size-5" aria-hidden="true" /></button>
-          <div className="hidden h-6 w-px bg-sage lg:block" />
-          <div className="min-w-0">
-            <p className="truncate font-display text-base font-bold text-ink">{department.name.toLowerCase().startsWith("department of") ? department.name : `Department of ${department.name}`}</p>
-            <p className="text-xs font-medium text-helper">Resident workspace</p>
-          </div>
-        </div>
-        <div className="relative flex items-center gap-2">
-          <Button variant="outline" size="sm" className="border-line-soft bg-white text-forest hover:bg-mist" asChild><Link href={entryLink("summary")}><Printer className="size-4" aria-hidden="true" /><span>Print</span></Link></Button>
-          <Button variant="outline" size="sm" className="relative border-line-soft bg-white text-forest hover:bg-mist" aria-label="Notifications" aria-expanded={notifications} onClick={() => setNotifications(!notifications)}>
-            <Bell className="size-4" aria-hidden="true" />
-            {notificationCount > 0 && <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-terracotta px-1.5 text-[11px] font-bold text-white">{notificationCount}</span>}
-          </Button>
-          {notifications && <>
-            <div className="fixed inset-0 z-20" aria-hidden="true" onClick={() => setNotifications(false)} />
-            <div className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-line-soft bg-white p-4 shadow-[0_20px_50px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)]">
-              <p className="mb-2 font-display text-sm font-bold text-ink">Notifications</p>
-              {returned.map((row) => <Link key={row.id} className="block rounded-lg px-2 py-1.5 text-sm font-medium text-forest transition-colors hover:bg-mist" href={`${entryLink(row.section)}/${row.id}`}>{psychiatryPages[row.section]?.title} entry returned</Link>)}
-              {returnedShort.map((row) => <Link key={`short-${row.id}`} className="block rounded-lg px-2 py-1.5 text-sm font-medium text-forest transition-colors hover:bg-mist" href={`${SHORT_CASES_PATH}/${row.id}/edit`}>Short case returned</Link>)}
-              {!notificationCount && <p className="text-sm text-helper">No returned entries.</p>}
-            </div>
-          </>}
-        </div>
-      </header>
-      <main className="mx-auto min-h-[85vh] max-w-[1200px] p-4 sm:p-7 print:p-0">{demoBanner && <div className="print:hidden">{demoBanner}</div>}{accessNotice}{content()}</main>
-      {!action && <nav aria-label="Psychiatry main pages" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-20 flex border-t border-line-soft bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden">
-        <Link href={entryLink("home")} aria-current={section === "home" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><Home className="size-5" aria-hidden="true" />Home</Link>
-        <Link href={SHORT_CASES_PATH} aria-current={section === "short-cases" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><Stethoscope className="size-5" aria-hidden="true" />Short cases</Link>
-        <button type="button" onClick={() => setAddOpen(true)} aria-label="Add to your logbook" aria-haspopup="dialog" aria-expanded={addOpen} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-forest"><span className="grid size-10 place-items-center rounded-2xl bg-forest text-white shadow-sm"><Plus className="size-5" aria-hidden="true" /></span>Add</button>
-        <Link href={entryLink("summary")} aria-current={section === "summary" ? "page" : undefined} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink aria-[current=page]:text-forest"><ChartNoAxesCombined className="size-5" aria-hidden="true" />Summary</Link>
-        <button type="button" onClick={() => setMenu(true)} aria-label="All Psychiatry pages" aria-expanded={menu} className="flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-soft-ink"><Menu className="size-5" aria-hidden="true" />More</button>
-      </nav>}
-      <PsychiatryAddSheet open={addOpen} onOpenChange={setAddOpen} iconFor={iconFor} />
-    </div>
-  </div>;
+  return <div className="space-y-5">{content()}</div>;
+}
+
+/** The Psychiatry part of the standard student Dashboard. */
+export function PsychiatryHomeSection() {
+  const user = useCurrentUser();
+  const studentId = user?.studentProfileId;
+  const [bundle, setBundle] = useState<{ records: Entry[]; data: ResidentData } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!studentId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setBundle(null);
+    setError("");
+    Promise.all([
+      apiGet<Entry[]>(`${endpoint}/entries`, { signal }), apiGet<ResidentData>(`/api/students/${studentId}/logs`, { signal }),
+    ])
+      .then(([records, data]) => { if (!signal.aborted) setBundle({ records, data }); })
+      .catch(() => { if (!signal.aborted) setError("Unable to load your Psychiatry logbook."); });
+    return () => controller.abort();
+  }, [studentId, attempt]);
+
+  if (!studentId) return null;
+  if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button></div>;
+  if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
+  return <section aria-label="Psychiatry logbook" className="space-y-6"><HomePage data={bundle.data} records={bundle.records} embedded /></section>;
 }
 
 export function PsychiatryReviewPage() {

@@ -6,7 +6,8 @@ import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { getCurrentLogCreateScope, isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { takeRelog } from "@/lib/quick-relog";
 import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
@@ -127,7 +128,12 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
     if (openDialog) setOpen(true);
   };
   const academicTargetPath = categoryId ? `/academics/${categoryId}` : "/academics";
-  useLogCreateIntent(["academic"], () => openNewLog("", true), {
+  useLogCreateIntent(["academic"], () => {
+    openNewLog("", true);
+    // Quick re-log: an empty form plus the earlier entry's configured choices.
+    const relog = takeRelog("academic", getCurrentLogCreateScope());
+    if (relog) setForm((current) => ({ ...current, ...relog }));
+  }, {
     targetPath: academicTargetPath,
     ready: Boolean(config),
     eligible: isLogCreateEligible({

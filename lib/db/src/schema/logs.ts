@@ -63,6 +63,8 @@ export const procedureLogsTable = pgTable("procedure_logs", {
   sex: text("sex"),
   facultyVerifiedLevel: text("faculty_verified_level"),
   setting: text("setting"),
+  outcome: text("outcome"),
+  complications: text("complications"),
   customFields: jsonb("custom_fields").$type<Record<string, string>>().notNull().default({}),
   status: text("status", { enum: ["pending", "verified", "rejected"] }).notNull().default("pending"),
   facultyRemarks: text("faculty_remarks"),
