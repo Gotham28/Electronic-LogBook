@@ -19,7 +19,8 @@ export type LogCreateActionId =
   | "certification"
   | "thesis"
   | "milestone-thesis"
-  | "milestone-certification";
+  | "milestone-certification"
+  | "psychiatry-entry";
 
 export const ALLOWLISTED_LOG_CREATE_ACTIONS: readonly LogCreateActionId[] = [
   "case",
@@ -181,6 +182,9 @@ function isRouteActionEligible(
     case "milestone-thesis":
     case "milestone-certification":
       return targetPath === "/milestones";
+    case "psychiatry-entry":
+      // Psychiatry entries open their own /new route; the registry gates them on the psychiatryWorkspace flag.
+      return false;
   }
 }
 
