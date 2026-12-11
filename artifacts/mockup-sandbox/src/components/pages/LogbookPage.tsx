@@ -1,6 +1,6 @@
 import * as React from "react";
-import { Link } from "wouter";
-import { ChevronRight, Loader2, Plus } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { ChevronRight, CopyPlus, Loader2, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,7 +10,9 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { applyNavOrder, categoryPath, readStudentNavOrder } from "@/lib/academic-navigation";
 import { apiGet } from "@/lib/apiClient";
 import { useDepartment } from "@/lib/department-context";
+import { attachCreateIntentScopeToHistory, buildCreateIntentHref, getCurrentLogCreateScope } from "@/lib/log-create-navigation";
 import { studentLogTypes, type LogTypeItem } from "@/lib/log-types";
+import { buildRelogDraft, queueRelog, relogTarget, type RelogValues } from "@/lib/quick-relog";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { isDemoMode } from "@/lib/session";
@@ -28,6 +30,8 @@ type Entry = {
   supervisorName: string | null;
   title: string;
   academicCategory?: string;
+  /** The stored row, read only by buildRelogDraft's allowlist. */
+  row: Record<string, unknown>;
 };
 
 const ENTRY_TYPES: readonly EntryType[] = ["case", "procedure", "clinical-work", "conference", "academic"];
@@ -66,8 +70,12 @@ function readFilter(name: string): string | null {
 
 export function LogbookPage() {
   const user = useCurrentUser();
-  const { department, config, academicLogbook, academics, clinicalWorkCategories, clinicalWorkSubtypes, label, labels } = useDepartment();
+  const departmentData = useDepartment();
+  const { department, config, academicLogbook, academics, clinicalWorkCategories, clinicalWorkSubtypes, label, labels } = departmentData;
   const demoMode = isDemoMode();
+  const [, setLocation] = useLocation();
+  // Without the faculty list a re-log leaves the reviewer for the resident to pick.
+  const [facultyIds, setFacultyIds] = React.useState<number[]>([]);
   const [logs, setLogs] = React.useState<any>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -98,6 +106,15 @@ export function LogbookPage() {
   }, [user?.studentProfileId]);
 
   React.useEffect(() => { void load(); }, [load]);
+
+  React.useEffect(() => {
+    if (!user?.departmentId) return;
+    let active = true;
+    apiGet<Array<{ id: number }>>(`/api/departments/${user.departmentId}/professors`)
+      .then((people) => { if (active) setFacultyIds(people.map((person) => person.id)); })
+      .catch(() => { if (active) setFacultyIds([]); });
+    return () => { active = false; };
+  }, [user?.departmentId]);
 
   // The same registry input the mobile (+) sheet is built from.
   const logTypes = React.useMemo<LogTypeItem[]>(() => {
@@ -140,6 +157,7 @@ export function LogbookPage() {
         supervisorName: row.supervisorName ?? null,
         title: title(row),
         academicCategory: type === "academic" ? row.activityType : undefined,
+        row,
       }));
     return [
       ...(features.hideCaseLogs ? [] : build("case", logs.caseLogs, (row) => row.diagnosisProvisional || row.diagnosisFinal || row.diagnosis || "Case log")),
@@ -181,6 +199,21 @@ export function LogbookPage() {
     }
     return typeChips.get(entry.type)?.href ?? FALLBACK_TYPE_ROUTES[entry.type];
   };
+  // The form this entry can be logged again on, or null when there is nothing safe to carry over.
+  const relogFor = (entry: Entry) => {
+    if (entry.type === "case" && config?.enabledFeatures?.psychiatryWorkspace) return null;
+    const draft = buildRelogDraft(entry.type, entry.row, { ...departmentData, facultyIds });
+    if (!draft) return null;
+    const option = relogTarget(entry.type, draft.values, logTypes, academicLogbook);
+    return option ? { type: entry.type, values: draft.values, option } : null;
+  };
+  const logAnother = ({ type, values, option }: { type: EntryType; values: RelogValues; option: LogTypeItem }) => {
+    const scope = getCurrentLogCreateScope();
+    if (!scope) return;
+    queueRelog(type, values, scope);
+    setLocation(buildCreateIntentHref(option.href, option.action));
+    attachCreateIntentScopeToHistory(option.action, scope);
+  };
   const otherRecords = logTypes.filter((item, index) =>
     !isEntryType(item.action) && logTypes.findIndex((other) => other.href === item.href) === index);
 
@@ -218,24 +251,33 @@ export function LogbookPage() {
         <p role="status" className="rounded-xl bg-mist p-4 text-sm text-forest">No entries match these filters.</p>
       ) : (
         <ul className="space-y-2">
-          {visible.map((entry) => (
-            <li key={entry.key}>
-              <Link href={hrefFor(entry)} className="flex min-h-11 items-center gap-3 rounded-2xl border border-card-edge bg-card p-4 hover:bg-mist">
-                <span className="min-w-0 flex-1 space-y-1">
-                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-helper">
-                    <span className="font-semibold text-forest">{typeChips.get(entry.type)?.label ?? FALLBACK_TYPE_LABELS[entry.type]}</span>
-                    <span>{formatLogbookDate(entry.date)}</span>
+          {visible.map((entry) => {
+            const relog = relogFor(entry);
+            return (
+              <li key={entry.key} className="flex items-stretch gap-2">
+                <Link href={hrefFor(entry)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-2xl border border-card-edge bg-card p-4 hover:bg-mist">
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-helper">
+                      <span className="font-semibold text-forest">{typeChips.get(entry.type)?.label ?? FALLBACK_TYPE_LABELS[entry.type]}</span>
+                      <span>{formatLogbookDate(entry.date)}</span>
+                    </span>
+                    <span className="block break-words text-sm font-semibold text-ink">{entry.title}</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Badge className={statusBadgeClasses(entry.status)}>{STATUS_LABELS[entry.status] ?? entry.status}</Badge>
+                      {entry.supervisorName && <span className="text-xs text-helper">{entry.supervisorName}</span>}
+                    </span>
                   </span>
-                  <span className="block break-words text-sm font-semibold text-ink">{entry.title}</span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <Badge className={statusBadgeClasses(entry.status)}>{STATUS_LABELS[entry.status] ?? entry.status}</Badge>
-                    {entry.supervisorName && <span className="text-xs text-helper">{entry.supervisorName}</span>}
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-helper" aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
+                  <ChevronRight className="h-4 w-4 shrink-0 text-helper" aria-hidden="true" />
+                </Link>
+                {relog && (
+                  <button type="button" onClick={() => logAnother(relog)} className="flex w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-line-soft bg-white px-1.5 py-2 text-center text-xs font-semibold leading-tight text-forest hover:bg-mist">
+                    <CopyPlus className="h-4 w-4" aria-hidden="true" />
+                    Log another like this
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 

@@ -5,7 +5,8 @@ import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/apiClient";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { getCurrentLogCreateScope, isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { takeRelog } from "@/lib/quick-relog";
 import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,7 @@ export function ClinicalWorksPage() {
     setEditId(null);
     setEditRemarks(null);
     setEditStatus(null);
-    setForm(emptyForm());
+    setForm({ ...emptyForm(), ...takeRelog("clinical-work", getCurrentLogCreateScope()) });
     setOpen(true);
   }, {
     targetPath: "/clinical-works",

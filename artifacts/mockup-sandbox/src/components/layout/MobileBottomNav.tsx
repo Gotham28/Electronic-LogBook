@@ -34,7 +34,9 @@ import {
   type NavigationTab,
   type NavigationTabId,
 } from "@/lib/navigation-contract";
-import type { LogCreateActionId } from "@/lib/log-create-navigation";
+import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { clearRelog, queueRelog } from "@/lib/quick-relog";
+import { RecentRelogList } from "@/components/RecentRelogList";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
@@ -203,6 +205,16 @@ export function MobileBottomNav({
             </DrawerClose>
           </DrawerHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {role === "Student" && (
+              <RecentRelogList
+                options={addLogOptions}
+                onSelect={(option, type, values) => {
+                  setAddOpen(false);
+                  queueRelog(type, values, getCurrentLogCreateScope());
+                  onAddLogSelect?.(option);
+                }}
+              />
+            )}
             <div className="space-y-1">
               {role === "Student"
                 ? addLogOptions.map((option) => (
@@ -211,6 +223,7 @@ export function MobileBottomNav({
                       key={option.id}
                       onClick={() => {
                         setAddOpen(false);
+                        clearRelog();
                         onAddLogSelect?.(option);
                       }}
                       className={sheetItem}
