@@ -1,0 +1,399 @@
+import { ProcedureClinicalDetails } from "@/components/ProcedureClinicalDetails";
+import { AcademicRecordDetails } from "@/components/AcademicRecordDetails";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { toast } from "sonner";
+import {
+  CheckCircle2,
+  XCircle,
+  ChevronLeft,
+  ChevronRight,
+  FileCheck,
+} from "lucide-react";
+import { formatLogbookDate } from "@/lib/logbook-config";
+import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
+import { apiPost, openCaseLogPhoto, openConferenceFile } from "@/lib/apiClient";
+import { openArogya } from "@/lib/arogya-context";
+import { useDepartment } from "@/lib/department-context";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
+
+export function FacultyReviewQueue({
+  reviews,
+  currentIndex,
+  setCurrentIndex,
+  evaluatedLogs,
+  hideUhid,
+  showProcedureDetails,
+  dynamicProcedureFields,
+  activeProcedureFields,
+  procedureDetailsField,
+  microbiologyCaseFields,
+  canVerifyCompetency,
+  policy,
+  roleChoices,
+  competencyOverride,
+  setCompetencyOverride,
+  grade,
+  setGrade,
+  remarks,
+  setRemarks,
+  isSubmitting,
+  onReview,
+}: {
+  reviews: any[];
+  currentIndex: number;
+  setCurrentIndex: (index: number) => void;
+  evaluatedLogs: Record<string, any>;
+  hideUhid: boolean;
+  showProcedureDetails: boolean;
+  dynamicProcedureFields: boolean;
+  activeProcedureFields: ReturnType<typeof useDepartment>["procedureFields"] | undefined;
+  procedureDetailsField: boolean;
+  microbiologyCaseFields: boolean;
+  canVerifyCompetency: boolean;
+  policy: { enrolled: boolean; roles?: string[] } | undefined;
+  roleChoices: { id: number; value: string; name: string }[];
+  competencyOverride: string;
+  setCompetencyOverride: (value: string) => void;
+  grade: string;
+  setGrade: (value: string) => void;
+  remarks: string;
+  setRemarks: (value: string) => void;
+  isSubmitting: boolean;
+  onReview: (status: "verified" | "rejected") => void;
+}) {
+  const { config, caseLogFields, label } = useDepartment();
+  const isMobile = useIsMobile();
+  const currentItem = reviews[currentIndex];
+  const recognizedReviewFlags = Array.isArray(currentItem?.reviewFlags)
+    ? [...new Set((currentItem.reviewFlags as unknown[]).filter((flag): flag is string =>
+      typeof flag === "string" && Object.prototype.hasOwnProperty.call(PROFESSOR_REVIEW_FLAG_LABELS, flag)))]
+    : [];
+  const handleApprove = () => onReview("verified");
+  const handleReject = () => onReview("rejected");
+
+  if (reviews.length === 0 || currentIndex >= reviews.length) {
+    return (
+      <Card className="p-8 text-center bg-white border border-line-soft">
+        <CheckCircle2 className="h-12 w-12 text-status-foreground mx-auto mb-3" />
+        <h3 className="text-base font-bold text-ink">Review Queue Clear!</h3>
+        <p className="text-xs text-helper">All submitted student logs have been reviewed and verified.</p>
+      </Card>
+    );
+  }
+
+  // The blocks below are shared by the desktop two-column layout and the phone card.
+  const reviewFlags = recognizedReviewFlags.length > 0 && (
+    <div className="rounded-lg border border-status-border bg-status p-3 space-y-2">
+      <ul className="list-disc pl-4 space-y-1 text-xs text-status-foreground">
+        {recognizedReviewFlags.map((flag) => (
+          <li key={flag}>{PROFESSOR_REVIEW_FLAG_LABELS[flag]}</li>
+        ))}
+      </ul>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="max-md:min-h-[44px]"
+        onClick={() => {
+          openArogya("Why is this log flagged or pending review?");
+          void apiPost("/api/arogya/usage", { eventType: "nudge_click" }).catch(() => {});
+        }}
+      >
+        Ask Mochi about this
+      </Button>
+    </div>
+  );
+
+  const submissionDetails = currentItem.type === "Case Log" ? (
+    <>
+      <CaseLogDetails caseLog={currentItem as CaseLogDetailRecord} hideUhid={hideUhid} medicalSummaryCaseFields={Boolean(config?.enabledFeatures?.medicalSummaryCaseFields)} microbiologyCaseFields={microbiologyCaseFields} customFieldDefinitions={caseLogFields} />
+      {currentItem.photoFileType && (
+        <p className="text-xs font-medium">
+          <button type="button" className="text-forest hover:underline max-md:min-h-[44px]" onClick={() => openCaseLogPhoto(currentItem.studentId, currentItem.dbId).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+            View photo ↗
+          </button>
+        </p>
+      )}
+    </>
+  ) : (
+    <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
+      <h4 className="text-xs font-semibold uppercase text-helper">Submission Details</h4>
+      <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">{currentItem.detail}</p>
+      {currentItem.patientInfo && <p className="text-xs text-soft-ink font-medium">Patient Info: {currentItem.patientInfo}</p>}
+      {!hideUhid && currentItem.patientUhid && <p className="text-xs font-semibold text-forest">{label("caseLog.caseId")}: {currentItem.patientUhid}</p>}
+      {!hideUhid && currentItem.caseNumber && <p className="text-xs font-semibold text-forest">Case number: {currentItem.caseNumber}</p>}
+      {currentItem.type === "Conference" && currentItem.location && <p className="text-xs text-soft-ink font-medium">Location: {currentItem.location}</p>}
+      {currentItem.type === "Conference" && currentItem.conferenceType && <p className="text-xs text-soft-ink font-medium">Type: {currentItem.conferenceType === "workshop" ? "Workshop" : currentItem.conferenceType === "cme" ? "CME" : "Conference"}</p>}
+      {currentItem.type === "Conference" && currentItem.level && <p className="text-xs text-soft-ink font-medium">Level: {currentItem.level}</p>}
+      {currentItem.type === "Conference" && currentItem.category && <p className="text-xs text-soft-ink font-medium">Category: {currentItem.category}</p>}
+      {currentItem.type === "Academic" && (
+        <AcademicRecordDetails activityType={currentItem.activityType || ""}
+          description={currentItem.description} presentationType={currentItem.presentationType} />
+      )}
+      {currentItem.type === "Procedure" && showProcedureDetails && (!dynamicProcedureFields || (activeProcedureFields?.length ?? 0) > 0) && (
+        <ProcedureClinicalDetails
+          entry={{
+            patientAge: currentItem.patientAge || currentItem.patientInfo,
+            patientUhid: currentItem.patientUhid,
+            sex: currentItem.sex,
+            diagnosis: currentItem.diagnosis,
+            setting: currentItem.setting,
+            competencyLevel: currentItem.declaredCompetency,
+            customFields: currentItem.customFields,
+          }}
+          fields={activeProcedureFields}
+        />
+      )}
+      {currentItem.type === "Procedure" && !showProcedureDetails && (config?.enabledFeatures?.freeTextProcedures || procedureDetailsField) && (
+        <>
+          {currentItem.diagnosis && <p className="text-xs text-soft-ink font-medium">{procedureDetailsField ? "Details" : "Diagnosis"}: {currentItem.diagnosis}</p>}
+          {!procedureDetailsField && currentItem.sex && <p className="text-xs text-soft-ink font-medium">Sex: {currentItem.sex}</p>}
+        </>
+      )}
+      {currentItem.type === "Conference" && currentItem.certificateUrl && (
+        <p className="text-xs text-soft-ink font-medium overflow-hidden text-ellipsis whitespace-nowrap">Certificate: <a href={currentItem.certificateUrl} target="_blank" rel="noopener noreferrer" className="text-forest hover:underline">{currentItem.certificateUrl}</a></p>
+      )}
+      {currentItem.type === "Conference" && currentItem.certificateFileType && (
+        <p className="text-xs font-medium">
+          <button type="button" className="text-forest hover:underline max-md:min-h-[44px]" onClick={() => openConferenceFile(currentItem.studentId, currentItem.dbId).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open photo"))}>
+            View photo ↗
+          </button>
+        </p>
+      )}
+    </div>
+  );
+
+  const savedStatus = evaluatedLogs[currentItem.id] && (
+    <div className="p-3 rounded-lg bg-status border border-status-border text-xs text-status-foreground flex items-center justify-between">
+      <span>Evaluated Status: <strong>{evaluatedLogs[currentItem.id].status.toUpperCase()}</strong> {evaluatedLogs[currentItem.id].remarks ? `(${evaluatedLogs[currentItem.id].remarks})` : "(No remark)"}</span>
+      <Badge className="bg-forest">Saved</Badge>
+    </div>
+  );
+
+  const evaluationFields = (
+    <>
+      {currentItem.type === "Procedure" && canVerifyCompetency && (
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-ink">{policy?.enrolled ? "Confirm role performed" : "Verified Competency Level"}</label>
+          <Select value={competencyOverride} onValueChange={setCompetencyOverride}>
+            <SelectTrigger className="text-xs max-md:min-h-[44px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {roleChoices.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-[10px] text-helper">Available only while reviewing procedure logs.</p>
+        </div>
+      )}
+
+      {currentItem.type === "Academic" && (
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-ink">Scholastic Grade</label>
+          <div className="flex gap-2">
+            {["A+", "A", "B+", "B", "C"].map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setGrade(g)}
+                className={`flex-1 py-1.5 rounded text-xs font-bold transition-all border max-md:min-h-[44px] ${grade === g ? "bg-forest text-white border-forest" : "bg-sage text-ink border-line-soft hover:bg-sage"
+                  }`}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <label className="text-xs font-semibold text-ink">Faculty Remarks</label>
+        <Textarea
+          rows={3}
+          placeholder="Add constructive feedback or verification notes..."
+          value={remarks}
+          onChange={(e) => setRemarks(e.target.value)}
+          className="text-xs"
+        />
+      </div>
+    </>
+  );
+
+  // Phone: one card for one entry, with Return / Verify pinned above the bottom bar.
+  // The bar is a sibling of the card so it stays in view while the whole entry scrolls.
+  if (isMobile) {
+    return (
+      <div className="space-y-3">
+        <Card className="border border-line-soft shadow-xs bg-white" data-tour="review-first-item">
+          <CardContent className="space-y-4 p-4">
+            <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
+              <Button
+                variant="outline"
+                disabled={currentIndex === 0}
+                onClick={() => setCurrentIndex(currentIndex - 1)}
+                className="min-h-[44px] min-w-[44px] text-xs"
+              >
+                <ChevronLeft className="h-4 w-4" /> Previous
+              </Button>
+              <p className="text-xs font-semibold text-forest">{currentIndex + 1} of {reviews.length}</p>
+              <Button
+                variant="outline"
+                disabled={currentIndex === reviews.length - 1}
+                onClick={() => setCurrentIndex(currentIndex + 1)}
+                className="min-h-[44px] min-w-[44px] text-xs"
+              >
+                Next <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-ink break-words">{currentItem.title}</h3>
+              <p className="text-xs text-helper">
+                <strong className="text-ink">{currentItem.studentName}</strong>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="bg-sage text-ink text-xs">{currentItem.type}</Badge>
+                <span className="text-xs text-helper font-mono">{formatLogbookDate(currentItem.date)}</span>
+              </div>
+            </div>
+
+            {reviewFlags}
+            {submissionDetails}
+            {savedStatus}
+
+            <div data-tour="review-fast-evaluation" className="space-y-4 border-t border-line-soft pt-4">
+              {evaluationFields}
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur">
+          <Button
+            onClick={handleReject}
+            disabled={isSubmitting}
+            variant="outline"
+            className="min-h-[44px] border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
+          >
+            <XCircle className="h-4 w-4" /> Return
+          </Button>
+          <Button
+            onClick={handleApprove}
+            disabled={isSubmitting}
+            data-tour="review-approve"
+            className="min-h-[44px] bg-forest hover:bg-forest text-white text-xs font-semibold gap-1"
+          >
+            <CheckCircle2 className="h-4 w-4" /> Verify
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Submission Detail View */}
+      <div className="lg:col-span-2 space-y-4">
+        <Card className="border border-line-soft shadow-xs bg-white" data-tour="review-first-item">
+          <CardHeader className="border-b border-line-soft pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="bg-mist text-forest border-line text-xs">
+                  Item {currentIndex + 1} of {reviews.length}
+                </Badge>
+                <Badge className="bg-sage text-ink text-xs">
+                  {currentItem.type}
+                </Badge>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={currentIndex === 0}
+                  onClick={() => setCurrentIndex(currentIndex - 1)}
+                  className="h-8 text-xs"
+                >
+                  <ChevronLeft className="h-4 w-4 mr-1" /> Previous
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={currentIndex === reviews.length - 1}
+                  onClick={() => setCurrentIndex(currentIndex + 1)}
+                  className="h-8 text-xs"
+                >
+                  Next <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-line-soft pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-ink">{currentItem.title}</h3>
+                <p className="text-xs text-helper mt-0.5">
+                  Submitted by <strong className="text-ink">{currentItem.studentName}</strong>
+                </p>
+              </div>
+              <span className="text-xs text-helper font-mono">{formatLogbookDate(currentItem.date)}</span>
+            </div>
+
+            {reviewFlags}
+            {submissionDetails}
+            {savedStatus}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Fast Evaluation Panel */}
+      <div className="space-y-4">
+        <Card data-tour="review-fast-evaluation" className="border border-line-soft shadow-sm bg-white">
+          <CardHeader className="bg-mist border-b border-line-soft pb-3">
+            <CardTitle className="text-sm font-bold text-forest flex items-center gap-2">
+              <FileCheck className="h-4 w-4 text-forest" /> Fast Faculty Evaluation
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 space-y-4">
+            {evaluationFields}
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <Button
+                onClick={handleReject}
+                disabled={isSubmitting}
+                variant="outline"
+                className="min-h-[44px] border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
+              >
+                <XCircle className="h-4 w-4" /> Request Revision
+              </Button>
+              <Button
+                onClick={handleApprove}
+                disabled={isSubmitting}
+                data-tour="review-approve"
+                className="min-h-[44px] bg-forest hover:bg-forest text-white text-xs font-semibold gap-1"
+              >
+                <CheckCircle2 className="h-4 w-4" /> Verify &amp; Next
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
