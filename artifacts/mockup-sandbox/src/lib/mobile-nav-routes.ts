@@ -33,7 +33,7 @@ const TAB_ROUTES: Readonly<Record<NavigationContractRole, RouteTable>> = {
   },
   HOD: {
     home: route("/roster"),
-    review: route("/review-queue", ["/daily-attendance", "/psychiatry/reviews"]),
+    review: route("/review-queue", ["/assessments", "/daily-attendance", "/psychiatry/reviews"]),
     members: route("/mentees", ["/student-access", "/professors"]),
     department: route("/requirements"),
     profile: route("/profile"),
