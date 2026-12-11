@@ -1,8 +1,12 @@
 import {
   type VoiceLogType,
+  type GenericVoiceLogType,
   type VoiceLogCaseFields,
   type VoiceLogProcedureFields,
   type VoiceLogExtractResponse,
+  type VoiceLogFieldDefinition,
+  VOICE_LOG_FIELD_SCHEMAS,
+  genericVoiceLogTypeSchema,
   isBuiltInProcedureField,
 } from "@workspace/api-zod";
 import { detectAudioFileType } from "./audio.js";
@@ -50,8 +54,22 @@ function sanitizeTextPII(text: string): { sanitized: string; hadRedactions: bool
   return { sanitized: sanitizedEmails, hadRedactions };
 }
 
+type BespokeVoiceLogType = Exclude<VoiceLogType, GenericVoiceLogType>;
+
+const NO_SPEECH_WARNING = "No speech was detected in the recording. Please try speaking closer to the microphone.";
+const EXTRACTION_ROLE =
+  "You are an expert clinical logbook structured extraction assistant for medical postgraduate residents.";
+const PII_RULES =
+  "PII RULES: Redact spoken patient names, personal telephone numbers, email addresses, or residential street addresses by replacing them with [REDACTED] in sanitizedTranscript. Never include patient names or contact information in any field. Append a notice in warnings whenever personal patient information was redacted.";
+const ZERO_HALLUCINATION =
+  "ZERO HALLUCINATION: Return null for any field not explicitly spoken or clearly implied. Never invent diagnoses, dates, outcomes, or procedures.";
+
+function dateRule(todayKolkata: string): string {
+  return `Current date in Asia/Kolkata is ${todayKolkata}. Use this date to resolve relative date references (e.g. 'today' -> '${todayKolkata}', 'yesterday' -> 1 day prior). Dates must be YYYY-MM-DD.`;
+}
+
 function computeMissingRequired(
-  logType: VoiceLogType,
+  logType: BespokeVoiceLogType,
   fields: VoiceLogCaseFields | VoiceLogProcedureFields,
   ctx: DepartmentCaseContext | DepartmentProcedureContext
 ): string[] {
@@ -125,7 +143,7 @@ function computeMissingRequired(
   return missing;
 }
 
-function buildExtractionSchema(logType: VoiceLogType, ctx: VoiceLogDepartmentContext) {
+function buildExtractionSchema(logType: BespokeVoiceLogType, ctx: VoiceLogDepartmentContext) {
   if (logType === "case") {
     const caseCtx = ctx.case;
     const categoryEnum =
@@ -235,27 +253,26 @@ function buildExtractionSchema(logType: VoiceLogType, ctx: VoiceLogDepartmentCon
   }
 }
 
-export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<VoiceLogExtractResponse> {
-  const { bytes, logType, departmentContext, fetchImpl = fetch } = options;
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
-  }
-
+// Stage 1: STT Transcription. Returns the trimmed transcript.
+async function transcribeAudio(
+  bytes: Buffer,
+  glossary: string,
+  apiKey: string,
+  fetchImpl: typeof fetch,
+): Promise<string> {
   const detected = detectAudioFileType(bytes);
   if (!detected) {
     throw new VoiceLogError("VOICE_LOG_INVALID_AUDIO");
   }
 
-  // Stage 1: STT Transcription
   const sttModel = process.env.VOICE_LOG_STT_MODEL || "gpt-transcribe";
   const formData = new FormData();
   const fileBlob = new Blob([new Uint8Array(bytes)], { type: detected.mimeType });
   formData.append("file", fileBlob, `recording.${detected.ext}`);
   formData.append("model", sttModel);
   formData.append("response_format", "json");
-  if (departmentContext.sttGlossary) {
-    formData.append("prompt", departmentContext.sttGlossary);
+  if (glossary) {
+    formData.append("prompt", glossary);
   }
 
   let sttResponse: Response;
@@ -283,11 +300,271 @@ export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<
     throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
   }
 
-  const rawTranscript = typeof sttData?.text === "string" ? sttData.text.trim() : "";
+  return typeof sttData?.text === "string" ? sttData.text.trim() : "";
+}
+
+interface StructuredExtraction {
+  finalTranscript: string;
+  rawFields: Record<string, unknown>;
+  warnings: string[];
+}
+
+// Stage 2: structured extraction through the Responses API.
+async function requestStructuredExtraction(options: {
+  instructions: string;
+  schema: unknown;
+  rawTranscript: string;
+  apiKey: string;
+  fetchImpl: typeof fetch;
+}): Promise<StructuredExtraction> {
+  const { instructions, schema, rawTranscript, apiKey, fetchImpl } = options;
+  const extractionModel = process.env.VOICE_LOG_MODEL || "gpt-6-luna";
+
+  const requestBody = {
+    model: extractionModel,
+    store: false,
+    reasoning: { effort: "none" },
+    max_output_tokens: 1500,
+    instructions,
+    input: [
+      {
+        role: "user",
+        content: rawTranscript,
+      },
+    ],
+    text: {
+      format: {
+        type: "json_schema",
+        name: "voice_log_extraction",
+        strict: true,
+        schema,
+      },
+    },
+  };
+
+  let extractResponse: Response;
+  try {
+    extractResponse = await fetchImpl("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
+  }
+
+  if (!extractResponse.ok) {
+    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
+  }
+
+  let extractPayload: any;
+  try {
+    extractPayload = await extractResponse.json();
+  } catch {
+    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
+  }
+
+  // Safe parsing of Responses API output
+  let outputText: string | undefined;
+  if (Array.isArray(extractPayload?.output)) {
+    for (const item of extractPayload.output) {
+      if (item?.type === "message" && Array.isArray(item?.content)) {
+        for (const part of item.content) {
+          if (part?.type === "output_text" && typeof part?.text === "string") {
+            outputText = part.text;
+            break;
+          }
+        }
+      }
+      if (outputText) break;
+    }
+  }
+
+  if (!outputText && extractPayload?.choices?.[0]?.message?.content) {
+    outputText = extractPayload.choices[0].message.content;
+  }
+
+  if (!outputText) {
+    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
+  }
+
+  let parsedOutput: {
+    sanitizedTranscript?: string;
+    fields?: Record<string, unknown>;
+    warnings?: string[];
+  };
+  try {
+    parsedOutput = JSON.parse(outputText);
+  } catch {
+    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
+  }
+
+  const warnings: string[] = Array.isArray(parsedOutput.warnings)
+    ? parsedOutput.warnings.filter((w): w is string => typeof w === "string")
+    : [];
+
+  const rawSanitized = typeof parsedOutput.sanitizedTranscript === "string" && parsedOutput.sanitizedTranscript.trim()
+    ? parsedOutput.sanitizedTranscript
+    : rawTranscript;
+
+  const { sanitized: finalTranscript, hadRedactions } = sanitizeTextPII(rawSanitized);
+  if (hadRedactions && !warnings.some((w) => w.toLowerCase().includes("redact"))) {
+    warnings.push("Personal patient identifying details were redacted from the transcript.");
+  }
+
+  const rawFields = parsedOutput.fields && typeof parsedOutput.fields === "object" ? parsedOutput.fields : {};
+
+  return { finalTranscript, rawFields, warnings };
+}
+
+interface ResolvedChoices {
+  values: string[];
+  /** Spoken value or display name, lower-cased, to the canonical value. */
+  lookup: Map<string, string>;
+}
+
+// Static choices from the schema, or the department's own catalog. Null means free text.
+function resolveChoices(field: VoiceLogFieldDefinition, ctx: VoiceLogDepartmentContext): ResolvedChoices | null {
+  const values = field.choices ? [...field.choices] : field.choicesFrom ? (ctx.catalogChoices[field.choicesFrom] ?? []) : [];
+  if (values.length === 0) return null;
+  const lookup = new Map<string, string>();
+  for (const item of (field.choicesFrom && ctx.catalogNames[field.choicesFrom]) || []) {
+    lookup.set(item.name.trim().toLowerCase(), item.value);
+  }
+  // Values are set last so that an exact value wins over another row's display name.
+  for (const value of values) lookup.set(value.trim().toLowerCase(), value);
+  return { values, lookup };
+}
+
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+}
+
+function normalizeGenericValue(
+  field: VoiceLogFieldDefinition,
+  raw: unknown,
+  ctx: VoiceLogDepartmentContext,
+  warnings: string[],
+): string | null {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return null;
+
+  const choices = resolveChoices(field, ctx);
+  if (choices) {
+    const canonical = choices.lookup.get(value.toLowerCase());
+    // Warnings name the field, never the value.
+    if (canonical === undefined) warnings.push(`${field.label} did not match a configured option and was cleared.`);
+    return canonical ?? null;
+  }
+  const badDate = field.kind === "date" && !isValidDate(value);
+  const badMonth = field.kind === "month" && !/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  if (badDate || badMonth) {
+    warnings.push(`${field.label} was not a recognisable date and was cleared.`);
+    return null;
+  }
+  return value;
+}
+
+async function extractGenericVoiceLog(
+  logType: GenericVoiceLogType,
+  rawTranscript: string,
+  ctx: VoiceLogDepartmentContext,
+  apiKey: string,
+  fetchImpl: typeof fetch,
+): Promise<VoiceLogExtractResponse> {
+  const definitions = VOICE_LOG_FIELD_SCHEMAS[logType].fields.filter((field) => field.aiFillable);
+  const missingFrom = (fields: Record<string, string | null>) =>
+    definitions.filter((field) => !field.optional && !fields[field.key]).map((field) => field.key);
+
+  if (!rawTranscript) {
+    const fields = Object.fromEntries(definitions.map((field) => [field.key, null]));
+    return { logType, transcript: "", fields, missingRequired: missingFrom(fields), warnings: [NO_SPEECH_WARNING] };
+  }
+
+  const properties: Record<string, unknown> = {};
+  for (const field of definitions) {
+    const choices = resolveChoices(field, ctx);
+    properties[field.key] = choices
+      ? { type: ["string", "null"], enum: [...choices.values, null], description: field.label }
+      : { type: ["string", "null"], description: field.label };
+  }
+
+  const schema = {
+    type: "object",
+    properties: {
+      sanitizedTranscript: {
+        type: "string",
+        description: "Transcript with patient names, phone numbers, and addresses redacted with [REDACTED]",
+      },
+      fields: {
+        type: "object",
+        properties,
+        required: Object.keys(properties),
+        additionalProperties: false,
+      },
+      warnings: {
+        type: "array",
+        items: { type: "string" },
+      },
+    },
+    required: ["sanitizedTranscript", "fields", "warnings"],
+    additionalProperties: false,
+  };
+
+  const instructions = [
+    EXTRACTION_ROLE,
+    dateRule(getTodayKolkata()),
+    PII_RULES,
+    definitions.some((field) => field.key === "caseNumber")
+      ? "Allow hospital patient record numbers (IP number, OP number, UHID) ONLY inside caseNumber."
+      : "Never include hospital patient record numbers (IP number, OP number, UHID) in any field.",
+    ZERO_HALLUCINATION,
+    "Dates must be YYYY-MM-DD; month fields YYYY-MM.",
+  ].join("\n\n");
+
+  const { finalTranscript, rawFields, warnings } = await requestStructuredExtraction({
+    instructions,
+    schema,
+    rawTranscript,
+    apiKey,
+    fetchImpl,
+  });
+
+  const fields: Record<string, string | null> = {};
+  for (const field of definitions) {
+    fields[field.key] = normalizeGenericValue(field, rawFields[field.key], ctx, warnings);
+  }
+
+  return { logType, transcript: finalTranscript, fields, missingRequired: missingFrom(fields), warnings };
+}
+
+export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<VoiceLogExtractResponse> {
+  const { bytes, logType, departmentContext, fetchImpl = fetch } = options;
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
+  }
+
+  const generic = genericVoiceLogTypeSchema.safeParse(logType);
+  const rawTranscript = await transcribeAudio(
+    bytes,
+    generic.success ? departmentContext.genericSttGlossary : departmentContext.sttGlossary,
+    apiKey,
+    fetchImpl,
+  );
+  if (generic.success) {
+    return extractGenericVoiceLog(generic.data, rawTranscript, departmentContext, apiKey, fetchImpl);
+  }
 
   // If transcript is empty/whitespace: return immediately WITHOUT calling Stage 2
   if (!rawTranscript) {
-    const warnings = ["No speech was detected in the recording. Please try speaking closer to the microphone."];
+    const warnings = [NO_SPEECH_WARNING];
     if (logType === "case") {
       const emptyCase: VoiceLogCaseFields = {
         date: null,
@@ -379,114 +656,22 @@ export async function extractVoiceLog(options: ExtractVoiceLogOptions): Promise<
   }
 
   const instructions = [
-    "You are an expert clinical logbook structured extraction assistant for medical postgraduate residents.",
-    `Current date in Asia/Kolkata is ${todayKolkata}. Use this date to resolve relative date references (e.g. 'today' -> '${todayKolkata}', 'yesterday' -> 1 day prior). Dates must be YYYY-MM-DD.`,
-    "PII RULES: Redact spoken patient names, personal telephone numbers, email addresses, or residential street addresses by replacing them with [REDACTED] in sanitizedTranscript. Never include patient names or contact information in any field. Append a notice in warnings whenever personal patient information was redacted.",
+    EXTRACTION_ROLE,
+    dateRule(todayKolkata),
+    PII_RULES,
     "Allow hospital patient record numbers (IP number, OP number, UHID) ONLY inside patientUhid.",
-    "ZERO HALLUCINATION: Return null for any field not explicitly spoken or clearly implied. Never invent diagnoses, dates, outcomes, or procedures.",
+    ZERO_HALLUCINATION,
     ...specificInstructions,
   ].join("\n\n");
 
-  const extractionModel = process.env.VOICE_LOG_MODEL || "gpt-6-luna";
-  const extractionSchema = buildExtractionSchema(logType, departmentContext);
-
-  const requestBody = {
-    model: extractionModel,
-    store: false,
-    reasoning: { effort: "none" },
-    max_output_tokens: 1500,
+  // The generic types returned above, so only case and procedure reach this point.
+  const { finalTranscript, rawFields, warnings } = await requestStructuredExtraction({
     instructions,
-    input: [
-      {
-        role: "user",
-        content: rawTranscript,
-      },
-    ],
-    text: {
-      format: {
-        type: "json_schema",
-        name: "voice_log_extraction",
-        strict: true,
-        schema: extractionSchema,
-      },
-    },
-  };
-
-  let extractResponse: Response;
-  try {
-    extractResponse = await fetchImpl("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch {
-    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
-  }
-
-  if (!extractResponse.ok) {
-    throw new VoiceLogError("VOICE_LOG_UNAVAILABLE");
-  }
-
-  let extractPayload: any;
-  try {
-    extractPayload = await extractResponse.json();
-  } catch {
-    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
-  }
-
-  // Safe parsing of Responses API output
-  let outputText: string | undefined;
-  if (Array.isArray(extractPayload?.output)) {
-    for (const item of extractPayload.output) {
-      if (item?.type === "message" && Array.isArray(item?.content)) {
-        for (const part of item.content) {
-          if (part?.type === "output_text" && typeof part?.text === "string") {
-            outputText = part.text;
-            break;
-          }
-        }
-      }
-      if (outputText) break;
-    }
-  }
-
-  if (!outputText && extractPayload?.choices?.[0]?.message?.content) {
-    outputText = extractPayload.choices[0].message.content;
-  }
-
-  if (!outputText) {
-    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
-  }
-
-  let parsedOutput: {
-    sanitizedTranscript?: string;
-    fields?: Record<string, unknown>;
-    warnings?: string[];
-  };
-  try {
-    parsedOutput = JSON.parse(outputText);
-  } catch {
-    throw new VoiceLogError("VOICE_LOG_INVALID_OUTPUT");
-  }
-
-  const warnings: string[] = Array.isArray(parsedOutput.warnings)
-    ? parsedOutput.warnings.filter((w): w is string => typeof w === "string")
-    : [];
-
-  const rawSanitized = typeof parsedOutput.sanitizedTranscript === "string" && parsedOutput.sanitizedTranscript.trim()
-    ? parsedOutput.sanitizedTranscript
-    : rawTranscript;
-
-  const { sanitized: finalTranscript, hadRedactions } = sanitizeTextPII(rawSanitized);
-  if (hadRedactions && !warnings.some((w) => w.toLowerCase().includes("redact"))) {
-    warnings.push("Personal patient identifying details were redacted from the transcript.");
-  }
-
-  const rawFields = parsedOutput.fields && typeof parsedOutput.fields === "object" ? parsedOutput.fields : {};
+    schema: buildExtractionSchema(logType as BespokeVoiceLogType, departmentContext),
+    rawTranscript,
+    apiKey,
+    fetchImpl,
+  });
 
   // Post-validation and normalization
   if (logType === "case") {

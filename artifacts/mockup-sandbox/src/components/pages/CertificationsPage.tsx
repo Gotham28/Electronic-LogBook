@@ -15,6 +15,9 @@ import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type Certificate = { id: string; title: string; provider: string | null; issueDate: string; expiryDate: string; certificateUrl: string | null; certificateFileType?: string | null; certificateFileName?: string | null };
 const emptyCertificate = { title: "", provider: "", issueDate: "", expiryDate: "", certificateUrl: "" };
@@ -84,6 +87,11 @@ export function CertificationsPage() {
 
   function viewFile(certId: string) {
     openCertificateFile(user.studentProfileId!, certId).catch((err) => toast.error(err instanceof Error ? err.message : "Unable to open certificate"));
+  }
+
+  function applyMochiDraft(result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) {
+    if (result.logType !== "certification") return;
+    setCertificate(mergeGenericVoiceFields(certificate, result.fields, voiceLogAiFillableKeys("certification"), earlierDraft).next);
   }
 
   async function saveCertificate(event: React.FormEvent) {
@@ -177,6 +185,9 @@ export function CertificationsPage() {
       <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white">
         <DialogHeader><DialogTitle>{editId ? "Edit certificate" : "Add certificate"}</DialogTitle><DialogDescription>Record a completed course and attach a photo or PDF of its certificate, or paste a secure link.</DialogDescription></DialogHeader>
         <form onSubmit={saveCertificate} className="space-y-4">
+          {user.studentProfileId ? (
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="certification" disabled={busy} onExtracted={applyMochiDraft} />
+          ) : null}
           {(["title", "provider", "issueDate", "expiryDate"] as const).map((key) => <Field key={key} label={{ title: "Certificate", provider: "Issuing body", issueDate: "Date issued", expiryDate: "Expiry date" }[key]}>
             <Input required maxLength={160} type={key.endsWith("Date") ? "date" : "text"} value={certificate[key]} onChange={(e) => setCertificate({ ...certificate, [key]: e.target.value })} />
           </Field>)}

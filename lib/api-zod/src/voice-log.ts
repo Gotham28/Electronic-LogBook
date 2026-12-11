@@ -1,7 +1,29 @@
 import { z } from "zod";
 
-export const voiceLogTypeSchema = z.enum(["case", "procedure"]);
+export const voiceLogTypeSchema = z.enum([
+  "case",
+  "procedure",
+  "academic",
+  "clinical-work",
+  "conference",
+  "posting",
+  "thesis",
+  "certification",
+  "award",
+]);
 export type VoiceLogType = z.infer<typeof voiceLogTypeSchema>;
+
+/** Log types drafted from the server-owned field schemas. Case and procedure have their own builders. */
+export const genericVoiceLogTypeSchema = z.enum([
+  "academic",
+  "clinical-work",
+  "conference",
+  "posting",
+  "thesis",
+  "certification",
+  "award",
+]);
+export type GenericVoiceLogType = z.infer<typeof genericVoiceLogTypeSchema>;
 
 export const voiceLogGenderSchema = z.enum(["Male", "Female", "Other"]);
 export type VoiceLogGender = z.infer<typeof voiceLogGenderSchema>;
@@ -55,6 +77,13 @@ export const voiceLogExtractResponseSchema = z.discriminatedUnion("logType", [
     logType: z.literal("procedure"),
     transcript: z.string(),
     fields: voiceLogProcedureFieldsSchema,
+    missingRequired: z.array(z.string()),
+    warnings: z.array(z.string()),
+  }),
+  z.object({
+    logType: genericVoiceLogTypeSchema,
+    transcript: z.string(),
+    fields: z.record(z.string(), z.string().nullable()),
     missingRequired: z.array(z.string()),
     warnings: z.array(z.string()),
   }),

@@ -5,6 +5,7 @@ export class VoiceLogError extends Error {
       | "VOICE_LOG_INVALID_AUDIO"
       | "VOICE_LOG_TOO_LARGE"
       | "VOICE_LOG_LIMIT_REACHED"
+      | "VOICE_LOG_GLOBAL_LIMIT_REACHED"
       | "VOICE_LOG_INVALID_OUTPUT"
   ) {
     super(code);

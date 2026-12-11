@@ -2,7 +2,36 @@ import { db, departmentCatalogTable, procedureTypesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { resolveConfigDepartmentId } from "../department-config-source.js";
 import { getDepartmentFeatures } from "../department-features.js";
-import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition } from "@workspace/api-zod";
+import { resolveProcedureFieldDefinitions, type ProcedureFieldDefinition, type VoiceLogCatalogKind } from "@workspace/api-zod";
+
+const DEFAULT_ABBREVIATIONS = ["UHID", "IP", "OP", "LSCS", "NICU", "OT", "CBC", "ABG", "AST", "KOH"];
+
+/** Catalog kinds that only the generic (schema-driven) log types read. */
+const GENERIC_CATALOG_KINDS: VoiceLogCatalogKind[] = [
+  "academic",
+  "posting",
+  "conference_level",
+  "clinical_work_category",
+  "clinical_work_subtype",
+  "organ_system_option",
+];
+
+/** Case-insensitive dedupe, joined up to roughly 600 characters. */
+function buildGlossary(terms: Iterable<string>): string {
+  const seenUpper = new Set<string>();
+  let glossary = "";
+  for (const term of terms) {
+    const trimmed = term.trim();
+    if (!trimmed) continue;
+    const upper = trimmed.toUpperCase();
+    if (seenUpper.has(upper)) continue;
+    seenUpper.add(upper);
+    const candidate = glossary ? `${glossary}, ${trimmed}` : trimmed;
+    if (candidate.length > 600) break;
+    glossary = candidate;
+  }
+  return glossary;
+}
 
 export interface DepartmentCaseContext {
   caseCategories: Array<{ value: string; name: string }>;
@@ -30,6 +59,12 @@ export interface VoiceLogDepartmentContext {
   case: DepartmentCaseContext;
   procedure: DepartmentProcedureContext;
   sttGlossary: string;
+  /** Canonical catalog values per kind, for the generic log types. */
+  catalogChoices: Partial<Record<VoiceLogCatalogKind, string[]>>;
+  /** Display names per kind, so a spoken name resolves to its canonical value. */
+  catalogNames: Partial<Record<VoiceLogCatalogKind, Array<{ value: string; name: string }>>>;
+  /** Speech glossary for the generic log types; case and procedure keep `sttGlossary`. */
+  genericSttGlossary: string;
 }
 
 export async function loadVoiceLogDepartmentContext(departmentId: number): Promise<VoiceLogDepartmentContext> {
@@ -99,11 +134,20 @@ export async function loadVoiceLogDepartmentContext(departmentId: number): Promi
     hideUhid: !recordDetailsEnabled,
   };
 
+  // Choices for the generic log types, taken from the same department-scoped rows.
+  const catalogChoices: VoiceLogDepartmentContext["catalogChoices"] = {};
+  const catalogNames: VoiceLogDepartmentContext["catalogNames"] = {};
+  for (const kind of [...GENERIC_CATALOG_KINDS, "competency_level" as const]) {
+    const rows = catalogItems.filter((item) => item.kind === kind);
+    if (rows.length === 0) continue;
+    catalogChoices[kind] = [...new Set(rows.map((item) => item.value))];
+    catalogNames[kind] = rows.map((item) => ({ value: item.value, name: item.name }));
+  }
+
   // Build deduplicated sttGlossary (max ~600 chars)
-  const defaultAbbreviations = ["UHID", "IP", "OP", "LSCS", "NICU", "OT", "CBC", "ABG", "AST", "KOH"];
   const terms = new Set<string>();
 
-  for (const abbr of defaultAbbreviations) {
+  for (const abbr of DEFAULT_ABBREVIATIONS) {
     terms.add(abbr);
   }
 
@@ -121,32 +165,17 @@ export async function loadVoiceLogDepartmentContext(departmentId: number): Promi
     if (comp.name) terms.add(comp.name);
   }
 
-  const seenUpper = new Set<string>();
-  const uniqueTerms: string[] = [];
-  for (const term of terms) {
-    const trimmed = term.trim();
-    if (!trimmed) continue;
-    const upper = trimmed.toUpperCase();
-    if (!seenUpper.has(upper)) {
-      seenUpper.add(upper);
-      uniqueTerms.push(trimmed);
-    }
-  }
-
-  let glossary = "";
-  for (const term of uniqueTerms) {
-    const candidate = glossary ? `${glossary}, ${term}` : term;
-    if (candidate.length > 600) {
-      break;
-    }
-    glossary = candidate;
-  }
+  // The generic types put their own catalog names ahead of the clinical terms within the same cap.
+  const genericNames = GENERIC_CATALOG_KINDS.flatMap((kind) => (catalogNames[kind] ?? []).map((item) => item.name));
 
   return {
     departmentId,
     configSourceId,
     case: caseContext,
     procedure: procedureContext,
-    sttGlossary: glossary,
+    sttGlossary: buildGlossary(terms),
+    catalogChoices,
+    catalogNames,
+    genericSttGlossary: buildGlossary([...DEFAULT_ABBREVIATIONS, ...genericNames, ...terms]),
   };
 }
