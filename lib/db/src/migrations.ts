@@ -36,6 +36,12 @@ export async function applyMigrations(connection: MigrationConnection, adoptExis
   files.push("0049_psychiatry_co_presenters.sql");
   files.push("0050_monthly_assessments.sql");
   files.push("0051_forensic_department_updates.sql");
+  files.push("0052_extended_student_profile.sql");
+  files.push("0053_pgmer_attendance_and_extensions.sql");
+  files.push("0054_extended_logbook_fields.sql");
+  files.push("0055_competency_assessments.sql");
+  files.push("0056_dean_role_and_signoff.sql");
+  files.push("0057_rotation_procedure_targets.sql");
   await connection.query("BEGIN");
   try {
     await connection.query("SELECT pg_advisory_xact_lock(hashtext('elogbook-schema-migrations'))");

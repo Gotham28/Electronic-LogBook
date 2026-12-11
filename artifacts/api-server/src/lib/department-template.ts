@@ -9,6 +9,7 @@ import {
   logCustomFieldDefinitionsSchema, studentNavOrderSchema,
 } from "@workspace/api-zod";
 import { recomputeCatalogRequirements } from "./department-requirements.js";
+import { academicLogbookProfileIds } from "./academic-logbook.js";
 
 const templateKinds = ["posting", "academic", "case_category", "clinical_work_category", "clinical_work_subtype", "competency_level", "organ_system_option"] as const;
 const catalogLabel = z.string().trim().min(1).max(160);
@@ -42,6 +43,7 @@ const scopedLayoutSchema = z.object({
 
 export const departmentTemplateSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
+  academicLogbookProfile: z.string().refine((id) => academicLogbookProfileIds.includes(id), "Unknown academic logbook profile").optional(),
   catalog: z.array(z.object({ kind: z.enum(templateKinds), name: z.string().trim().min(1).max(160), value: z.string().trim().min(1).max(160).optional(),
     required: z.number().int().min(0).max(100000).default(0),
     // For clinical_work_subtype: the value of the parent clinical_work_category
@@ -82,6 +84,7 @@ export type ApplyTemplateResult = {
   applied: boolean;
   featuresBefore: Record<string, boolean | string[]>;
   featuresAfter: Record<string, boolean | string[]>;
+  academicLogbookProfile?: { before: string | null; after: string | null };
   catalogAdded: number;
   catalogAlreadyPresent: number;
   scheduleRowsWritten: number;
@@ -124,8 +127,17 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
 
       const configQuery = tx.select({
         enabledFeatures: departmentConfigsTable.enabledFeatures, caseLogFields: departmentConfigsTable.caseLogFields,
+        academicLogbookProfile: departmentConfigsTable.academicLogbookProfile,
       }).from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, departmentId)).limit(1);
       const [existing] = await (layout ? configQuery.for("update") : configQuery);
+      const requestedProfile = template?.academicLogbookProfile;
+      const existingProfile = existing?.academicLogbookProfile ?? null;
+      if (requestedProfile !== undefined && existingProfile !== null && existingProfile !== requestedProfile) {
+        throw new Error(`Department ${departmentId} already uses the "${existingProfile}" academic logbook profile, not "${requestedProfile}". Nothing was changed.`);
+      }
+      const profileUpdate = requestedProfile !== undefined && existingProfile === null
+        ? { academicLogbookProfile: requestedProfile }
+        : {};
       const featuresBefore: Record<string, boolean | string[]> = existing?.enabledFeatures ?? {};
       const flags: Record<string, boolean | string[]> = { ...(template?.features ?? {}), ...set };
       const existingCaseFields = existing?.caseLogFields ?? [];
@@ -141,14 +153,16 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
           .set({
             enabledFeatures: sql`COALESCE(${departmentConfigsTable.enabledFeatures}, '{}'::jsonb) || ${JSON.stringify(flags)}::jsonb`,
             ...caseFieldUpdate,
+            ...profileUpdate,
           }).where(eq(departmentConfigsTable.departmentId, departmentId))
-          .returning({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+          .returning({ enabledFeatures: departmentConfigsTable.enabledFeatures, academicLogbookProfile: departmentConfigsTable.academicLogbookProfile })
         : tx.insert(departmentConfigsTable)
           .values({
             departmentId,
             enabledFeatures: sql`${JSON.stringify({ procedureExperience: true, ...flags })}::jsonb`,
             ...caseFieldUpdate,
-          }).returning({ enabledFeatures: departmentConfigsTable.enabledFeatures });
+            ...profileUpdate,
+          }).returning({ enabledFeatures: departmentConfigsTable.enabledFeatures, academicLogbookProfile: departmentConfigsTable.academicLogbookProfile });
       const [after] = await configUpdate;
 
       let layoutAdded: ApplyTemplateResult["layoutAdded"];
@@ -204,9 +218,13 @@ export async function applyDepartmentTemplate(options: ApplyTemplateOptions): Pr
         scheduleRowsWritten += written.length;
       }
 
+      const academicLogbookProfile = requestedProfile !== undefined
+        ? { before: existingProfile, after: after.academicLogbookProfile }
+        : undefined;
       result = {
         departmentName: department.name, collegeName, applied: apply, featuresBefore,
         featuresAfter: after.enabledFeatures,
+        ...(academicLogbookProfile ? { academicLogbookProfile } : {}),
         catalogAdded, catalogAlreadyPresent: (template?.catalog.length ?? 0) - catalogAdded, scheduleRowsWritten, layoutAdded,
       };
       if (!apply) throw new DryRun();

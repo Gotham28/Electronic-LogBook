@@ -254,7 +254,7 @@ export function SupportWidget() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg text-ink">
               <HelpCircle className="h-5 w-5 text-forest" />
-              {referenceCode ? "Ticket Submitted" : "Report a Problem / Support"}
+              {referenceCode ? "Ticket Submitted" : currentUser ? "Inform the devs" : "Report a Problem / Support"}
             </DialogTitle>
             <DialogDescription className="text-xs text-helper">
               {referenceCode

@@ -248,8 +248,7 @@ function PostingOtherOptionSetting() {
 export function DepartmentSettings() {
   const data = useDepartment();
   const features = data.config?.enabledFeatures ?? {};
-  const hasPsychiatrySettings = (data.department.code.trim().toUpperCase() === "PSY" ||
-    /^(?:department of )?psychiatry(?: \(test\))?$/i.test(data.department.name.trim()));
+  const hasPsychiatrySettings = features.psychiatryWorkspace === true;
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
   
   const sections = React.useMemo(() => {

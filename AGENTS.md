@@ -381,6 +381,7 @@ and do not decide them.
   audit trail (§8).
 - Any secret, credential, or `.env` value (§10, §13).
 - Work appearing that is not a listed Part (§9).
+- Any change to a role's mobile bottom-bar tabs, or to the mobile UI contract (§17, `docs/MOBILE_UI_CONTRACT.md`).
 - Any value the agent would otherwise guess or invent.
 
 ### 14.6 The review report
@@ -470,6 +471,21 @@ this table is **not** a numbering mismatch, and is not grounds to stop.
 Project tooling was authored against a differently-numbered rule set. This
 table records where each concept actually lives in this file. A citation not
 in this table, and not matching a real section here, does not resolve.
+
+## 17. Mobile UI contract
+
+The mobile shell is fixed per role and identical in every department and college. The
+contract lives in [`docs/MOBILE_UI_CONTRACT.md`](docs/MOBILE_UI_CONTRACT.md); read it before
+any UI task. In short:
+
+- Student: Home · Logbook · (+) · Mochi · Profile. Faculty: Home · Review · (+) · Residents ·
+  Profile. HOD: Home · Review · Members · Department · Profile.
+- Only the student (+) sheet varies by department, driven by department configuration.
+- Every new log type ships with Mochi write and an entry in the (+) log-type registry.
+- No branching on department id, name or code (§5). Enforced by
+  `artifacts/mockup-sandbox/tests/department-branching-guard.test.ts`.
+- Changing a role's tabs, or the contract doc, is a halt condition (§14.5).
+
 ---
 
 ## Known gaps in this reconstruction

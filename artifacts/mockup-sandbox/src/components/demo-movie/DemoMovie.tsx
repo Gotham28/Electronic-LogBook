@@ -37,7 +37,7 @@ const PAGE_COPY: Record<string, string> = {
   "/awards": "Review the awards and achievements section.",
   "/mentees": "Review assigned resident progress and the available record views.",
   "/review-queue": "Review the department queue and the faculty review workflow.",
-  "/roster": "Review the resident roster and its filters and management options.",
+  "/roster": "Review the department pulse: residents who are behind and sign-ups waiting for approval.",
   "/student-access": "Review the student-access queue and its available review steps.",
   "/professors": "Review faculty-management options.",
   "/requirements": "Review department-configured training requirements and catalog options.",

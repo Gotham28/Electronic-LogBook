@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pencil } from "lucide-react";
+import { ArrowLeft, KeyRound, LogOut, Pencil, Printer } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiGet, getOwnProfile, updateOwnDateOfJoining, updateOwnName, type OwnProfile } from "@/lib/apiClient";
+import { ApiError, acceptStudentDeclaration, apiGet, getOwnProfile, updateOwnDateOfJoining, updateOwnExtendedProfile, updateOwnName, type OwnProfile } from "@/lib/apiClient";
 import { saveCurrentUser } from "@/lib/session";
+import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { ProfileNameHistory, emailStatusLabel } from "@/components/ProfileNameHistory";
+
+const settingsRow = "flex min-h-12 w-full items-center gap-3 rounded-xl border border-line-soft bg-white px-3 text-left text-sm font-semibold hover:bg-mist";
 
 function canonicalName(value: string): string {
   return value.trim();
@@ -49,6 +52,11 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
   const [joiningDateError, setJoiningDateError] = useState<string | null>(null);
   const joiningDateEditButtonRef = useRef<HTMLButtonElement>(null);
   const joiningDateInputRef = useRef<HTMLInputElement>(null);
+  const [editingExtended, setEditingExtended] = useState(false);
+  const [councilRegDraft, setCouncilRegDraft] = useState("");
+  const [contactPhoneDraft, setContactPhoneDraft] = useState("");
+  const [savingExtended, setSavingExtended] = useState(false);
+  const [acceptingDeclaration, setAcceptingDeclaration] = useState(false);
   const requestIdRef = useRef(0);
 
   const loadProfile = useCallback(async (initial = false) => {
@@ -61,6 +69,10 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
       setProfile(result);
       if (!editing) setDraft(result.user.fullName);
       if (!editingJoiningDate) setJoiningDateDraft(normalizeDateInput(result.student?.dateOfJoining));
+      if (!editingExtended) {
+        setCouncilRegDraft(result.student?.councilRegistrationNumber ?? "");
+        setContactPhoneDraft(result.student?.contactPhone ?? "");
+      }
       return result;
     } catch (cause) {
       if (requestId === requestIdRef.current) setLoadError(cause instanceof Error ? cause.message : "Your profile could not be loaded.");
@@ -68,7 +80,7 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [editing, editingJoiningDate]);
+  }, [editing, editingJoiningDate, editingExtended]);
 
   useEffect(() => { void loadProfile(true); }, []);
   useEffect(() => {
@@ -271,6 +283,112 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Registration number" value={profile.student.registrationNumber} /><Field label="KUHS ID" value={profile.student.kuhsId} /><Field label="Batch" value={profile.student.batch} /><Field label="Date of joining" value={profile.student.dateOfJoining} /></dl>
       </CardContent>
     </Card> : null}
+    {profile.student && profile.capabilities.extendedStudentProfile ? <Card className="rounded-2xl border-line-soft shadow-sm">
+      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
+        <CardTitle className="text-lg">Registration &amp; Declaration</CardTitle>
+        {!editingExtended && profile.capabilities.canEditName ? (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setCouncilRegDraft(profile.student?.councilRegistrationNumber ?? "");
+              setContactPhoneDraft(profile.student?.contactPhone ?? "");
+              setEditingExtended(true);
+              setMessage(null);
+              setErrorMessage(null);
+            }}
+          >
+            <Pencil className="mr-2 h-4 w-4" />Edit details
+          </Button>
+        ) : null}
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {editingExtended ? (
+          <form
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setSavingExtended(true);
+              setMessage(null);
+              setErrorMessage(null);
+              try {
+                const res = await updateOwnExtendedProfile({
+                  councilRegistrationNumber: councilRegDraft.trim() || null,
+                  contactPhone: contactPhoneDraft.trim() || null,
+                });
+                setProfile(res.profile);
+                setEditingExtended(false);
+                setMessage(res.changed ? "Registration and contact details updated." : "No changes made.");
+              } catch (cause) {
+                setErrorMessage(cause instanceof ApiError ? cause.message : "Could not update registration details.");
+              } finally {
+                setSavingExtended(false);
+              }
+            }}
+            className="space-y-4"
+            noValidate
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="profile-council-reg">NMC / State Medical Council Reg. No.</Label>
+                <Input id="profile-council-reg" maxLength={100} value={councilRegDraft} onChange={(e) => setCouncilRegDraft(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="profile-contact-phone">Contact phone</Label>
+                <Input id="profile-contact-phone" maxLength={30} value={contactPhoneDraft} onChange={(e) => setContactPhoneDraft(e.target.value)} />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={savingExtended}>{savingExtended ? "Saving…" : "Save changes"}</Button>
+              <Button type="button" variant="outline" disabled={savingExtended} onClick={() => setEditingExtended(false)}>Cancel</Button>
+            </div>
+          </form>
+        ) : null}
+        <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+          <Field label="NMC / State Medical Council Reg. No." value={profile.student.councilRegistrationNumber} />
+          <Field label="Contact phone" value={profile.student.contactPhone} />
+          <Field label="Co-guide" value={profile.student.coGuideName} />
+          <Field
+            label="Student declaration"
+            value={profile.student.declarationAcceptedAt
+              ? `Accepted on ${new Date(profile.student.declarationAcceptedAt).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" })}`
+              : "Pending acceptance"}
+          />
+        </dl>
+        {!profile.student.declarationAcceptedAt && profile.capabilities.canEditName ? (
+          <div className="rounded-xl border border-line-soft bg-mist p-4 space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-helper">Data Responsibility and Liability Disclaimer</p>
+            <p className="text-xs text-soft-ink">Confirm acceptance of the eLogbook Data Responsibility and Liability Disclaimer shown at first login to record it on your profile.</p>
+            <Button
+              type="button"
+              disabled={acceptingDeclaration}
+              onClick={async () => {
+                setAcceptingDeclaration(true);
+                setMessage(null);
+                setErrorMessage(null);
+                try {
+                  const res = await acceptStudentDeclaration();
+                  setProfile(res.profile);
+                  setMessage("Student declaration recorded.");
+                } catch (cause) {
+                  setErrorMessage(cause instanceof ApiError ? cause.message : "Could not record student declaration.");
+                } finally {
+                  setAcceptingDeclaration(false);
+                }
+              }}
+            >
+              {acceptingDeclaration ? "Recording…" : "I Accept and Agree"}
+            </Button>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card> : null}
     <ProfileNameHistory refreshKey={historyRefresh} />
+    {!adminShell ? <Card className="rounded-2xl border-line-soft shadow-sm">
+      <CardHeader><CardTitle className="text-lg">Account &amp; settings</CardTitle></CardHeader>
+      <CardContent className="space-y-2">
+        {profile.user.role === "student" ? <button type="button" className={settingsRow} onClick={() => window.open('/print', '_blank')}><Printer className="h-5 w-5 text-forest" aria-hidden="true" />Print logbook</button> : null}
+        <button type="button" className={settingsRow} onClick={() => window.dispatchEvent(new Event(OPEN_CHANGE_PASSWORD_EVENT))}><KeyRound className="h-5 w-5 text-forest" aria-hidden="true" />Change password</button>
+        <button type="button" className={`${settingsRow} text-status-foreground`} onClick={() => window.dispatchEvent(new Event(SIGN_OUT_EVENT))}><LogOut className="h-5 w-5" aria-hidden="true" />Sign out</button>
+      </CardContent>
+    </Card> : null}
   </main>;
 }
