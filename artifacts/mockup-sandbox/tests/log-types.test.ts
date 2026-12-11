@@ -11,6 +11,7 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { physiologyLogbook } from "../../../lib/api-zod/src/logbook-profiles/physiology.ts";
+import { voiceLogFieldSchemaFor } from "../../../lib/api-zod/src/voice-log-field-schemas.ts";
 import type { DepartmentConfig } from "../src/lib/department-context.tsx";
 import { profileNavigation } from "../src/lib/academic-navigation.ts";
 import {
@@ -62,8 +63,30 @@ test("default config yields expected log types in nav order with milestone expan
   assert.equal(items[5].icon, Award);
   assert.equal(items[1].createHref, "/cases?create=case");
 
-  for (const item of items) {
-    assert.equal(item.fieldSchema, null);
+  assert.deepEqual(
+    items.map((item) => [item.id, item.fieldSchema?.fields.map((field) => field.key)]),
+    [
+      ["posting", ["ward", "startDate", "endDate"]],
+      ["case", [
+        "date", "patientUhid", "age", "gender", "category", "sampleProcessing",
+        "medicalSummary", "chiefComplaints", "history", "examination", "investigations",
+        "diagnosis", "differentialDiagnosis", "management", "outcome", "learningPoints",
+      ]],
+      ["procedure", [
+        "date", "group", "procedureName", "patientUhid", "diagnosis", "sex", "age",
+        "setting", "experience",
+      ]],
+      ["/academics", ["date", "type", "presentationType", "topic", "description"]],
+      ["milestone-thesis", [
+        "thesisTitle", "protocolSubmissionDate", "iecClearanceDate",
+        "dataCollectionStartDate", "dataCollectionEndDate", "submissionDate",
+      ]],
+      ["milestone-certification", ["title", "provider", "issueDate", "expiryDate"]],
+    ],
+  );
+  for (const item of items.filter((entry) => entry.source === "core")) {
+    assert.ok(item.fieldSchema, `${item.id} has no field schema`);
+    assert.deepEqual(item.fieldSchema, voiceLogFieldSchemaFor(item.id));
   }
   assert.deepEqual(
     items.map((item) => [item.id, item.source]),

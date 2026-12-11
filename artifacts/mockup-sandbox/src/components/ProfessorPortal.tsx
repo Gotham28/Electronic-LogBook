@@ -333,6 +333,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
             setRemarks={setRemarks}
             isSubmitting={isSubmitting}
             onReview={handleReviewAction}
+            onBatchVerified={fetchProfessorData}
           />
         </TabsContent>
 

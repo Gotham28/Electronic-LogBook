@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mergeCaseVoiceFields,
+  mergeGenericVoiceFields,
   mergeProcedureVoiceFields,
   type CaseFormState,
   type ProcedureFormState,
@@ -259,5 +260,77 @@ test("4. Procedure Log dynamicProcedureFields mode: customFields merge, manual-e
   assert.equal(res2.nextForm.customFields.complications, "Minor bleeding controlled", "Overwritten when overwriteEdited is true");
   assert.deepEqual(res2.skippedEditedFields, []);
   assert.equal(res2.nextForm.supervisorId, "supervisor-42", "Supervisor ID remains protected");
+});
+
+const CONFERENCE_KEYS = ["date", "conferenceName", "conferenceType", "level", "role", "location"];
+const NEW_CONFERENCE_DEFAULTS = { date: "2026-11-20", conferenceType: "conference", role: "attended" };
+
+function getNewConferenceForm() {
+  return { ...NEW_CONFERENCE_DEFAULTS, conferenceName: "", level: "", supervisorId: "supervisor-42" };
+}
+
+test("5. Generic merge: fills only fillable keys the form holds, and skips empty drafts", () => {
+  const { next, filled } = mergeGenericVoiceFields(
+    getNewConferenceForm(),
+    { conferenceName: "  Annual meeting ", level: null, location: "Hall A", supervisorId: "7" },
+    CONFERENCE_KEYS,
+  );
+  assert.equal(next.conferenceName, "Annual meeting");
+  assert.equal(next.level, "");
+  assert.equal(next.supervisorId, "supervisor-42", "A key the page does not list is never written");
+  assert.ok(!("location" in next), "A key the form does not hold is not added");
+  assert.deepEqual(filled, ["conferenceName"]);
+});
+
+test("6. Generic merge: untouched defaults of a new entry count as empty", () => {
+  const { next, filled } = mergeGenericVoiceFields(
+    getNewConferenceForm(),
+    { date: "2026-11-18", conferenceType: "cme", role: "presented" },
+    CONFERENCE_KEYS,
+    NEW_CONFERENCE_DEFAULTS,
+  );
+  assert.equal(next.date, "2026-11-18");
+  assert.equal(next.conferenceType, "cme");
+  assert.equal(next.role, "presented");
+  assert.deepEqual(filled, ["date", "conferenceType", "role"]);
+});
+
+test("7. Generic merge: a value the resident typed or changed is never overwritten", () => {
+  const edited = { ...getNewConferenceForm(), date: "2026-11-01", conferenceType: "workshop", conferenceName: "Typed name" };
+  const { next, filled } = mergeGenericVoiceFields(
+    edited,
+    { date: "2026-11-18", conferenceType: "cme", conferenceName: "Spoken name" },
+    CONFERENCE_KEYS,
+    NEW_CONFERENCE_DEFAULTS,
+  );
+  assert.deepEqual(next, edited);
+  assert.deepEqual(filled, []);
+});
+
+test("8. Generic merge: a saved entry (no replaceable values) keeps every value it has", () => {
+  const saved = getNewConferenceForm();
+  const { next, filled } = mergeGenericVoiceFields(
+    saved,
+    { date: "2026-11-18", conferenceType: "cme", level: "State" },
+    CONFERENCE_KEYS,
+  );
+  assert.equal(next.date, saved.date);
+  assert.equal(next.conferenceType, saved.conferenceType);
+  assert.equal(next.level, "State", "Empty fields are still filled");
+  assert.deepEqual(filled, ["level"]);
+});
+
+test("9. Generic merge: re-recording replaces Mochi's own earlier draft, not the resident's edit of it", () => {
+  const drafted = { conferenceName: "First draft", level: "State" };
+  const form = { ...getNewConferenceForm(), conferenceName: "First draft", level: "National" };
+  const { next, filled } = mergeGenericVoiceFields(
+    form,
+    { conferenceName: "Second draft", level: "International" },
+    CONFERENCE_KEYS,
+    drafted,
+  );
+  assert.equal(next.conferenceName, "Second draft");
+  assert.equal(next.level, "National");
+  assert.deepEqual(filled, ["conferenceName"]);
 });
 

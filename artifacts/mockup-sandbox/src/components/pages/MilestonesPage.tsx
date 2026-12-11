@@ -15,6 +15,9 @@ import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const dateFields = [
   ["protocolSubmissionDate", "Protocol submission"], ["iecClearanceDate", "IEC clearance"],
@@ -86,6 +89,16 @@ export function MilestonesPage() {
   }, [base, user.departmentId]);
   React.useEffect(() => { void load(); }, [load]);
 
+  function applyThesisDraft(result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) {
+    if (result.logType !== "thesis") return;
+    const current = { thesisTitle: draft.thesisTitle, ...Object.fromEntries(dateFields.map(([key]) => [key, draft[key] ?? ""])) };
+    const { next, filled } = mergeGenericVoiceFields<Record<string, string>>(current, result.fields, voiceLogAiFillableKeys("thesis"), earlierDraft);
+    setDraft({ ...draft, ...Object.fromEntries(filled.map((key) => [key, next[key]])) });
+  }
+  function applyCertificateDraft(result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) {
+    if (result.logType !== "certification") return;
+    setCertificate(mergeGenericVoiceFields(certificate, result.fields, voiceLogAiFillableKeys("certification"), earlierDraft).next);
+  }
   async function saveThesis(event: React.FormEvent) {
     event.preventDefault(); setBusy(true);
     try {
@@ -231,6 +244,9 @@ export function MilestonesPage() {
       <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">
         <DialogHeader><DialogTitle>Edit thesis milestones</DialogTitle><DialogDescription>Choose guides from your department. Leave unknown dates blank.</DialogDescription></DialogHeader>
         <form onSubmit={saveThesis} className="space-y-4">
+          {user.studentProfileId ? (
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="thesis" disabled={busy} onExtracted={applyThesisDraft} />
+          ) : null}
           <Field label="Topic"><Input required maxLength={4000} value={draft.thesisTitle} onChange={(e) => setDraft({ ...draft, thesisTitle: e.target.value })} /></Field>
           <div className="grid gap-4 sm:grid-cols-2">{(["guideId", "coGuideId"] as const).map((key) => <Field key={key} label={key === "guideId" ? "Guide" : "Co-guide (optional)"}>
             <select className="h-10 w-full rounded-md border bg-white px-3 text-sm" required={key === "guideId"} value={draft[key] ?? ""} onChange={(e) => setDraft({ ...draft, [key]: e.target.value ? Number(e.target.value) : null })}>
@@ -248,6 +264,9 @@ export function MilestonesPage() {
       <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white">
         <DialogHeader><DialogTitle>{editId ? "Edit certificate" : "Add certificate"}</DialogTitle><DialogDescription>Record a completed course and attach a photo or PDF of its certificate, or paste a secure link.</DialogDescription></DialogHeader>
         <form onSubmit={saveCertificate} className="space-y-4">
+          {user.studentProfileId ? (
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="certification" disabled={busy} onExtracted={applyCertificateDraft} />
+          ) : null}
           {(["title", "provider", "issueDate", "expiryDate"] as const).map((key) => <Field key={key} label={{ title: "Certificate", provider: "Issuing body", issueDate: "Date issued", expiryDate: "Expiry date" }[key]}>
             <Input required maxLength={160} type={key.endsWith("Date") ? "date" : "text"} value={certificate[key]} onChange={(e) => setCertificate({ ...certificate, [key]: e.target.value })} />
           </Field>)}

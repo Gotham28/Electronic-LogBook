@@ -9,6 +9,7 @@
  */
 
 import type * as React from "react";
+import { voiceLogFieldSchemaFor } from "@workspace/api-zod";
 import { Award, FileText } from "lucide-react";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import type { DepartmentConfig } from "@/lib/department-context";
@@ -134,7 +135,7 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
       icon,
       createHref: logTypeCreateHref(href, action),
       source: action === "academic" ? "academic" : "core",
-      fieldSchema: null,
+      fieldSchema: voiceLogFieldSchemaFor(action),
     });
   };
 

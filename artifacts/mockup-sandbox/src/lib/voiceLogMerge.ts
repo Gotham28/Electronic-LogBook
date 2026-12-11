@@ -59,6 +59,32 @@ export interface MergeResult<T> {
 }
 
 /**
+ * Merges Mochi's draft into a flat form.
+ *
+ * A field is filled only when Mochi returned a value, the page lists it as fillable, and the
+ * resident has entered nothing: it is empty, or it still holds exactly the value in
+ * `replaceable`. Pages put a new entry's pre-filled defaults there, plus anything Mochi
+ * drafted earlier in the same form. A value the resident typed or changed is never replaced.
+ */
+export function mergeGenericVoiceFields<T extends Record<string, string>>(
+  form: T,
+  fields: Readonly<Record<string, string | null | undefined>>,
+  allowedKeys: readonly string[],
+  replaceable: Readonly<Record<string, string>> = {},
+): { next: T; filled: string[] } {
+  const next: Record<string, string> = { ...form };
+  const filled: string[] = [];
+  for (const key of allowedKeys) {
+    const value = fields[key]?.trim();
+    if (!value || !Object.prototype.hasOwnProperty.call(form, key)) continue;
+    if (form[key] !== "" && form[key] !== replaceable[key]) continue;
+    next[key] = value;
+    filled.push(key);
+  }
+  return { next: next as T, filled };
+}
+
+/**
  * Merges extracted voice fields into a Case Log form state.
  * Respects manuallyEdited fields (unless overwriteEdited is true) and department flags.
  * NEVER overwrites supervisorId.

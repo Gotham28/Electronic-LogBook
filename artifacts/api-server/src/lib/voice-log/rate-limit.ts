@@ -10,6 +10,15 @@ interface UserRateLimitState {
 
 const limits = new Map<string, UserRateLimitState>();
 
+// Whole-app daily total, so paid extraction calls are bounded however many users there are.
+const global = { date: "", count: 0 };
+const DEFAULT_GLOBAL_DAILY_LIMIT = 300;
+
+function globalDailyLimit(): number {
+  const configured = Number(process.env.VOICE_LOG_GLOBAL_DAILY_LIMIT);
+  return Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_GLOBAL_DAILY_LIMIT;
+}
+
 export function checkVoiceLogLimit(userId: string): void {
   const now = Date.now();
   const today = new Date().toISOString().split("T")[0];
@@ -42,6 +51,16 @@ export function checkVoiceLogLimit(userId: string): void {
     throw new VoiceLogError("VOICE_LOG_LIMIT_REACHED");
   }
 
+  if (global.date !== today) {
+    global.date = today;
+    global.count = 0;
+  }
+  if (global.count >= globalDailyLimit()) {
+    throw new VoiceLogError("VOICE_LOG_GLOBAL_LIMIT_REACHED");
+  }
+
+  // Every cap passed: only now does the call consume quota.
+  global.count += 1;
   current.dailyCount += 1;
   current.timestamps.push(now);
   limits.set(userId, current);
@@ -49,4 +68,6 @@ export function checkVoiceLogLimit(userId: string): void {
 
 export function resetVoiceLogLimits(): void {
   limits.clear();
+  global.date = "";
+  global.count = 0;
 }

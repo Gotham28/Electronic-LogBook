@@ -20,6 +20,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { useDepartment } from "@/lib/department-context";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 export function ConferencesPage() {
   const [open, setOpen] = React.useState(false);
@@ -145,6 +148,21 @@ export function ConferencesPage() {
     fetchLogs();
   }, [fetchLogs]);
 
+  const applyMochiDraft = (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => {
+    if (result.logType !== "conference") return;
+    const defaults: Record<string, string> = editLogId ? {} : { date: todayForInput(), conferenceType: "conference", role: "attended" };
+    const replaceable = { ...defaults, ...earlierDraft };
+    const level = result.fields.level;
+    const draft: Record<string, string | null> = { ...result.fields, level: conferenceLevels?.some((item) => item.value === level) ? level : null };
+    const keys = voiceLogAiFillableKeys("conference").filter((key) => !(key === "location" && config?.enabledFeatures?.hideConferenceLocation));
+    setForm(mergeGenericVoiceFields(form, draft, keys, replaceable).next);
+    // A date range takes the one dictated day, only while both ends are still untouched.
+    if (isConferenceDateRange && draft.date && fromDate === replaceable.date && toDate === replaceable.date) {
+      setFromDate(draft.date);
+      setToDate(draft.date);
+    }
+  };
+
   const submit = async (event: React.FormEvent) => {
     if (isConferenceDateRange && fromDate && toDate && toDate < fromDate) {
       toast.error("To date cannot be earlier than From date");
@@ -236,6 +254,9 @@ export function ConferencesPage() {
               <DialogDescription>Add details about a workshop, conference, or CME programme you attended or presented at.</DialogDescription>
             </DialogHeader>
             <form onSubmit={submit} className="space-y-4">
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="conference" disabled={isSubmitting} onExtracted={applyMochiDraft} />
+              ) : null}
               {isConferenceDateRange ? (
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">

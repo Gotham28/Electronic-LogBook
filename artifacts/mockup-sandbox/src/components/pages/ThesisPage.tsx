@@ -12,6 +12,9 @@ import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
+import type { VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const dateFields = [
   ["protocolSubmissionDate", "Protocol submission"], ["iecClearanceDate", "IEC clearance"],
@@ -25,10 +28,11 @@ const emptyThesis: Thesis = { thesisTitle: "", guideId: null, coGuideId: null, p
   iecClearanceDate: null, dataCollectionStartDate: null, dataCollectionEndDate: null, submissionDate: null };
 
 export function ThesisPage() {
-  return <ThesisPageView />;
+  return <ThesisPageView mochiWrite />;
 }
 
-export function ThesisPageView({ hiddenMilestones }: { hiddenMilestones?: readonly string[] }) {
+// `mochiWrite` is opt-in because the Psychiatry workspace reuses this view without it.
+export function ThesisPageView({ hiddenMilestones, mochiWrite = false }: { hiddenMilestones?: readonly string[]; mochiWrite?: boolean }) {
   const visibleDateFields = hiddenMilestones?.length ? dateFields.filter(([key]) => !hiddenMilestones.includes(key)) : dateFields;
   const user = getCurrentUser()!;
   const { config, academicLogbook } = useDepartment();
@@ -71,6 +75,13 @@ export function ThesisPageView({ hiddenMilestones }: { hiddenMilestones?: readon
   }, [base, user.departmentId]);
   React.useEffect(() => { void load(); }, [load]);
 
+  function applyMochiDraft(result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) {
+    if (result.logType !== "thesis") return;
+    const shown = ["thesisTitle", ...(isPubOnly ? [] : visibleDateFields.map(([key]) => key))];
+    const current = { thesisTitle: draft.thesisTitle, ...Object.fromEntries(visibleDateFields.map(([key]) => [key, draft[key] ?? ""])) };
+    const { next, filled } = mergeGenericVoiceFields<Record<string, string>>(current, result.fields, shown, earlierDraft);
+    setDraft({ ...draft, ...Object.fromEntries(filled.map((key) => [key, next[key]])) });
+  }
   async function saveThesis(event: React.FormEvent) {
     event.preventDefault(); setBusy(true);
     try {
@@ -123,6 +134,9 @@ export function ThesisPageView({ hiddenMilestones }: { hiddenMilestones?: readon
       <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">
         <DialogHeader><DialogTitle>{isPubOnly ? "Edit publications" : "Edit thesis milestones"}</DialogTitle><DialogDescription>{isPubOnly ? "Enter your publication details." : "Choose guides from your department. Leave unknown dates blank."}</DialogDescription></DialogHeader>
         <form onSubmit={saveThesis} className="space-y-4">
+          {mochiWrite && user.studentProfileId ? (
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="thesis" disabled={busy} onExtracted={applyMochiDraft} />
+          ) : null}
           <Field label={isPubOnly ? "Publication Details" : "Topic"}><Input required maxLength={4000} value={draft.thesisTitle} onChange={(e) => setDraft({ ...draft, thesisTitle: e.target.value })} /></Field>
           {!isPubOnly && (
             <>

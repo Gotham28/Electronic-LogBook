@@ -23,6 +23,9 @@ import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useDepartment } from "@/lib/department-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type AwardEntry = {
   id: number;
@@ -83,6 +86,14 @@ export function AwardsPage() {
     fetchAwards();
   }, [fetchAwards]);
 
+  const applyMochiDraft = (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => {
+    if (result.logType !== "award") return;
+    const replaceable: Record<string, string> = { ...(editId ? {} : { date: todayForInput() }), ...earlierDraft };
+    const { next } = mergeGenericVoiceFields({ date, description }, result.fields, voiceLogAiFillableKeys("award"), replaceable);
+    setDate(next.date);
+    setDescription(next.description);
+  };
+
   const handleAddAward = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user?.studentProfileId) return;
@@ -135,6 +146,9 @@ export function AwardsPage() {
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleAddAward} className="space-y-4">
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="award" onExtracted={applyMochiDraft} />
+              ) : null}
               <div className="space-y-2">
                 <Label>Date</Label>
                 <Input type="date" value={date} onChange={e => setDate(e.target.value)} required />
