@@ -67,6 +67,15 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const requestSequence = React.useRef(0);
   const wasOpen = React.useRef(false);
   const { refresh: refreshDepartment, config } = useDepartment();
+  // The Psychiatry workspace's Mochi tab uses a phone-first layout: one swipeable row of prompts, a
+  // slim header and input, and the conversation filling the rest of the screen. Desktop is unchanged.
+  const compact = isPage && config?.enabledFeatures?.psychiatryWorkspace === true;
+  const clearConversation = () => {
+    requestSequence.current++;
+    setMessages([]);
+    setQuestion("");
+    setCharacterState("idle");
+  };
 
   React.useEffect(() => registerArogyaPanelMount(), []);
 
@@ -418,11 +427,14 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 dictation.abortCapture();
                 openSupportWidget({ trigger: event.currentTarget });
               }}
-              className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist"
+              aria-label="Inform the devs"
+              className={`h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist ${compact ? "max-md:w-9 max-md:px-0" : ""}`}
             >
-              <HelpCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Inform the devs
+              <HelpCircle className={`h-3.5 w-3.5 ${compact ? "md:mr-1.5" : "mr-1.5"}`} aria-hidden="true" />
+              <span className={compact ? "max-md:sr-only" : undefined}>Inform the devs</span>
             </Button>
+            {compact && messages.length > 0 && <Button type="button" variant="outline" size="sm" onClick={clearConversation}
+              className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-soft-ink hover:bg-mist md:hidden">Clear</Button>}
             {!isPage && <Button
               type="button"
               size="icon"
@@ -447,9 +459,9 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             </section>
           )}
 
-          <section aria-label="Sample prompts" className="shrink-0">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-helper">Try a prompt</p>
-            <div className="flex flex-wrap gap-2">
+          <section aria-label="Sample prompts" className={`shrink-0 ${compact ? "max-md:-mx-4" : ""}`}>
+            <p className={`mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-helper ${compact ? "max-md:sr-only" : ""}`}>Try a prompt</p>
+            <div className={compact ? "flex gap-2 max-md:overflow-x-auto max-md:px-4 max-md:py-1 max-md:[scrollbar-width:none] md:flex-wrap [&>button]:shrink-0" : "flex flex-wrap gap-2"}>
               {role === "Student" && (
                 <>
                   <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyEntries}>
@@ -500,7 +512,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
 
           <div role="log" aria-label="Mochi conversation" aria-live="polite" data-tour="arogya-messages" className="flex min-h-0 flex-1 flex-col gap-3">
             {messages.length === 0 ? (
-              <div className="my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl border border-card-edge bg-card px-5 py-5 text-center shadow-sm">
+              <div className={`my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl px-5 py-5 text-center ${compact ? "max-md:border-0 max-md:bg-transparent md:border md:border-card-edge md:bg-card md:shadow-sm" : "border border-card-edge bg-card shadow-sm"}`}>
                 <ArogyaCharacter state={characterState} size={54} />
                 <p className="mt-2 text-sm font-semibold text-ink">What can I help with?</p>
                 <p className="mt-1 max-w-[18rem] text-xs leading-relaxed text-helper">Choose a sample prompt above or write your own below.</p>
@@ -565,13 +577,8 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           </div>
         </div>
 
-        <footer className="shrink-0 border-t border-line-soft bg-white px-4 pb-3 pt-3.5">
-          {messages.length > 0 && <div className="mb-2 flex justify-end"><button type="button" onClick={() => {
-            requestSequence.current++;
-            setMessages([]);
-            setQuestion("");
-            setCharacterState("idle");
-          }} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">Clear conversation</button></div>}
+        <footer className={`shrink-0 border-t border-line-soft bg-white px-4 pb-3 ${compact ? "pt-2.5 md:pt-3.5" : "pt-3.5"}`}>
+          {messages.length > 0 && <div className={`mb-2 flex justify-end ${compact ? "max-md:hidden" : ""}`}><button type="button" onClick={clearConversation} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">Clear conversation</button></div>}
           <form
             onSubmit={(e) => {
               if (dictation.isListening) {
@@ -583,7 +590,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             }}
             className="flex flex-col gap-1.5"
           >
-            <label htmlFor="arogya-ask-input" className="text-xs font-semibold text-ink">Ask Mochi</label>
+            <label htmlFor="arogya-ask-input" className={`text-xs font-semibold text-ink ${compact ? "max-md:sr-only" : ""}`}>Ask Mochi</label>
             <div className="relative">
               <Input
                 id="arogya-ask-input"
@@ -650,7 +657,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 )}
               </div>
             )}
-            <p className="mt-1 text-center text-xs text-helper">Powered by Gothos Labs</p>
+            <p className={`mt-1 text-center text-xs text-helper ${compact ? "max-md:hidden" : ""}`}>Powered by Gothos Labs</p>
           </form>
         </footer>
       </>
@@ -665,7 +672,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
         aria-describedby="arogya-panel-description"
         data-tour="arogya-panel"
         data-demo-assistant-state={characterState}
-        className="print:hidden flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-line-soft bg-white text-ink md:mx-auto md:max-w-3xl"
+        className={`print:hidden flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-line-soft bg-white text-ink md:mx-auto md:max-w-3xl ${compact ? "max-md:rounded-2xl max-md:shadow-none" : ""}`}
       >
         {conversation}
       </section>

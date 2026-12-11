@@ -19,12 +19,15 @@ import { toast } from "sonner";
 import { BookOpen } from "lucide-react";
 import { isDemoMode } from "@/lib/session";
 import { renderShortfallBadge } from "./badges";
+import { useDepartment } from "@/lib/department-context";
 
 export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
   facultyRole: string | undefined;
   mentees: any[];
   setSelectedMentee: (mentee: any) => void;
 }) {
+  // hideTrainingTargets: list residents without progress percentages or behind/at-risk badges.
+  const hideTargets = Boolean(useDepartment().config?.enabledFeatures?.hideTrainingTargets);
   return (
     <>
       <Card className="border-line-soft bg-mist">
@@ -41,7 +44,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
       </Card>
       <Card data-tour="faculty-progress-list" className="border border-line-soft shadow-xs bg-white">
         <CardHeader className="pb-3 border-b border-line-soft">
-          <CardTitle className="text-base font-bold text-ink">All PG Students Progress</CardTitle>
+          <CardTitle className="text-base font-bold text-ink">{hideTargets ? "All PG Students" : "All PG Students Progress"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="space-y-3 p-3 md:hidden">
@@ -56,9 +59,9 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     <p className="font-bold text-sm text-ink truncate">{m.name}</p>
                     <p className="text-xs text-helper">{m.registrationNumber}</p>
                   </div>
-                  <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>
+                  {!hideTargets && <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>}
                 </div>
-                <div className="space-y-1">
+                {!hideTargets && <div className="space-y-1">
                   {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
                     <>
                       <div className="flex items-center justify-between text-xs">
@@ -70,7 +73,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                   ) : (
                     <p className="text-xs text-helper">Requirement Progress: Not configured</p>
                   )}
-                </div>
+                </div>}
                 <Button
                   data-tour={index === 0 ? "faculty-view-logbook" : undefined}
                   onClick={() => {
@@ -91,8 +94,8 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
             <TableHeader className="bg-mist">
               <TableRow>
                 <TableHead className="text-xs font-semibold">Resident Name</TableHead>
-                <TableHead className="text-xs font-semibold">Requirement Progress</TableHead>
-                <TableHead className="text-xs font-semibold">Shortfall Status</TableHead>
+                {!hideTargets && <TableHead className="text-xs font-semibold">Requirement Progress</TableHead>}
+                {!hideTargets && <TableHead className="text-xs font-semibold">Shortfall Status</TableHead>}
                 <TableHead className="text-xs font-semibold text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
@@ -103,7 +106,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     {m.name}
                     <p className="text-[11px] text-helper font-normal">{m.registrationNumber}</p>
                   </TableCell>
-                  <TableCell className="text-xs w-48">
+                  {!hideTargets && <TableCell className="text-xs w-48">
                     {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
                       <>
                         <div className="flex items-center justify-between text-[11px] mb-1">
@@ -114,8 +117,8 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     ) : (
                       <span className="text-helper">Not configured</span>
                     )}
-                  </TableCell>
-                  <TableCell>{renderShortfallBadge(m.shortfallStatus)}</TableCell>
+                  </TableCell>}
+                  {!hideTargets && <TableCell>{renderShortfallBadge(m.shortfallStatus)}</TableCell>}
                   <TableCell className="text-right">
                     <Button
                       data-tour={index === 0 ? "faculty-view-logbook" : undefined}

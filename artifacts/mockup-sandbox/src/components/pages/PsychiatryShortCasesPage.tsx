@@ -86,7 +86,7 @@ function Chips<T extends string>({ label, options, selected, onToggle, allowOthe
   }
   return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend>
     <div className="flex flex-wrap gap-2">{[...options, ...customSelected].map((option) => <button key={option} type="button" aria-pressed={selected.includes(option)} onClick={() => onToggle(option)}
-      className="rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">
+      className="rounded-full border border-line-soft bg-white px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white sm:px-3.5 sm:text-sm">
       {psychiatryActivityLabel(option)}
     </button>)}</div>
     {allowOther && <div className="space-y-1 pt-1">
@@ -209,7 +209,7 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       <Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>
     </div>
     {entry?.status === "verified" && <p role="status" className="mt-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>}
-    <form onSubmit={save} className="mt-6 w-full max-w-3xl space-y-6 rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] sm:p-6">
+    <form onSubmit={save} className="mt-6 w-full max-w-3xl space-y-6 rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] sm:p-6 max-sm:mt-4 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{!faculty && <Button type="button" variant="outline" size="sm" onClick={() => void loadFaculty()}>Retry</Button>}</div>}
       {entry?.facultyRemarks && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">{entry.facultyRemarks}</p>}
       <section className="space-y-4">
@@ -265,7 +265,7 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
         </div>
       </section>
       <div className="border-t border-line-soft pt-4">
-        <Button type="submit" disabled={saving || !faculty} className="bg-forest text-white hover:bg-deep">{saving ? "Saving…" : "Save"}</Button>
+        <Button type="submit" disabled={saving || !faculty} className="min-h-11 bg-forest text-white hover:bg-deep max-sm:w-full">{saving ? "Saving…" : "Save"}</Button>
       </div>
     </form>
   </>;

@@ -46,6 +46,10 @@ export type MobileAddLogOption = {
   href: string;
   action: LogCreateActionId;
   icon: NavIcon;
+  /** A heading the (+) sheet groups this option under (the Psychiatry workspace sets one). */
+  group?: string;
+  /** A shorter name for the option's tile. */
+  shortLabel?: string;
 };
 
 const TAB_ICONS: Record<NavigationTabId, NavIcon> = {
@@ -212,6 +216,37 @@ export function MobileBottomNav({
                 }}
               />
             )}
+            {role === "Student" && addLogOptions.some((option) => option.group) ? (
+              // Log types that come in groups (the Psychiatry workspace) show as small tiles under
+              // their group's heading, instead of one long list.
+              <div className="space-y-5 pb-2">
+                {[...new Set(addLogOptions.map((option) => option.group ?? ""))].map((group) => (
+                  <section key={group} aria-label={group || "Other"}>
+                    {group && <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-[0.08em] text-helper">{group}</h3>}
+                    <div className="grid grid-cols-3 gap-2">
+                      {addLogOptions.filter((option) => (option.group ?? "") === group).map((option) => (
+                        <button
+                          type="button"
+                          key={option.id}
+                          aria-label={option.label}
+                          onClick={() => {
+                            setAddOpen(false);
+                            clearRelog();
+                            onAddLogSelect?.(option);
+                          }}
+                          className="flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-line-soft bg-white px-1.5 py-3 text-center transition-all hover:border-forest/40 hover:bg-mist/50 active:scale-[0.97]"
+                        >
+                          <span className="grid h-9 w-9 place-items-center rounded-xl bg-mist text-forest">
+                            <option.icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                          </span>
+                          <span className="line-clamp-2 text-xs font-semibold leading-tight text-ink">{option.shortLabel ?? option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
             <div className="space-y-1">
               {role === "Student"
                 ? addLogOptions.map((option) => (
@@ -272,6 +307,7 @@ export function MobileBottomNav({
                     );
                   })}
             </div>
+            )}
           </div>
         </DrawerContent>
       </Drawer>

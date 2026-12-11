@@ -43,6 +43,8 @@ import { useDepartment } from "@/lib/department-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
 import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/batch-verify";
+import { ReviewRatingFields } from "@/components/ReviewRatingFields";
+import type { PsychiatryReviewRating } from "@workspace/api-zod";
 
 export function FacultyReviewQueue({
   reviews,
@@ -67,6 +69,8 @@ export function FacultyReviewQueue({
   isSubmitting,
   onReview,
   onBatchVerified,
+  reviewRating = "met",
+  setReviewRating,
 }: {
   reviews: any[];
   currentIndex: number;
@@ -91,8 +95,12 @@ export function FacultyReviewQueue({
   onReview: (status: "verified" | "rejected") => void;
   // Called after a batch verify so the parent can reload the queue.
   onBatchVerified?: () => void | Promise<void>;
+  // Psychiatry short cases take a rating (queue items with takesRating).
+  reviewRating?: PsychiatryReviewRating;
+  setReviewRating?: (rating: PsychiatryReviewRating) => void;
 }) {
   const { config, caseLogFields, label } = useDepartment();
+  const psychiatryWorkspace = Boolean(config?.enabledFeatures?.psychiatryWorkspace);
   const isMobile = useIsMobile();
   const currentItem = reviews[currentIndex];
   const recognizedReviewFlags = Array.isArray(currentItem?.reviewFlags)
@@ -305,6 +313,10 @@ export function FacultyReviewQueue({
         </div>
       )}
 
+      {psychiatryWorkspace ? (
+        <ReviewRatingFields takesRating={currentItem.takesRating === true} rating={reviewRating}
+          onRatingChange={(value) => setReviewRating?.(value)} remark={remarks} onRemarkChange={setRemarks} disabled={isSubmitting} />
+      ) : (
       <div className="space-y-2">
         <label className="text-xs font-semibold text-ink">Faculty Remarks</label>
         <Textarea
@@ -315,6 +327,7 @@ export function FacultyReviewQueue({
           className="text-xs"
         />
       </div>
+      )}
     </>
   );
 
@@ -361,13 +374,16 @@ export function FacultyReviewQueue({
             {submissionDetails}
             {savedStatus}
 
-            <div data-tour="review-fast-evaluation" className="space-y-4 border-t border-line-soft pt-4">
+            <div data-tour="review-fast-evaluation" className={`space-y-4 border-t border-line-soft pt-4 ${psychiatryWorkspace ? "scroll-mb-28 [&_textarea]:scroll-mb-28" : ""}`}>
               {evaluationFields}
             </div>
           </CardContent>
         </Card>
 
-        <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur">
+        <div className={psychiatryWorkspace
+          // Full-width solid bar flush with the bottom tabs: no translucent gap, and fields scroll clear of it.
+          ? "mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 -mx-4 grid grid-cols-2 gap-3 border-t border-line-soft bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]"
+          : "mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur"}>
           <Button
             onClick={handleReject}
             disabled={isSubmitting}

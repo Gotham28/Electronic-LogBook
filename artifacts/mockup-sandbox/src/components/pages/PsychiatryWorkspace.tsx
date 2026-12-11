@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Redirect, useLocation } from "wouter";
-import { ArrowRight, ChevronRight, ClipboardList, Printer, RotateCcw } from "lucide-react";
+import { ArrowRight, ChevronRight, ClipboardList, Plus, Printer, RotateCcw } from "lucide-react";
+import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryPages, psychiatryPresentedByMe,
+  PSYCHIATRY_BASE, PSYCHIATRY_ICUS, psychiatryNavigation, PSYCHIATRY_OPD_LOCATIONS, psychiatryFieldVisible, psychiatryPages, psychiatryPresentedByMe,
   psychiatryDiagnosisLabel, psychiatrySessionTitle, resolvePsychiatryDiagnosis, longCaseAdditionalDiagnosisFields, psychiatryActivityLabel,
   psychiatryAdditionalDiagnosisLimit, psychiatryOtherMaxCount, psychiatryOtherPrefix, psychiatryOtherTextLimit,
   normalizePsychiatryOpdLocation, SHORT_CASE_ACTIVITIES, SHORT_CASE_REFERRALS, SHORT_CASE_TAGS, isPsychiatryShortCase,
+  psychiatryEntryTakesRating, psychiatryReviewIssue, psychiatrySessionType, PSYCHIATRY_REVIEW_RATING_LABELS, type PsychiatryReviewRating,
   type PsychiatryDiagnosisRow, type PsychiatryField, type PsychiatryPage, type PsychiatryValues,
 } from "@workspace/api-zod";
 import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
@@ -26,12 +28,16 @@ import { ThesisPageView } from "@/components/pages/ThesisPage";
 import { PostingsPage } from "@/components/pages/PostingsPage";
 import { PsychiatryShortCasesPage, SHORT_CASES_PATH } from "@/components/pages/PsychiatryShortCasesPage";
 import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
+import { ReviewRatingFields } from "@/components/ReviewRatingFields";
+import { PsychiatryReport, reportDate, reportMonth, type ReportEntry } from "@/components/pages/PsychiatryReport";
+import { PSYCHIATRY_GROUPS, psychiatryGroupLinks, psychiatrySectionIcon, psychiatryShortLabel } from "@/lib/psychiatry-navigation";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
 type Entry = {
   id: number; section: string; values: Record<string, string | string[] | Diagnosis>; diagnosisRows: StoredRow[]; month?: string;
   status: "draft" | "pending" | "verified" | "rejected" | "recorded"; reviewNote?: string; own?: boolean;
+  reviewRating?: PsychiatryReviewRating | null; reviewedAt?: string | null;
   reviewerId?: number; reviewerName?: string; reviewerRole?: string;
   consultantId?: number | null; consultantName?: string;
   previousVerifiedBy?: number | null; previousVerifiedByName?: string; previousVerifiedAt?: string | null;
@@ -43,7 +49,7 @@ type Entry = {
 type Roster = Array<{ id: number; name: string; role: string }>;
 type ResidentData = { caseLogs: Array<{ id: number; category: string; status: string; customFields?: Record<string, string>;
   date: string; patientAge: string; patientGender: string; diagnosisFinal: string; supervisorName?: string;
-  managementPlan?: string; learningPoints?: string }>;
+  managementPlan?: string; learningPoints?: string; reviewRating?: PsychiatryReviewRating | null; facultyRemarks?: string | null; reviewedAt?: string | null }>;
   profile: { collegeName?: string | null; registrationNumber: string | null; joiningYear: string | null; mentorName: string | null; dateOfJoining: string | null } };
 type ReportPosting = { id: number; ward: string; startDate: string; endDate: string; supervisorName: string | null; status: string };
 type Thesis = { protocolStatus: string; midTermStatus: string; finalSubmissionStatus: string; iecClearanceDate: string | null };
@@ -124,7 +130,7 @@ function entryRow(entry: Entry, page: PsychiatryPage) {
   const reviewerName = page.reviewer === "hod" && entry.reviewerName
     ? `${entry.status === "verified" ? "Verified by" : "To be verified by"} ${entry.reviewerName}`
     : entry.reviewerName;
-  return { ...entry.values, ...(title !== undefined ? { topic: title } : {}), id: entry.id, status: entry.status, monthly: Boolean(page.monthly), shared: page.shared, reviewerName,
+  return { ...entry.values, ...(title !== undefined ? { topic: title } : {}), ...(entry.section === "a_sem" ? { sessionType: psychiatrySessionType(entry.values) } : {}), id: entry.id, status: entry.status, monthly: Boolean(page.monthly), shared: page.shared, reviewerName,
     attendeeCount: entry.attendeeNames?.length, attendeeNames: entry.attendeeNames, coPresenter: entry.coPresenter,
     role: page.shared ? entry.own ? entry.values.role ?? (entry.section === "a_intern" ? "Conducted" : "Presented") : entry.coPresenter ? "Co-presented" : entry.own === false ? "Attended" : undefined : entry.values.role,
     period: entry.values.month || ([entry.values.admittedAt, entry.values.dischargedAt].filter(Boolean).join(" – ") || entry.values.date || undefined),
@@ -243,7 +249,7 @@ function Chips({ label, options, selected, set, allowOther = false }: { label: s
   }
   return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend><div className="flex flex-wrap gap-2">
     {[...options, ...customOptions].map(({ key, text }) => <button type="button" aria-pressed={selected.includes(key)} key={key} onClick={() => set(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key])}
-      className="rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">{text}</button>)}
+      className="rounded-full border border-line-soft bg-white px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white sm:px-3.5 sm:text-sm">{text}</button>)}
   </div>
   {allowOther && <div className="space-y-1 pt-1">
     <div className="flex gap-2">
@@ -298,7 +304,7 @@ function MonthlyDiagnosis({ item, mode, rowDetails = false, index, onRemove, onC
   const locationSelectValue = isOtherLocation ? "__other__" : (row.location ?? "");
   const otherLocationText = isOtherLocation ? (row.location ?? "").slice(psychiatryOtherPrefix.length) : "";
   const locationCommaError = isOtherLocation && otherLocationText.includes(",");
-  return <div className="space-y-4 rounded-2xl border border-line-soft bg-mist/50 p-4 sm:p-5">
+  return <div className="space-y-4 rounded-2xl border border-line-soft bg-mist/50 p-3 sm:p-5 max-sm:bg-white">
     {(index !== undefined || onRemove) && (
       <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
         <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-forest">
@@ -326,7 +332,7 @@ function MonthlyDiagnosis({ item, mode, rowDetails = false, index, onRemove, onC
     <Button type="button" variant="outline" className="border-line-soft bg-white text-forest hover:bg-mist" disabled={additional.length >= psychiatryAdditionalDiagnosisLimit}
       onClick={() => change({ ...row, additionalDiagnosisCodes: [...additional, ""] })}>Add another psychiatric diagnosis</Button>
     <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-      <FormField field={{ key: "medical", label: "Medical diagnosis", kind: "text", maxLength: 500 }} value={row.medical} roster={[]} section="" set={(medical) => change({ ...row, medical: String(medical) })} />
+      {mode === "referrals" && <FormField field={{ key: "medical", label: "Medical diagnosis", kind: "text", maxLength: 500 }} value={row.medical} roster={[]} section="" set={(medical) => change({ ...row, medical: String(medical) })} />}
       {mode !== "counts" && <FormField field={{ key: "count", label: "Number", kind: "select", choices: visitCountOptions.slice(1) }} value={String(row.count)} roster={[]} section="" set={(count) => change({ ...row, count: Number(count) })} />}
     </div>
     {mode === "tally" && row.visit && (
@@ -421,7 +427,8 @@ function initialValues(page: PsychiatryPage, entry?: Entry): PsychiatryValues {
   const date = localDateValue();
   return Object.fromEntries(page.fields.map((field) => {
     const current = entry?.values[field.key];
-    const fallback = field.kind === "chips" ? [] : entry ? "" :
+    // A session saved before the Type choice existed is a Seminar.
+    const fallback = field.kind === "chips" ? [] : field.key === "sessionType" ? "Seminar" : entry ? "" :
       field.kind === "date" ? date : field.kind === "month" ? date.slice(0, 7) :
       (field.kind === "select" || field.kind === "radio") ? ((field.key === "unit" || field.legacyOptional) ? "" : field.choices?.[0] ?? "") : "";
     const value = field.kind === "attendees"
@@ -544,7 +551,8 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
 
   return <><Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={<Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>} />
     {entry?.status === "verified" && <p role="status" className="mb-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>}
-    <form className={cn(box, "max-w-3xl space-y-5 sm:p-6")} onSubmit={save}>
+    {/* On phones the form is not boxed: the page edge is enough, and every pixel of width goes to the fields. */}
+    <form className={cn(box, "max-w-3xl space-y-5 sm:p-6 max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none")} onSubmit={save}>
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{needsRoster && !roster && <Button type="button" variant="outline" size="sm" onClick={() => void loadRoster()}>Retry</Button>}</div>}
       {existingMonth && <p role="status" className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">A log already exists for this month. <Link className="font-semibold text-forest underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? (canEditEntry(existingMonth, page) ? "Edit signed month" : "View signed month") : "Open existing month"}</Link></p>}
       {entry?.reviewNote && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">{entry.reviewNote}</p>}
@@ -597,8 +605,8 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
         ))}
         <Button type="button" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
       </div>}
-      <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
-        <Button type="submit" className="bg-forest text-white hover:bg-deep" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
+      <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4 max-sm:grid max-sm:grid-flow-col max-sm:auto-cols-fr">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" className="min-h-11 border-line-soft text-forest hover:bg-mist" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
+        <Button type="submit" className="min-h-11 bg-forest text-white hover:bg-deep" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
     </form>
   </>;
 }
@@ -612,9 +620,6 @@ function unitChiefReviewerLabel(entry: Pick<Entry, "status">) {
   return entry.status === "verified" ? "Verified by unit chief" : "To be verified by unit chief";
 }
 
-function formatShortCaseChips(raw?: string) {
-  return raw ? raw.split(",").map((item) => psychiatryActivityLabel(item.trim())).filter(Boolean).join(", ") : "";
-}
 
 function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: PsychiatryPage; inReview?: boolean }) {
   const map = entryRow(entry, page);
@@ -673,9 +678,12 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
           <div className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Date</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{display(entry.values.date)}</dd></div>
         )}
       </dl>
+      {entry.reviewRating && entry.status === "verified" && (
+        <p className="text-sm text-ink"><span className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">Rating </span>{PSYCHIATRY_REVIEW_RATING_LABELS[entry.reviewRating]}</p>
+      )}
       {entry.reviewNote && (
         <div className={cn("rounded-xl border p-3.5 text-sm text-ink", entry.status === "rejected" ? "border-terracotta-border bg-terracotta-soft" : "border-ochre-border bg-ochre-soft")}>
-          <p className={cn("text-[11px] font-bold uppercase tracking-[0.1em]", entry.status === "rejected" ? "text-terracotta" : "text-ochre")}>Reviewer comments</p>
+          <p className={cn("text-[11px] font-bold uppercase tracking-[0.1em]", entry.status === "rejected" ? "text-terracotta" : "text-ochre")}>Remark</p>
           <p className="mt-1 whitespace-pre-wrap">{entry.reviewNote}</p>
         </div>
       )}
@@ -1186,7 +1194,6 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
   const [postingError, setPostingError] = useState(false);
   const [thesis, setThesis] = useState<Thesis | null>(null);
   const [thesisState, setThesisState] = useState<"loading" | "loaded" | "error">("loading");
-  const [summaryTab, setSummaryTab] = useState<"all" | "short-cases" | "sections" | "postings">("all");
   useEffect(() => {
     const controller = new AbortController();
     apiGet<{ data: Thesis | null }>(`/api/students/${studentId}/thesis`, { signal: controller.signal })
@@ -1197,140 +1204,53 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
       .catch(() => { if (!controller.signal.aborted) setPostingError(true); });
     return () => controller.abort();
   }, [studentId]);
-  const valid = records.filter((row) => row.status !== "draft" && row.status !== "rejected");
-  const shortCases = data.caseLogs.filter((entry) => isPsychiatryShortCase(entry) && entry.status !== "rejected" && entry.status !== "draft");
-  const count = (section: string) => valid.filter((entry) => entry.section === section).length;
-  const presented = (section: string) => valid.filter((entry) => entry.section === section && psychiatryPresentedByMe(entry)).length;
-  const total = (section: string) => valid.filter((row) => row.section === section).flatMap((row) => row.diagnosisRows).reduce((sum, row) => sum + (row.count ?? 0), 0);
-  const lines: Array<[string, number | string]> = [
-    ["OPD cases (fresh + review)", total("opd")], ["Ward cases", total("ward")], ["Long cases", count("long")],
-    ["Short cases", shortCases.length],
-    ["Case presentations presented", presented("a_cp")], ["Lectures / seminars presented", presented("a_sem")], ["Journal clubs presented", presented("a_jc")],
-    ["Academic sessions attended", valid.filter((row) => !row.own && !row.coPresenter && ["a_cp", "a_sem", "a_jc", "a_ug", "a_intern"].includes(row.section)).length],
-    ["Consultation liaison psychiatry cases attended", total("cl")], ["Psychiatric emergencies managed", total("emer")], ["Procedures attended / done", count("proc")],
-    ["Teaching sessions conducted (UG)", presented("a_ug")], ["Training sessions conducted (interns)", valid.filter((entry) => entry.section === "a_intern" && entry.own).length],
-    ["Clinical psychology interventions / assessments", `${count("psy-intervention")} / ${count("psy-assessment")}`],
-    ["Community outreach programmes", count("comm")], ["CME / conferences / workshops attended", count("a_cme")],
-    ["Paper / poster presentations", valid.filter((row) => row.section === "a_cme" && psychiatryPresentedByMe(row)).length],
-    ["Thesis", thesisState === "error" ? "Unable to load thesis" : thesisState === "loading" ? "Loading…" : thesis ? thesis.finalSubmissionStatus === "approved" ? "Final submission approved" : thesis.midTermStatus === "approved" ? "Mid-term approved" : thesis.iecClearanceDate ? "IEC clearance recorded" : `Protocol ${thesis.protocolStatus}` : "—"],
-    ["Other achievements", count("ach")],
-  ];
-  const metricGroups: Array<{ title: string; items: Array<[string, number | string]>; span?: boolean }> = [
-    { title: "Clinical volume", items: [lines[0], lines[1], lines[2], lines[3], lines[8], lines[9], lines[10], lines[13]] },
-    { title: "Academics & teaching", items: [lines[4], lines[5], lines[6], lines[7], lines[11], lines[12], lines[15]] },
-    { title: "Research, outreach & milestones", items: [lines[14], lines[16], lines[17], lines[18]], span: true },
-  ];
-  return <><Heading title="Summary · Clinical works" help="Resident logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
-    <p className="mb-5 text-sm font-medium text-soft-ink">{user?.name} · {department.name}{data.profile?.collegeName && <> · {data.profile.collegeName}</>}</p>
-    <div className="grid gap-4 md:grid-cols-2">
-      {metricGroups.map((group) => (
-        <section key={group.title} className={cn(box, "space-y-3", group.span && "md:col-span-2")}>
-          <h2 className="font-display text-base font-semibold text-ink">{group.title}</h2>
-          <dl className={cn("divide-y divide-line-soft/60", group.span && "md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0")}>
-            {group.items.map(([label, value]) => (
-              <div key={label} className={cn("flex items-baseline justify-between gap-3 py-2.5 text-sm", group.span && "md:border-b md:border-line-soft/60")}>
-                <dt className="text-soft-ink">{label}</dt>
-                <dd className="font-semibold tabular-nums text-ink">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
-    </div>
-    <div className="mt-6 inline-flex flex-wrap rounded-xl border border-line-soft bg-white p-1 print:hidden" role="tablist" aria-label="Summary sections">
-      {([
-        ["all", "All"],
-        ["short-cases", "Short cases"],
-        ["sections", "Clinical & academics"],
-        ["postings", "Postings"],
-      ] as const).map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          role="tab"
-          aria-selected={summaryTab === key}
-          onClick={() => setSummaryTab(key)}
-          className={cn("rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors", summaryTab === key ? "bg-forest text-white" : "text-soft-ink hover:bg-mist hover:text-forest")}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-    <div className="mt-6 space-y-6">
-      <section aria-label="Short case details" className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "short-cases" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Short case details</h2>
-        {shortCases.length === 0 && <p className="text-sm text-helper">No short cases to print.</p>}
-        {shortCases.map((row) => <article className={`${box} break-inside-avoid space-y-2`} key={row.id}>
-          <h3 className="font-semibold text-ink">{row.diagnosisFinal}</h3><p className="text-xs font-medium text-helper">{row.date} · {row.status}</p>
-          <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.customFields?.psychiatryConsultantName ?? row.supervisorName],
-            ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", formatShortCaseChips(row.customFields?.psychiatryTags)], ["Activities", formatShortCaseChips(row.customFields?.psychiatryActivities)],
-            ["Medical diagnosis", row.customFields?.psychiatryMedicalDiagnosis], ["Management plan (earlier entry)", row.managementPlan], ["Management / learning outcome", row.learningPoints]]} />
-        </article>)}
-      </section>
-      <div className={cn("space-y-6", summaryTab !== "all" && summaryTab !== "sections" && "hidden print:block")}>
-        {Object.entries(psychiatryPages).map(([section, page]) => {
-          const entries = valid.filter((row) => row.section === section);
-          if (!entries.length) return null;
-          const title = section.startsWith("psy-") ? `Clinical psychology · ${page.title}` : page.title;
-          return <section key={section} aria-label={title} className="space-y-3"><h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
-            {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
-              <p className="font-semibold text-ink">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
-              {page.shared && <p className="text-sm font-medium text-forest">{display(entryRow(row, page).role)}</p>}
-              {row.coPresenter && row.residentName && <p className="text-sm text-ink">Presented by {row.residentName}</p>}
-              <ReportFields fields={reportEntryFields(row, page)} />
-              {formatMonthlyTableRows(row.diagnosisRows ?? []).map((diagnosisRow, index) => <div key={index} className="break-inside-avoid border-t border-line-soft pt-2">
-                <ReportFields fields={page.columns.map(([key, label]) => [label, diagnosisRow[key as keyof typeof diagnosisRow]])} />
-              </div>)}
-            </article>)}
-          </section>;
-        })}
-      </div>
-      <section className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "postings" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Postings</h2>
-        {postingError ? <p role="alert" className="text-sm text-terracotta">Unable to load postings. Reload before printing.</p> : !postingRows ? <p role="status" className="text-sm text-helper">Loading postings…</p> :
-          <div className="space-y-3">{postingRows.length === 0 && <p className="text-sm text-helper">No postings to print.</p>}
-            {postingRows.map((row) => <article key={row.id} className={`${box} break-inside-avoid`}>
-              <h3 className="font-semibold text-ink">{postings.find(({ value }) => value === row.ward)?.name ?? row.ward}</h3>
-              <ReportFields fields={[["Start date", row.startDate], ["End date", row.endDate], ["Consultant", row.supervisorName], ["Status", row.status]]} />
-            </article>)}
-          </div>}
-      </section>
-    </div>
+  const ready = Boolean(postingRows) && thesisState === "loaded";
+  return <><Heading title="Summary" help="Logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!ready} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
+    {/* A failed load stops the report: a printed logbook must never silently miss a section. */}
+    {(postingError || thesisState === "error") && <div role="alert" className="mb-4 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta">
+      Unable to load {postingError ? "postings" : "thesis"}. Reload the page before printing.</div>}
+    {!ready && !postingError && thesisState !== "error" && <p role="status" className="text-sm text-helper">Preparing your logbook report…</p>}
+    {ready && postingRows && <PsychiatryReport
+      profile={{ name: user?.name, registrationNumber: data.profile?.registrationNumber, joiningYear: data.profile?.joiningYear, mentorName: data.profile?.mentorName,
+        dateOfJoining: data.profile?.dateOfJoining, collegeName: data.profile?.collegeName, departmentName: department.name }}
+      records={records as ReportEntry[]} shortCases={data.caseLogs} postings={postingRows} thesis={thesis}
+      postingName={(ward) => postings.find(({ value }) => value === ward)?.name ?? ward} />}
   </>;
 }
 
-function reportEntryFields(row: Entry, page: PsychiatryPage): Array<[string, unknown]> {
-  const fields: Array<[string, unknown]> = page.fields.flatMap(({ key, label }): Array<[string, unknown]> => {
-    if (key === "reviewerId") {
-      if (page.unitChief) return [[label, row.consultantId == null ? "—" : (row.consultantName ?? "—")]];
-      return [[row.section === "psy-month" ? "Verifier" : label, row.consultantName ?? row.reviewerName]];
+/** One page of tiles per sidebar group, so the sidebar does not list every section. */
+function GroupPage({ groupId, records, data }: { groupId: string; records: Entry[]; data: ResidentData }) {
+  const group = PSYCHIATRY_GROUPS.find((item) => item.id === groupId);
+  if (!group) return <Redirect to="/" replace />;
+  const tally = (key: string) => {
+    if (key === "short-cases") {
+      const rows = data.caseLogs.filter((entry) => isPsychiatryShortCase(entry));
+      return { total: rows.length, pending: rows.filter((entry) => entry.status === "pending").length, returned: rows.filter((entry) => entry.status === "rejected").length };
     }
-    if (key === "facultyAttendees") return [[label, row.facultyAttendeeNames]];
-    if (key === "coPresenters") return row.coPresenterNames?.length ? [[label, row.coPresenterNames]] : [];
-    if (key === "facultyCoPresenters") return row.facultyCoPresenterNames?.length ? [[label, row.facultyCoPresenterNames]] : [];
-    if (key === "attendees") return [[label, ["comm", "a_cme"].includes(row.section) ? row.attendeeNames : row.pgAttendeeNames]];
-    if (key === "diagnosis" && row.section === "a_cp") return [[label, row.values.diagnosis || psychiatrySessionTitle(row.values)]];
-    return [[label, row.values[key]]];
-  });
-  if (page.reviewer === "hod" && row.reviewerName) {
-    fields.push([hodReviewerLabel(row), row.reviewerName]);
-  }
-  if (row.own === false && row.pgAttendeeNames === undefined && row.facultyAttendeeNames === undefined && !["comm", "a_cme"].includes(row.section)) {
-    fields.push(["Attended by", row.attendeeNames]);
-  }
-  if (row.section === "long" && !row.values.month) {
-    fields.push(["Date of admission", row.values.admittedAt], ["Date of discharge", row.values.dischargedAt]);
-    if (!row.values.admittedAt && !row.values.dischargedAt) {
-      fields.push(["When admitted", row.values.admission]);
-    }
-  }
-  if (!page.fields.some((item) => item.key === "date") && !row.values.month) {
-    fields.push(["Date", row.values.date]);
-  }
-  return fields;
-}
-
-function ReportFields({ fields }: { fields: Array<[string, unknown]> }) {
-  return <dl className="grid gap-2.5 sm:grid-cols-2">{fields.filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length > 0))
-    .map(([label, value]) => <div className="min-w-0 break-words" key={label}><dt className="text-xs font-bold uppercase tracking-wide text-helper">{label}</dt><dd className="mt-0.5 whitespace-pre-wrap text-sm text-ink">{display(value)}</dd></div>)}</dl>;
+    const rows = records.filter((entry) => key === "psy" ? entry.section.startsWith("psy-") : entry.section === key);
+    return { total: rows.filter((entry) => entry.status !== "draft").length, pending: rows.filter((entry) => entry.status === "pending").length,
+      returned: rows.filter((entry) => entry.status === "rejected").length };
+  };
+  return <><Heading title={group.title} />
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {psychiatryGroupLinks(group.id).map((link) => {
+        const counted = link.key !== "postings" && link.key !== "thesis";
+        const { total, pending, returned } = counted ? tally(link.key) : { total: 0, pending: 0, returned: 0 };
+        const Icon = psychiatrySectionIcon(link.key);
+        return <li key={link.key}>
+          <Link href={link.href} className={cn(box, "flex min-h-[72px] items-center gap-3 p-4 transition-colors hover:border-forest/40 hover:bg-mist/40")}>
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-mist text-forest"><Icon className="size-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-ink">{link.label}</span>
+              {counted && <span className="block text-xs text-helper">{total === 0 ? "Nothing logged yet" : `${total} logged`}{pending > 0 && ` · ${pending} waiting`}</span>}
+            </span>
+            {returned > 0 && <span className="rounded-full border border-terracotta-border bg-terracotta-soft px-2 py-0.5 text-xs font-semibold text-terracotta">{returned} returned</span>}
+            <ChevronRight className="size-4 shrink-0 text-helper" />
+          </Link>
+        </li>;
+      })}
+    </ul>
+  </>;
 }
 
 export function PsychiatryStudentPages() {
@@ -1374,6 +1294,7 @@ export function PsychiatryStudentPages() {
     if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
     const { records, data } = bundle;
     if (section === "summary") return <Summary records={records} data={data} studentId={studentId} />;
+    if (section === "group") return <GroupPage groupId={action ?? ""} records={records} data={data} />;
     if (section === "psy") return <><Heading title="Clinical psychology" /><div className="space-y-6">{(["psy-intervention", "psy-assessment", "psy-month"] as const).map((key) => <WorkList key={key} section={key} page={key === "psy-month" ? { ...psychiatryPages[key], title: "Monthly sign-off" } : psychiatryPages[key]} records={records.filter((entry) => entry.section === key)} />)}</div></>;
     const page = psychiatryPages[section];
     if (!Object.hasOwn(psychiatryPages, section) || !page) return <p role="alert" className="text-sm text-ink">This Psychiatry page was not found. <Link href={entryLink("home")} className="font-semibold text-forest underline">Go to Home</Link></p>;
@@ -1390,6 +1311,110 @@ export function PsychiatryStudentPages() {
   }
 
   return <div className="space-y-5">{content()}</div>;
+}
+
+type LogbookGroup = "all" | "clinical" | "academics" | "records";
+type LogbookStatus = "all" | "pending" | "rejected" | "verified";
+// Which sidebar group each section sits in; the clinical psychology sub-pages sit under Clinical.
+const sectionGroup = (section: string): LogbookGroup => {
+  const key = section.startsWith("psy-") ? "psy" : section;
+  const index = psychiatryNavigation.findIndex((group) => group.links.some(([link]) => link === key));
+  return (["clinical", "academics", "records"] as const)[index] ?? "records";
+};
+type LogbookRow = { key: string; group: LogbookGroup; status: Entry["status"]; title: string; detail: string; when: string; month: string; href: string; monthly: boolean; shared?: boolean };
+
+/**
+ * The student's Logbook tab for the Psychiatry workspace: every entry they made, in one list, newest
+ * month first, filtered by group and status (the mobile contract's Logbook tab).
+ */
+export function PsychiatryLogbookPage() {
+  const user = useCurrentUser();
+  const studentId = user?.studentProfileId;
+  const [bundle, setBundle] = useState<{ records: Entry[]; data: ResidentData } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [group, setGroup] = useState<LogbookGroup>("all");
+  const [status, setStatus] = useState<LogbookStatus>("all");
+  useEffect(() => {
+    if (!studentId) return;
+    const controller = new AbortController();
+    setError("");
+    Promise.all([apiGet<Entry[]>(`${endpoint}/entries`, { signal: controller.signal }), apiGet<ResidentData>(`/api/students/${studentId}/logs`, { signal: controller.signal })])
+      .then(([records, data]) => { if (!controller.signal.aborted) setBundle({ records, data }); })
+      .catch(() => { if (!controller.signal.aborted) setError("Unable to load your logbook."); });
+    return () => controller.abort();
+  }, [studentId, attempt]);
+
+  const rows = useMemo<LogbookRow[]>(() => {
+    if (!bundle) return [];
+    const text = (value: unknown) => typeof value === "string" ? value : value && typeof value === "object" && "title" in value ? String((value as Diagnosis).title) : "";
+    const entries = bundle.records.filter((entry) => entry.own !== false).map((entry): LogbookRow => {
+      const page = psychiatryPages[entry.section];
+      const date = String(entry.month ?? entry.values.month ?? entry.values.date ?? entry.values.admittedAt ?? "");
+      return {
+        key: `e-${entry.id}`, group: sectionGroup(entry.section), status: entry.status,
+        title: entry.section === "a_sem" ? psychiatrySessionType(entry.values) : psychiatryShortLabel(entry.section) ?? page?.title ?? entry.section,
+        detail: text(entry.values.topic) || text(entry.values.diagnosis) || text(entry.values.title),
+        when: whenLabel(date), month: date.slice(0, 7), href: `${entryLink(entry.section)}/${entry.id}`,
+        monthly: Boolean(page?.monthly), shared: page?.shared,
+      };
+    });
+    const shortCases = bundle.data.caseLogs.filter(isPsychiatryShortCase).map((entry): LogbookRow => ({
+      key: `c-${entry.id}`, group: "clinical", status: entry.status as Entry["status"], title: "Short case",
+      detail: entry.customFields?.psychiatryDiagnosisTitle ?? "", when: whenLabel(entry.date), month: String(entry.date ?? "").slice(0, 7),
+      href: `${entryLink("short-cases")}/${entry.id}`, monthly: false,
+    }));
+    return [...entries, ...shortCases].sort((a, b) => b.month.localeCompare(a.month) || b.when.localeCompare(a.when));
+  }, [bundle]);
+
+  if (!studentId) return <p role="alert" className="text-sm text-terracotta">An active resident profile is required.</p>;
+  if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button></div>;
+  if (!bundle) return <p role="status" className="text-sm text-helper">Loading your logbook…</p>;
+
+  const matchesStatus = (row: LogbookRow, filter: LogbookStatus) =>
+    filter === "all" || (filter === "verified" ? row.status === "verified" || row.status === "recorded" : row.status === filter);
+  const inGroup = rows.filter((row) => group === "all" || row.group === group);
+  const visible = inGroup.filter((row) => matchesStatus(row, status));
+  const months = [...new Set(visible.map((row) => row.month))];
+  const count = (filter: LogbookStatus) => inGroup.filter((row) => matchesStatus(row, filter)).length;
+  const segment = (selected: boolean) => cn("min-h-9 flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-colors", selected ? "bg-forest text-white shadow-sm" : "text-soft-ink hover:text-forest");
+
+  return <div className="space-y-4 pb-6">
+    <Heading title="Logbook" help="Everything you have logged" />
+    <div role="group" aria-label="Filter by type" className="flex gap-1 overflow-x-auto rounded-xl border border-line-soft bg-white p-1">
+      {([["all", "All"], ["clinical", "Clinical"], ["academics", "Academics"], ["records", "Records"]] as const).map(([value, title]) =>
+        <button key={value} type="button" aria-pressed={group === value} className={segment(group === value)} onClick={() => setGroup(value)}>{title}</button>)}
+    </div>
+    <div role="group" aria-label="Filter by status" className="grid grid-cols-3 gap-2">
+      {([["pending", "Waiting", "text-amber-700"], ["rejected", "Returned", "text-terracotta"], ["verified", "Verified", "text-forest"]] as const).map(([value, title, tone]) => {
+        const selected = status === value;
+        return <button key={value} type="button" aria-pressed={selected} onClick={() => setStatus(selected ? "all" : value)}
+          className={cn("rounded-2xl border px-3 py-2.5 text-left transition-colors", selected ? "border-forest bg-mist" : "border-line-soft bg-white hover:bg-mist/40")}>
+          <span className={cn("block text-xl font-bold tabular-nums", tone)}>{count(value)}</span>
+          <span className="block text-xs font-medium text-soft-ink">{title}</span>
+        </button>;
+      })}
+    </div>
+    {rows.length === 0 ? <div className={cn(box, "flex flex-col items-center gap-3 p-8 text-center")}>
+      <p className="font-semibold text-ink">Nothing logged yet</p>
+      <Button className="bg-forest text-white hover:bg-deep" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}><Plus className="size-4" />Add to your logbook</Button>
+    </div> : visible.length === 0 ? <p role="status" className="rounded-xl bg-mist p-4 text-sm text-forest">Nothing matches these filters.</p>
+      : months.map((month) => <section key={month || "undated"} className="space-y-2">
+        <h2 className="px-1 text-xs font-bold uppercase tracking-[0.08em] text-helper">{month ? reportMonth(month) : "Undated"}</h2>
+        <ul className="overflow-hidden rounded-2xl border border-line-soft bg-white">
+          {visible.filter((row) => row.month === month).map((row) => <li key={row.key} className="border-b border-line-soft last:border-b-0">
+            <Link href={row.href} className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-mist/40">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold text-ink">{row.title}</span>
+                <span className="block truncate text-sm text-helper">{[row.detail, row.when].filter(Boolean).join(" · ")}</span>
+              </span>
+              <Flag status={row.status} monthly={row.monthly} shared={row.shared} />
+              <ChevronRight className="size-4 shrink-0 text-helper" />
+            </Link>
+          </li>)}
+        </ul>
+      </section>)}
+  </div>;
 }
 
 /** The Psychiatry part of the standard student Dashboard. */
@@ -1420,17 +1445,46 @@ export function PsychiatryHomeSection() {
   return <section aria-label="Psychiatry logbook" className="space-y-6"><HomePage data={bundle.data} records={bundle.records} embedded /></section>;
 }
 
-export function PsychiatryReviewPage() {
+// The app's phone dialog style already sizes this to the screen; the body scrolls, the actions stay put.
+const reviewDialogClass = "max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border-line-soft bg-white";
+
+/** Mon YYYY for a month, DD/MM/YYYY for a date. */
+function whenLabel(value: unknown) {
+  if (typeof value !== "string") return "";
+  return /^\d{4}-\d{2}$/.test(value) ? reportMonth(value) : reportDate(value);
+}
+
+/** One compact, fully tappable row in the Pending verification list. */
+function QueueRow({ title, who, when, status, action, disabled, onOpen }: {
+  title: string; who: string; when: string; status?: ReactNode; action: string; disabled?: boolean; onOpen: (trigger: HTMLButtonElement) => void;
+}) {
+  return <button type="button" disabled={disabled} onClick={(event) => onOpen(event.currentTarget)} aria-label={`${action}: ${title}, ${who}`}
+    className="flex min-h-16 w-full items-center gap-3 rounded-2xl border border-line-soft bg-white px-4 py-3 text-left shadow-sm transition-colors hover:bg-mist/40 disabled:opacity-60">
+    <span className="min-w-0 flex-1">
+      <span className="block truncate font-semibold text-ink">{title}</span>
+      <span className="block truncate text-sm text-helper">{[who, when].filter(Boolean).join(" · ")}</span>
+    </span>
+    {status}
+    <span className="hidden text-sm font-semibold text-forest sm:inline">{action}</span>
+    <ChevronRight className="size-4 shrink-0 text-helper" />
+  </button>;
+}
+
+export function PsychiatryReviewPage({ embedded = false }: { embedded?: boolean } = {}) {
   const user = useCurrentUser();
   const [rows, setRows] = useState<Entry[] | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
   const [error, setError] = useState("");
   const [comment, setComment] = useState("");
+  const [rating, setRating] = useState<PsychiatryReviewRating>("met");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState(false);
   const reviewTrigger = useRef<HTMLButtonElement | null>(null);
   const queue = useRef<HTMLDivElement | null>(null);
   const reviewsController = useRef<AbortController | null>(null);
+  // Short cases are stored with case logs and use the case-log review, but they wait in this same list.
+  const [shortCases, setShortCases] = useState<ShortCaseReview[]>([]);
+  const [selectedShort, setSelectedShort] = useState<ShortCaseReview | null>(null);
   const loadReviews = useCallback(async () => {
     reviewsController.current?.abort();
     const controller = new AbortController();
@@ -1438,12 +1492,18 @@ export function PsychiatryReviewPage() {
     setError("");
     setRows(null);
     try {
-      const result = await apiGet<Entry[]>(`${endpoint}/reviews${history ? "?view=history" : ""}`, { signal: controller.signal });
-      if (!controller.signal.aborted) setRows(result);
+      const [result, queue] = await Promise.all([
+        apiGet<Entry[]>(`${endpoint}/reviews${history ? "?view=history" : ""}`, { signal: controller.signal }),
+        history || !user?.id ? Promise.resolve(null)
+          : apiGet<{ pendingReviews?: ShortCaseReview[] }>(`/api/professors/${user.id}/review-queue`, { signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
+      setShortCases((queue?.pendingReviews ?? []).filter((item) => item.takesRating === true && item.status === "pending"));
+      setRows(result);
     } catch {
-      if (!controller.signal.aborted) setError("Unable to load Psychiatry reviews.");
+      if (!controller.signal.aborted) setError("Unable to load entries waiting for verification.");
     }
-  }, [history]);
+  }, [history, user?.id]);
   useEffect(() => {
     void loadReviews();
     return () => reviewsController.current?.abort();
@@ -1451,10 +1511,13 @@ export function PsychiatryReviewPage() {
   const reviewPage = selected && psychiatryPages[selected.section];
   async function review(status: "verified" | "rejected") {
     if (!selected || busy) return;
+    const takesRating = psychiatryEntryTakesRating(selected.section, selected.values);
+    const issue = psychiatryReviewIssue({ status, rating: takesRating ? rating : null, remark: comment, takesRating });
+    if (issue) { setError(issue); return; }
     setBusy(true);
     setError("");
     try {
-      await apiPatch(`${endpoint}/reviews/${selected.id}`, { status, ...(reviewPage?.noComment ? {} : { comment }), revision: selected.revision });
+      await apiPatch(`${endpoint}/reviews/${selected.id}`, { status, comment, ...(takesRating && status === "verified" ? { reviewRating: rating } : {}), revision: selected.revision });
       setRows((current) => current?.filter((row) => row.id !== selected.id) ?? []);
       setSelected(null);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to review this entry."); }
@@ -1464,9 +1527,35 @@ export function PsychiatryReviewPage() {
     reviewTrigger.current = trigger;
     setError("");
     setComment("");
+    setRating("met");
     setSelected(row);
   };
-  return <div className="space-y-5" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" help="Faculty & HOD review" />
+  const openShortCase = (item: ShortCaseReview, trigger: HTMLButtonElement) => {
+    reviewTrigger.current = trigger;
+    setError("");
+    setComment("");
+    setRating("met");
+    setSelectedShort(item);
+  };
+  async function reviewShortCase(status: "verified" | "rejected") {
+    if (!selectedShort || busy) return;
+    const issue = psychiatryReviewIssue({ status, rating: rating, remark: comment, takesRating: true });
+    if (issue) { setError(issue); return; }
+    setBusy(true);
+    setError("");
+    try {
+      await apiPatch(`/api/logs/case/${selectedShort.dbId}/review`, { status, comments: comment, ...(status === "verified" ? { reviewRating: rating } : {}) });
+      setShortCases((current) => current.filter((item) => item.dbId !== selectedShort.dbId));
+      setSelectedShort(null);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Unable to review this short case."); }
+    finally { setBusy(false); }
+  }
+  // One list, oldest first, so nothing waits behind newer entries.
+  const listed: Array<{ kind: "entry"; row: Entry; when: string } | { kind: "short"; item: ShortCaseReview; when: string }> = [
+    ...(rows ?? []).map((row) => ({ kind: "entry" as const, row, when: String(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt ?? "") })),
+    ...(history ? [] : shortCases).map((item) => ({ kind: "short" as const, item, when: item.date ?? "" })),
+  ].sort((a, b) => history ? b.when.localeCompare(a.when) : a.when.localeCompare(b.when));
+  return <div className="space-y-5" ref={queue} tabIndex={-1}>{!embedded && <Heading title="Pending verification" help="Faculty & HOD review" />}
     {user?.role === "hod" && <UnitChiefsPanel />}
     {error && !selected && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{!rows && <Button type="button" variant="outline" size="sm" onClick={() => void loadReviews()}>Retry</Button>}</div>}
     <div className="inline-flex rounded-xl border border-line-soft bg-white p-1">
@@ -1483,24 +1572,25 @@ export function PsychiatryReviewPage() {
       ))}
     </div>
     {!rows && !error && <p role="status" className="text-sm text-helper">Loading reviews…</p>}
-    {rows?.length === 0 && <p className={cn(box, "text-sm text-helper")}>{history ? "No review history yet." : "No pending reviews."}</p>}
-    {rows && rows.length > 0 && <ul className="space-y-3">{rows.map((row) => {
+    {rows && listed.length === 0 && <p className={cn(box, "text-sm text-helper")}>{history ? "No review history yet." : "Nothing is waiting for verification."}</p>}
+    {rows && listed.length > 0 && <ul className="space-y-2">{listed.map((listing) => {
+      if (listing.kind === "short") {
+        const item = listing.item;
+        return <li key={`short-${item.dbId}`}>
+          <QueueRow title="Short case" who={item.studentName} when={whenLabel(item.date)} disabled={busy} action="Review"
+            onOpen={(trigger) => openShortCase(item, trigger)} />
+        </li>;
+      }
+      const row = listing.row;
       const page = psychiatryPages[row.section];
-      return <li key={row.id} className={cn(box, "flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5")}>
-        <div className="min-w-0 space-y-1 break-words">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-base font-semibold text-ink">{page?.title}</h2>
-          </div>
-          <p className="text-sm text-helper">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Flag status={row.status} monthly={Boolean(page?.monthly)} shared={page?.shared} />
-          <Button className="min-h-10 border-line-soft text-forest hover:bg-mist" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
-        </div>
+      return <li key={row.id}>
+        <QueueRow title={row.section === "a_sem" ? psychiatrySessionType(row.values) : page?.title ?? ""} who={row.residentName ?? ""} when={whenLabel(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}
+          status={history ? <Flag status={row.status} monthly={Boolean(page?.monthly)} shared={page?.shared} /> : null}
+          disabled={busy} action={history ? "Open" : "Review"} onOpen={(trigger) => openReview(row, trigger)} />
       </li>;
     })}</ul>}
     <Dialog open={Boolean(selected && reviewPage)} onOpenChange={(open) => { if (!open && !busy) setSelected(null); }}>
-      <DialogContent className="max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border-line-soft bg-white" onCloseAutoFocus={(event) => {
+      <DialogContent className={reviewDialogClass} onCloseAutoFocus={(event) => {
         event.preventDefault();
         (reviewTrigger.current?.isConnected ? reviewTrigger.current : queue.current)?.focus();
       }}>
@@ -1509,13 +1599,64 @@ export function PsychiatryReviewPage() {
         {selected && reviewPage && <div className="min-w-0 overflow-y-auto pr-1"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
         {reviewPage && (history ? <div className="border-t border-line-soft pt-3"><Button variant="outline" className="border-line-soft text-forest hover:bg-mist" onClick={() => setSelected(null)}>Close</Button></div> : <div className="space-y-3 border-t border-line-soft pt-4">
           {error && <p role="alert" className="text-sm text-terracotta">{error}</p>}
-          {!reviewPage.noComment && <label className="block space-y-1.5 text-sm font-medium text-ink"><span>Review comments</span><Textarea className={inputStyle} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
-          <div className="psychiatry-review-actions flex flex-wrap gap-2">
+          {selected && <ReviewRatingFields takesRating={psychiatryEntryTakesRating(selected.section, selected.values)} rating={rating}
+            onRatingChange={setRating} remark={comment} onRemarkChange={setComment} disabled={busy} />}
+          <div className="psychiatry-review-actions grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             <Button className="bg-forest text-white hover:bg-deep" disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
             <Button disabled={busy} variant="outline" className="border-terracotta-border text-terracotta hover:bg-terracotta-soft" onClick={() => void review("rejected")}>Return</Button>
           </div>
         </div>)}
       </DialogContent>
     </Dialog>
+    <Dialog open={Boolean(selectedShort)} onOpenChange={(open) => { if (!open && !busy) setSelectedShort(null); }}>
+      <DialogContent className={reviewDialogClass} onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        (reviewTrigger.current?.isConnected ? reviewTrigger.current : queue.current)?.focus();
+      }}>
+        <DialogTitle className="font-display text-xl text-ink">Review short case</DialogTitle>
+        <DialogDescription className="text-sm text-helper">{selectedShort?.studentName} · {whenLabel(selectedShort?.date)}</DialogDescription>
+        {selectedShort && <div className="min-w-0 overflow-y-auto pr-1"><ShortCaseDetails item={selectedShort} /></div>}
+        <div className="space-y-3 border-t border-line-soft pt-4">
+          {error && <p role="alert" className="text-sm text-terracotta">{error}</p>}
+          <ReviewRatingFields takesRating rating={rating} onRatingChange={setRating} remark={comment} onRemarkChange={setComment} disabled={busy} />
+          <div className="psychiatry-review-actions grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Button className="bg-forest text-white hover:bg-deep" disabled={busy} onClick={() => void reviewShortCase("verified")}>Verify</Button>
+            <Button disabled={busy} variant="outline" className="border-terracotta-border text-terracotta hover:bg-terracotta-soft" onClick={() => void reviewShortCase("rejected")}>Return</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>;
 }
+
+const chipText = (raw?: string) => raw ? raw.split(",").map((item) => item.trim()).filter(Boolean).map(psychiatryActivityLabel).join(", ") : "";
+
+/** The short case's own fields. The queue row is a summary, so the full record is read when it opens. */
+function ShortCaseDetails({ item }: { item: ShortCaseReview }) {
+  const [record, setRecord] = useState<ResidentData["caseLogs"][number] & { learningPoints?: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiGet<ResidentData>(`/api/students/${item.studentId}/logs`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setRecord(data.caseLogs.find((entry) => entry.id === item.dbId) ?? null); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [item.dbId, item.studentId]);
+  if (failed) return <p role="alert" className="text-sm text-terracotta">Unable to load this short case. Close and try again.</p>;
+  if (!record) return <p role="status" className="text-sm text-helper">Loading short case…</p>;
+  const fields: Array<[string, string | undefined]> = [
+    ["Diagnosis", record.diagnosisFinal], ["Date", reportDate(record.date)],
+    ["Age / sex", [record.patientAge, record.patientGender].filter(Boolean).join(" / ")],
+    ["Seen in", record.customFields?.psychiatrySeenIn], ["Unit", record.customFields?.psychiatryUnit],
+    ["Medical diagnosis", record.customFields?.psychiatryMedicalDiagnosis],
+    ["Tags", chipText(record.customFields?.psychiatryTags)], ["What you did", chipText(record.customFields?.psychiatryActivities)],
+    ["Management / learning outcome", record.learningPoints],
+  ];
+  return <dl className="grid gap-3 sm:grid-cols-2">{fields.filter(([, value]) => value).map(([label, value]) => <div key={label} className="min-w-0">
+    <dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">{label}</dt>
+    <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{value}</dd>
+  </div>)}</dl>;
+}
+
+/** A short case as the review queue returns it. */
+type ShortCaseReview = { dbId: number; studentId: number; studentName: string; date?: string; status: string; takesRating?: boolean; [key: string]: unknown };

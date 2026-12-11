@@ -448,7 +448,7 @@ export function ResidentInspector({
               </ResponsiveModalDescription>
             </ResponsiveModalHeader>
 
-            {selectedMentee.overallCompletion !== null && selectedMentee.overallCompletion !== undefined && (
+            {!config?.enabledFeatures?.hideTrainingTargets && selectedMentee.overallCompletion !== null && selectedMentee.overallCompletion !== undefined && (
               <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-ink">Overall MCI Requirement Completion</span>

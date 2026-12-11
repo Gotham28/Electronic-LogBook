@@ -3,7 +3,7 @@ import { rejectExpiredResidentWrite } from "../middlewares/subscription-expiry.j
 import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, psychiatryAttendeesTable, psychiatryEntriesTable, psychiatryUnitChiefsTable, studentsTable, usersTable } from "@workspace/db";
-import { normalizePsychiatryOpdLocation, resolvePsychiatryDiagnosis, psychiatryEntrySchema, psychiatryFieldVisible, psychiatryPages, psychiatrySessionTitle, psychiatryUnitChiefSchema, validatePsychiatryChipList, validatePsychiatryEntry } from "@workspace/api-zod";
+import { normalizePsychiatryOpdLocation, resolvePsychiatryDiagnosis, psychiatryEntrySchema, psychiatryEntryTakesRating, psychiatryFieldVisible, psychiatryPages, psychiatryReviewIssue, psychiatryReviewRatingSchema, psychiatrySessionTitle, psychiatryUnitChiefSchema, validatePsychiatryChipList, validatePsychiatryEntry } from "@workspace/api-zod";
 import { requireAuth, requireDepartment, requireRole } from "../middlewares/auth.js";
 import { getDepartmentFeatures } from "../lib/department-features.js";
 import { noUnitChiefMessage, resolveUnitChief } from "../lib/psychiatry-unit-chiefs.js";
@@ -271,6 +271,7 @@ async function resetVerifiedPsychologySignoffs(tx: Tx, departmentId: number, stu
     previousVerifiedBy: sql`${psychiatryEntriesTable.reviewedBy}`,
     previousVerifiedAt: sql`${psychiatryEntriesTable.reviewedAt}`,
     reviewNote: null,
+    reviewRating: null,
     reviewedBy: null,
     reviewedAt: null,
     revision: sql`${psychiatryEntriesTable.revision} + 1`,
@@ -441,6 +442,7 @@ async function writeEntry(req: Request, res: Response) {
         values: retainedValues,
         revision: row.revision + 1,
         reviewNote: null,
+        reviewRating: null,
         reviewedBy: null,
         reviewedAt: null,
         ...(row.status === "verified" ? { previousVerifiedBy: row.reviewedBy, previousVerifiedAt: row.reviewedAt } : {}),
@@ -495,13 +497,19 @@ router.get("/reviews", reviewerOnly, async (req, res) => {
   res.json(await describe(rows, caller.departmentId!));
 });
 
-const review = z.object({ status: z.enum(["verified", "rejected"]), comment: z.string().trim().max(2000).optional(), revision: z.number().int().positive() }).strict();
+const review = z.object({
+  status: z.enum(["verified", "rejected"]),
+  comment: z.string().trim().max(2000).optional(),
+  // Required when verifying a rated section; "below" also needs a remark (psychiatryReviewIssue).
+  reviewRating: psychiatryReviewRatingSchema.optional(),
+  revision: z.number().int().positive(),
+}).strict();
 router.patch("/reviews/:entryId", reviewerOnly, async (req, res) => {
   const caller = req.user!;
   const id = idSchema.safeParse(req.params.entryId);
   const input = review.safeParse(req.body);
   if (!id.success || !input.success) { res.status(400).json({ message: "Invalid review" }); return; }
-  const [row] = await db.select({ section: psychiatryEntriesTable.section, reviewerId: psychiatryEntriesTable.reviewerId, status: psychiatryEntriesTable.status, revision: psychiatryEntriesTable.revision,
+  const [row] = await db.select({ section: psychiatryEntriesTable.section, values: psychiatryEntriesTable.values, reviewerId: psychiatryEntriesTable.reviewerId, status: psychiatryEntriesTable.status, revision: psychiatryEntriesTable.revision,
     departmentId: psychiatryEntriesTable.departmentId, ownerDepartment: usersTable.departmentId, ownerStatus: usersTable.status })
     .from(psychiatryEntriesTable).innerJoin(studentsTable, eq(studentsTable.id, psychiatryEntriesTable.studentId))
     .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId)).where(eq(psychiatryEntriesTable.id, id.data)).limit(1);
@@ -510,12 +518,17 @@ router.patch("/reviews/:entryId", reviewerOnly, async (req, res) => {
     (caller.role === "professor" && row.reviewerId !== caller.id)) {
     res.status(403).json({ message: "Entry is outside your assigned reviews" }); return;
   }
-  if (psychiatryPages[row.section]?.noComment && input.data.comment) {
-    res.status(400).json({ message: "Comments are not allowed for this section" }); return;
+  const takesRating = psychiatryEntryTakesRating(row.section, row.values);
+  // "Met expectations" is the default choice, so a verify without a rating (an older app) means "met".
+  const rating = input.data.status === "verified" && takesRating ? input.data.reviewRating ?? "met" : input.data.reviewRating;
+  const reviewIssue = psychiatryReviewIssue({ status: input.data.status, rating, remark: input.data.comment, takesRating });
+  if (reviewIssue) { res.status(400).json({ message: reviewIssue }); return; }
+  if (input.data.status === "rejected" && input.data.reviewRating) {
+    res.status(400).json({ message: "A returned entry does not take a rating." }); return;
   }
   if (row.status !== "pending" || row.revision !== input.data.revision) { res.status(409).json({ message: "This entry changed or was already reviewed" }); return; }
   const [updated] = await db.update(psychiatryEntriesTable).set({ status: input.data.status, reviewNote: input.data.comment || null,
-    reviewedAt: new Date(), reviewedBy: caller.id, revision: row.revision + 1 }).where(and(eq(psychiatryEntriesTable.id, id.data),
+    reviewRating: input.data.status === "verified" && takesRating ? rating ?? "met" : null, reviewedAt: new Date(), reviewedBy: caller.id, revision: row.revision + 1 }).where(and(eq(psychiatryEntriesTable.id, id.data),
     scopedToDepartment(caller.departmentId!), eq(psychiatryEntriesTable.status, "pending"), eq(psychiatryEntriesTable.revision, row.revision),
     caller.role === "professor" ? eq(psychiatryEntriesTable.reviewerId, caller.id) : undefined)).returning({ id: psychiatryEntriesTable.id });
   res.status(updated ? 200 : 409).json(updated ? { id: updated.id } : { message: "This entry changed. Reload it and try again." });

@@ -447,6 +447,7 @@ export function SummaryPage() {
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
+        {(monthlyAssessmentEnabled || !features.internalAssessmentScores) && (
         <Card className="border-card-edge bg-card">
           <CardHeader className="border-b border-line-soft">
             <CardTitle className="flex items-center gap-2 text-lg">
@@ -461,12 +462,14 @@ export function SummaryPage() {
                 <span className="text-lg font-bold text-forest">{data.monthlyAssessments.length}</span>
               </div>
             )}
-            <div className="flex items-center justify-between rounded-xl border border-line-soft bg-mist px-4 py-3">
+            {/* internalAssessmentScores: exam marks are internal and stay off the summary. */}
+            {!config?.enabledFeatures?.internalAssessmentScores && <div className="flex items-center justify-between rounded-xl border border-line-soft bg-mist px-4 py-3">
               <span className="font-medium text-ink">Exam / assessment entries</span>
               <span className="text-lg font-bold text-forest">{data.assessments.length}</span>
-            </div>
+            </div>}
           </CardContent>
         </Card>
+        )}
 
         <Card className="border-card-edge bg-card">
           <CardHeader className="border-b border-line-soft">

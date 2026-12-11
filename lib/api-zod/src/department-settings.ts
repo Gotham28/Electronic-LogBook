@@ -52,6 +52,15 @@ export const DEPARTMENT_SETTING_TIERS = {
   extendedLogbookFields: "hod_only",
   competencyAssessments: "hod_only",
   rotationProcedureAlerts: "hod_only",
+  // No completion targets anywhere: no requirements totals, no "behind" comparisons, no target badges.
+  hideTrainingTargets: "hod_only",
+  // Exam marks and quarterly appraisals stay visible in the app but are left out of the printed logbook and summary.
+  internalAssessmentScores: "hod_only",
+  // HOD sidebar without Pending Students / Add Faculty (both live under Members), and no Attendance
+  // review segment while attendance is off.
+  simplifiedStaffMenus: "hod_only",
+  // Quarterly appraisal scores entered with a 1–9 slider, shown as plain numbers with no band wording.
+  appraisalScoreSlider: "hod_only",
 } as const satisfies Record<string, DepartmentSettingTier>;
 
 export type DepartmentSettingKey = keyof typeof DEPARTMENT_SETTING_TIERS;

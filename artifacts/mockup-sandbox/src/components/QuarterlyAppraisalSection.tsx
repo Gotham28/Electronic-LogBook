@@ -6,6 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { useDepartment } from "@/lib/department-context";
 import { QuarterlyAppraisalRecord } from "@/components/QuarterlyAppraisalRecord";
 import { apiGet, apiPost } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
@@ -27,7 +31,61 @@ function blankScores(): Record<AppraisalScoreKey, string> {
   return Object.fromEntries(quarterlyAppraisalCategories.map(({ key }) => [key, ""])) as Record<AppraisalScoreKey, string>;
 }
 
+/**
+ * A small score button that opens a compact 1–9 slider. The slider starts unscored: the first touch
+ * sets a score, so nothing is saved just because the slider happened to rest on a number.
+ */
+function ScorePicker({ id, label, value, invalid, onChange }: { id: string; label: string; value: string; invalid: boolean; onChange: (value: string) => void }) {
+  const [open, setOpen] = React.useState(false);
+  const current = value ? Number(value) : 5;
+  const touch = () => { if (!value) onChange(String(current)); };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          aria-label={`Score for ${label}${value ? `: ${value}` : ", not scored"}`}
+          aria-invalid={invalid || undefined}
+          className={cn(
+            "grid size-11 shrink-0 place-items-center rounded-full border text-base font-bold tabular-nums transition-all active:scale-95",
+            value ? "border-forest bg-forest text-white shadow-sm" : invalid ? "border-terracotta bg-terracotta-soft text-terracotta" : "border-line-soft bg-white text-helper hover:border-forest/40",
+            open && "ring-4 ring-forest/15",
+          )}
+        >
+          {value || "–"}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="end" sideOffset={8} className="w-64 rounded-2xl border-line-soft bg-white p-4 shadow-xl">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <p className="min-w-0 truncate text-xs font-medium text-soft-ink">{label}</p>
+          <span className={cn("text-2xl font-bold tabular-nums transition-colors", value ? "text-forest" : "text-helper")}>{value || "–"}</span>
+        </div>
+        <Slider
+          min={1}
+          max={9}
+          step={1}
+          value={[current]}
+          aria-label={`Score for ${label}`}
+          onPointerDown={touch}
+          onKeyDown={touch}
+          onValueChange={([next]) => onChange(String(next))}
+          onValueCommit={() => window.setTimeout(() => setOpen(false), 350)}
+          className={cn("py-2 [&_[role=slider]]:size-6 [&_[role=slider]]:border-forest [&_[role=slider]]:shadow-md", !value && "opacity-50")}
+        />
+        <div className="mt-1 flex justify-between px-1 text-[10px] tabular-nums text-helper" aria-hidden="true">
+          {Array.from({ length: 9 }, (_, index) => (
+            <button key={index} type="button" tabIndex={-1} onClick={() => { onChange(String(index + 1)); window.setTimeout(() => setOpen(false), 250); }}
+              className={cn("w-4 rounded text-center", Number(value) === index + 1 && "font-bold text-forest")}>{index + 1}</button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function QuarterlyAppraisalSection() {
+  const scoreSlider = Boolean(useDepartment().config?.enabledFeatures?.appraisalScoreSlider);
   const currentUser = React.useMemo(() => getCurrentUser(), []);
   const now = new Date();
   const [students, setStudents] = React.useState<AppraisalStudent[]>([]);
@@ -232,7 +290,7 @@ export function QuarterlyAppraisalSection() {
               <CardTitle id="quarterly-appraisal-heading" className="text-base font-bold text-ink">Postgraduate students quarterly appraisal</CardTitle>
               <CardDescription className="mt-1 text-sm text-soft-ink">
                 "Record and review appraisals for approved students in your department."
-                {" "}Scores use the form guide: 1–3 Not Satisfactory, 4–6 Satisfactory, 7–9 More Than Satisfactory.
+                {!scoreSlider && <>{" "}Scores use the form guide: 1–3 Not Satisfactory, 4–6 Satisfactory, 7–9 More Than Satisfactory.</>}
               </CardDescription>
             </div>
           </div>
@@ -300,8 +358,19 @@ export function QuarterlyAppraisalSection() {
               <div className="space-y-3">
                 <div>
                   <h4 className="text-sm font-semibold text-ink">Appraisal scores</h4>
-                  <p className="mt-1 text-xs text-soft-ink">Choose one score from 1 to 9 for every category.</p>
+                  <p className="mt-1 text-xs text-soft-ink">{scoreSlider ? "Tap a circle to give a score from 1 to 9 for every category." : "Choose one score from 1 to 9 for every category."}</p>
                 </div>
+                {scoreSlider ? (
+                  <ul className="divide-y divide-line-soft rounded-lg border border-line-soft">
+                    {quarterlyAppraisalCategories.map(({ key, label }) => (
+                      <li key={key} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <p className="min-w-0 text-sm font-medium text-ink">{label}</p>
+                        <ScorePicker id={`appraisal-${key}`} label={label} value={scores[key]} invalid={Boolean(formError && !scores[key])}
+                          onChange={(value) => setScores((current) => ({ ...current, [key]: value }))} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
                 <div className="overflow-x-auto rounded-lg border border-line-soft">
                   <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
                     <caption className="sr-only">Quarterly appraisal score entry</caption>
@@ -329,6 +398,7 @@ export function QuarterlyAppraisalSection() {
                     </tbody>
                   </table>
                 </div>
+                )}
               </div>
 
               <div className="space-y-4">
