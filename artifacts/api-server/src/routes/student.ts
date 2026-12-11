@@ -2796,6 +2796,7 @@ router.patch("/:studentId/case-logs/:logId", requireAuth, validate(z.object({ su
       ...(isShortCase && currentLog.status === "verified" ? { reviewedBy: null, reviewedAt: null } : {}),
       status: "pending",
       facultyRemarks: null,
+      reviewRating: null,
     };
     const [updated] = await db.update(caseLogsTable).set(updateBody)
       .where(and(eq(caseLogsTable.id, logId), eq(caseLogsTable.studentId, studentId), isNull(caseLogsTable.deletedAt),

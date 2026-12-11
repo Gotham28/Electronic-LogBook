@@ -5,7 +5,7 @@ import { requireAuth, requireRole, requireDepartment } from "../middlewares/auth
 import { z } from "zod";
 import { validate } from "../lib/validation.js";
 import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
-import { PROCEDURE_ROLE_CODES, redactPsychiatryShortCaseId, resolveProcedureFieldDefinitions } from "@workspace/api-zod";
+import { isPsychiatryShortCase, PROCEDURE_ROLE_CODES, psychiatryReviewIssue, psychiatryReviewRatingSchema, redactPsychiatryShortCaseId, resolveProcedureFieldDefinitions } from "@workspace/api-zod";
 
 import { departmentPolicy, reviewRoles } from "../lib/completion-policy.js";
 import { notifyEntryReturned, type PushLogType } from "../lib/push.js";
@@ -18,11 +18,13 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
     status: z.enum(["verified", "rejected"]),
     comments: z.string().max(10000).optional(),
     facultyVerifiedLevel: z.string().max(500).optional(),
-    facultyGrade: z.enum(["A+", "A", "B+", "B", "C"]).optional()
+    facultyGrade: z.enum(["A+", "A", "B+", "B", "C"]).optional(),
+    // Psychiatry short cases only: required when verifying one, refused for every other entry.
+    reviewRating: psychiatryReviewRatingSchema.optional(),
   }).strict()), async (req, res) => {
   try {
     const { logType, logId } = req.params;
-    const { status, comments, facultyVerifiedLevel, facultyGrade } = req.body;
+    const { status, comments, facultyVerifiedLevel, facultyGrade, reviewRating } = req.body;
 
     const id = parseInt(String(logId), 10);
     if (isNaN(id)) {
@@ -36,10 +38,11 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
     }
 
     const reviewer = req.user!;
-    let target: { supervisorId: number | null; studentId: number } | undefined;
+    let target: { supervisorId: number | null; studentId: number; category?: string | null; customFields?: Record<string, string> | null } | undefined;
 
     if (logType === "case") {
-      [target] = await db.select({ supervisorId: caseLogsTable.supervisorId, studentId: caseLogsTable.studentId })
+      [target] = await db.select({ supervisorId: caseLogsTable.supervisorId, studentId: caseLogsTable.studentId,
+        category: caseLogsTable.category, customFields: caseLogsTable.customFields })
         .from(caseLogsTable).where(eq(caseLogsTable.id, id)).limit(1);
     } else if (logType === "procedure") {
       [target] = await db.select({ supervisorId: procedureLogsTable.supervisorId, studentId: procedureLogsTable.studentId })
@@ -83,6 +86,16 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
         res.status(403).json({ message: "Log not found or not assigned to you" });
         return;
       }
+    }
+
+    // Ownership is settled above, so these checks cannot reveal whether another reviewer's entry exists.
+    const shortCase = logType === "case" && isPsychiatryShortCase(target);
+    // "Met expectations" is the default choice, so a verify without a rating (an older app) means "met".
+    const rating = status === "verified" && shortCase ? reviewRating ?? "met" : reviewRating;
+    const reviewIssue = psychiatryReviewIssue({ status, rating, remark: comments, takesRating: shortCase });
+    if (reviewIssue || (status === "rejected" && reviewRating)) {
+      res.status(400).json({ message: reviewIssue ?? "A returned entry does not take a rating." });
+      return;
     }
 
     let updatedRows: any[] = [];
@@ -141,7 +154,8 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
       .where(and(eq(usersTable.departmentId, reviewer.departmentId!), eq(usersTable.status, "approved")));
 
     if (logType === "case") {
-      updatedRows = await db.update(caseLogsTable).set(updateData).where(and(eq(caseLogsTable.id, id), eq(caseLogsTable.status, "pending"), isNull(caseLogsTable.deletedAt),
+      const caseUpdateData = shortCase ? { ...updateData, reviewRating: status === "verified" ? rating : null } : updateData;
+      updatedRows = await db.update(caseLogsTable).set(caseUpdateData).where(and(eq(caseLogsTable.id, id), eq(caseLogsTable.status, "pending"), isNull(caseLogsTable.deletedAt),
         inArray(caseLogsTable.studentId, departmentStudents), reviewer.role === "professor" ? eq(caseLogsTable.supervisorId, reviewer.id) : undefined)).returning();
     } else if (logType === "procedure") {
       updatedRows = await db.update(procedureLogsTable).set(procedureUpdateData).where(and(eq(procedureLogsTable.id, id), eq(procedureLogsTable.status, "pending"), isNull(procedureLogsTable.deletedAt),
@@ -243,6 +257,10 @@ router.post("/batch-verify", requireAuth, requireRole(["professor", "hod"]), req
         .where(and(inArray(table.id, ids), lookupFilter));
       for (const row of rows) targets.set(keyOf(logType, row.id), row);
     }
+    // Psychiatry short cases take a rating, so each one is verified on its own screen.
+    const caseIds = groups.find((group) => group.logType === "case")?.ids ?? [];
+    const ratedCaseIds = new Set(caseIds.length ? (await db.select({ id: caseLogsTable.id, category: caseLogsTable.category, customFields: caseLogsTable.customFields })
+      .from(caseLogsTable).where(inArray(caseLogsTable.id, caseIds))).filter(isPsychiatryShortCase).map((row) => row.id) : []);
 
     // All or nothing: one entry that is missing or not the caller's rejects the whole batch, with the
     // same status and body whichever of those it is (SEC-34).
@@ -269,10 +287,12 @@ router.post("/batch-verify", requireAuth, requireRole(["professor", "hod"]), req
     await db.transaction(async (tx) => {
       for (const { logType, ids } of groups) {
         if (logType === "procedure" && proceduresNeedReview) continue;
+        const batchIds = logType === "case" ? ids.filter((id) => !ratedCaseIds.has(id)) : ids;
+        if (batchIds.length === 0) continue;
         const { table, tableName, updateFilter } = batchTargets[logType];
         const updateData = { status: "verified" as const, facultyRemarks: null, reviewedBy: reviewer.id, reviewedAt: new Date() };
         const values = logType === "academic" ? { ...updateData, facultyGrade: null } : updateData;
-        const updated = await tx.update(table).set(values).where(and(inArray(table.id, ids), eq(table.status, "pending"), updateFilter,
+        const updated = await tx.update(table).set(values).where(and(inArray(table.id, batchIds), eq(table.status, "pending"), updateFilter,
           inArray(table.studentId, departmentStudents), reviewer.role === "professor" ? eq(table.supervisorId, reviewer.id) : undefined))
           .returning({ id: table.id });
         if (updated.length === 0) continue;
@@ -287,7 +307,7 @@ router.post("/batch-verify", requireAuth, requireRole(["professor", "hod"]), req
     const results = items.map(({ logType, logId }) => ({
       logType,
       logId,
-      outcome: logType === "procedure" && proceduresNeedReview ? "needs_individual_review"
+      outcome: (logType === "procedure" && proceduresNeedReview) || (logType === "case" && ratedCaseIds.has(logId)) ? "needs_individual_review"
         : verified.has(keyOf(logType, logId)) ? "verified" : "not_pending",
     }));
     const notPending = results.filter((result) => result.outcome === "not_pending").length;

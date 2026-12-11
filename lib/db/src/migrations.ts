@@ -44,6 +44,8 @@ export async function applyMigrations(connection: MigrationConnection, adoptExis
   files.push("0057_rotation_procedure_targets.sql");
   files.push("0058_log_client_request_ids.sql");
   files.push("0059_push_subscriptions.sql");
+  files.push("0060_psychiatry_review_rating.sql");
+  files.push("0061_case_logs_review_rating.sql");
   await connection.query("BEGIN");
   try {
     await connection.query("SELECT pg_advisory_xact_lock(hashtext('elogbook-schema-migrations'))");
