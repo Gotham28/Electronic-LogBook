@@ -44,6 +44,7 @@ import { validateAcademicRecord, readAcademicRecord, writeAcademicRecord, academ
 import { getAcademicLogbook } from "../lib/academic-logbook.js";
 import { noUnitChiefMessage, resolveUnitChief } from "../lib/psychiatry-unit-chiefs.js";
 import postingAttachmentsRouter from "./posting-attachments.js";
+import { notifyReviewQueue } from "../lib/push.js";
 
 const router: IRouter = Router();
 router.use(requireAuth, requireRole(["student", "professor", "hod"]), requireDepartment);
@@ -2021,6 +2022,7 @@ router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.obje
       customFields: shortCaseCustomFields ?? normalizedCustomFields,
       status: "pending"
     }).returning();
+    void notifyReviewQueue(effectiveSupervisorId);
     res.status(201).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(inserted)));
   } catch {
     res.status(500).json({ message: "Internal server error" });
@@ -2194,6 +2196,7 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
       customFields: finalCustomFields,
       status: "pending",
     }).returning();
+    void notifyReviewQueue(supervisorIdNum);
     res.status(201).json(inserted);
   } catch (error) {
     res.status(500).json({ message: "Internal server error" });
@@ -2230,6 +2233,7 @@ router.post("/:studentId/academic-logs", requireResidentWriteAccess, validate(z.
       description: record ? writeAcademicRecord(record.trainingYear, record.values, record.notes, section) : description,
       topic, date, presenter: req.body.presenter, status: "pending"
     }).returning();
+    void notifyReviewQueue(supervisorIdNum);
     res.status(201).json(inserted);
   } catch (error) {
     // Never the error object: a failed insert's message carries every bound parameter,
@@ -2274,6 +2278,7 @@ router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(
       paperTitle: paperTitle ?? null, journalName: journalName ?? null, publicationYear: publicationYear ?? null,
       doi: doi ?? null, authorshipPosition: authorshipPosition ?? null, status: "pending"
     }).returning();
+    if (supervisorIdNum !== null) void notifyReviewQueue(supervisorIdNum);
     res.status(201).json(withoutCertificateFileKey(inserted));
   } catch (error) {
     res.status(500).json({ message: "Internal server error" });
@@ -2457,6 +2462,7 @@ router.post("/:studentId/clinical-works", requireResidentWriteAccess, validate(c
       organSystem: organSystem || null, clinicalFindings: clinicalFindings ? clinicalFindings.trim() : null,
       competency: competency || null, status: "pending",
     }).returning();
+    void notifyReviewQueue(supervisorId);
     res.status(201).json(inserted);
   } catch (error: any) {
     req.log.error({ studentId: req.params.studentId, status: 500 }, "Error creating clinical work log");

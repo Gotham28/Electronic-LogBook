@@ -56,7 +56,16 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57);
+    assert.equal((await database.query("SELECT to_regclass('push_subscriptions') AS table_name")).rows[0].table_name, "push_subscriptions");
+    const pushEndpointIndex = await database.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'push_subscriptions' AND indexname = 'push_subscriptions_endpoint_uidx'",
+    );
+    assert.match(pushEndpointIndex.rows[0].indexdef, /^CREATE UNIQUE INDEX .*\(endpoint\)$/);
+    const pushUserForeignKey = await database.query<{ definition: string }>(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'push_subscriptions'::regclass AND contype = 'f'",
+    );
+    assert.deepEqual(pushUserForeignKey.rows.map(({ definition }) => definition), ["FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"]);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");
@@ -151,7 +160,7 @@ test("0047 upgrades the target college display name while leaving other colleges
     const targetBefore = beforeTarget.rows[0];
     assert.equal(targetBefore.name, "Kannur Medical College");
     assert.equal(targetBefore.accepting_registrations, true);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 54);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 55);
 
     const deptBefore = (await database.query<{ id: number; college_id: number }>(
       "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
@@ -202,7 +211,7 @@ test("0047 upgrades the target college display name while leaving other colleges
       [migration47],
     );
     assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57);
   } finally {
     await database.close();
   }
@@ -245,7 +254,7 @@ test("0047 is a no-op when the target college is already renamed, custom-named, 
         [migration47],
       );
       assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56, testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57, testCase.label);
     } finally {
       await database.close();
     }
@@ -377,7 +386,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -516,7 +525,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
 
       await applyMigrations(connection);
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
@@ -926,7 +935,7 @@ test("migration 0051 updates only Kannur real Forensic Medicine config & posting
     await applyMigrations(connection);
     await applyMigrations(connection);
 
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 57);
 
     const { rows: [forensicConfig] } = await database.query<{
       academic_logbook_profile: string | null;

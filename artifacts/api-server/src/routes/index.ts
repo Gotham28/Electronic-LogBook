@@ -26,6 +26,7 @@ import departmentLabelsRouter from "./department-labels.js";
 import psychiatryRouter from "./psychiatry.js";
 import demoRouter from "./demo.js";
 import financeRouter from "./finance.js";
+import pushRouter from "./push.js";
 
 const router: IRouter = Router();
 
@@ -54,6 +55,7 @@ router.use("/appraisals", appraisalsRouter);
 router.use("/monthly-assessments", monthlyAssessmentsRouter);
 router.use("/competency-assessments", competencyAssessmentsRouter);
 router.use("/dean", deanRouter);
+router.use("/push", pushRouter);
 // Mounted before paymentsRouter: paymentsRouter gates every route it owns behind
 // requirePaymentToken (payments.ts:12), which the unauthenticated Razorpay webhook caller can
 // never satisfy. Only POST /webhook is defined here, so every other /payments/* path falls

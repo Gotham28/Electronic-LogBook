@@ -8,6 +8,7 @@ import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
 import { PROCEDURE_ROLE_CODES, redactPsychiatryShortCaseId, resolveProcedureFieldDefinitions } from "@workspace/api-zod";
 
 import { departmentPolicy, reviewRoles } from "../lib/completion-policy.js";
+import { notifyEntryReturned, type PushLogType } from "../lib/push.js";
 
 const router: IRouter = Router();
 
@@ -159,6 +160,18 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
     if (updatedRows.length === 0) {
       res.status(404).json({ message: "Log not found" });
       return;
+    }
+
+    if (status === "rejected") {
+      // target.studentId is a studentsTable.id; the push needs the student's usersTable.id (AGENTS.md sec 4).
+      // The review is already saved, so a failed lookup must not change the response.
+      try {
+        const [owner] = await db.select({ userId: studentsTable.userId }).from(studentsTable)
+          .where(eq(studentsTable.id, target.studentId)).limit(1);
+        if (owner) void notifyEntryReturned(owner.userId, logType as PushLogType, id);
+      } catch {
+        req.log.warn({ logId: id }, "Entry-returned push lookup failed");
+      }
     }
 
     let responseRow = updatedRows[0];
