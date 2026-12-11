@@ -44,9 +44,7 @@ function StatusPill({ status }: { status: string }) {
 function CoverPage({ profile, name, pilot }: { profile: any; name: string; pilot:boolean }) {
   if (!profile) return null;
   const mentorRole = profile.mentorRole === "hod" ? "Head of Department" : profile.mentorRole === "professor" ? "Professor" : "Supervisor";
-  const dateRange = profile.dateOfJoining
-    ? `${new Date(profile.dateOfJoining).toLocaleDateString("en-IN", { month: "long", year: "numeric" })} — Present`
-    : "Present";
+  const joiningDate = profile.dateOfJoining ? formatLogbookDate(profile.dateOfJoining) : null;
   const printedDate = new Date().toLocaleString("en-IN", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
   const [course, setCourse] = React.useState(() => (pilot ? profile.course : localStorage.getItem("logbook_course")) || profile.course || "MD/MS Program");
@@ -99,7 +97,7 @@ function CoverPage({ profile, name, pilot }: { profile: any; name: string; pilot
           <p className="text-sm text-helper font-mono mt-0.5">{profile.registrationNumber}</p>
         )}
         <div className="mt-3 border-t border-line-soft pt-3">
-          <p className="text-xs sm:text-sm text-soft-ink">{dateRange}</p>
+          {joiningDate && <p className="text-xs sm:text-sm text-soft-ink">Date of joining: {joiningDate}</p>}
           {profile.batch && <p className="text-xs text-helper mt-0.5">Batch of {profile.batch}</p>}
         </div>
       </div>
@@ -122,17 +120,47 @@ function CoverPage({ profile, name, pilot }: { profile: any; name: string; pilot
   );
 }
 
-function SectionHeader({ number, title }: { number: string; title: string }) {
+function SectionHeader({ number, title, id }: { number: string; title: string; id?: string }) {
   return (
-    <div className="flex items-baseline gap-3 mb-5 pb-3 border-b-2 border-forest break-after-avoid">
+    <div id={id} className="flex items-baseline gap-3 mb-5 pb-3 border-b-2 border-forest break-after-avoid">
       <span className="text-[11px] font-black uppercase tracking-[0.2em] text-forest">{number}</span>
       <h3 className="text-lg font-bold text-ink">{title}</h3>
     </div>
   );
 }
 
+type PrintableSection = { id: string; title: string; number: string };
+
+function ContentsPage({ sections }: { sections: PrintableSection[] }) {
+  return (
+    <div className="max-w-[900px] mx-auto min-h-[90vh] break-after-page bg-white px-6 py-8 sm:px-10 sm:py-10 text-ink" style={{ fontFamily: "system-ui, sans-serif" }}>
+      <div className="mb-8 border-b-2 border-forest pb-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-forest">Resident Training Record</p>
+        <h2 className="mt-1 text-2xl font-extrabold">Contents</h2>
+      </div>
+      <ol className="space-y-3">
+        {sections.map((section) => (
+          <li key={section.id} className="border-b border-line-soft pb-2">
+            <a href={`#logbook-section-${section.id}`} className="flex items-baseline gap-3 text-sm text-ink no-underline">
+              <span className="w-8 shrink-0 font-black text-forest">{section.number}</span>
+              <span className="font-semibold">{section.title}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function EmptySection() {
   return <p className="text-sm text-helper italic">No records found.</p>;
+}
+
+function postingDurationDays(startDate: string, endDate: string): number | null {
+  const start = Date.parse(`${startDate?.slice(0, 10)}T00:00:00Z`);
+  const end = Date.parse(`${endDate?.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.floor((end - start) / 86_400_000) + 1;
 }
 
 function Th({ children, right }: { children: React.ReactNode; right?: boolean }) {
@@ -265,9 +293,26 @@ export function PrintableLogbook() {
 
   if (!data) return null;
 
-  let sectionCount = 0;
-  const nextSection = () => String(++sectionCount).padStart(2, "0");
   const clinicalNames = new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name]));
+  const academicTitle = academicLogbook?.title || "Academic Activities";
+  const conferenceSectionVisible = features.attendedConferences === true || (data.conferences?.length ?? 0) > 0;
+  const completionTitle = data.review.status === "approved" ? "Final Completion Decision" : "Interim Logbook Record";
+  const printableSections = [
+    ...(!features.hidePostings ? [{ id: "postings", title: "Postings & Rotations" }] : []),
+    ...(!features.hideCaseLogs ? [{ id: "cases", title: "Clinical Case Logs" }] : []),
+    ...(!features.hideProcedureLogs ? [{ id: "procedures", title: "Procedure Logs" }] : []),
+    ...(features.clinicalWorks ? [{ id: "clinical-work", title: "Clinical Work" }] : []),
+    { id: "academics", title: academicTitle },
+    ...(conferenceSectionVisible ? [{ id: "conferences", title: "Conferences, CME & Workshops" }] : []),
+    { id: "assessments", title: "Assessments" },
+    { id: "certifications", title: "Certifications" },
+    { id: "thesis", title: "Thesis" },
+    { id: "monthly-evaluations", title: "Monthly Evaluations" },
+    { id: "quarterly-appraisals", title: "Quarterly Appraisals" },
+    { id: "completion-review", title: completionTitle },
+  ].map((section, index) => ({ ...section, number: String(index + 1).padStart(2, "0") }));
+  const sectionNumber = (id: string) => printableSections.find((section) => section.id === id)?.number ?? "";
+  const sectionAnchor = (id: string) => "logbook-section-" + id;
 
   const regNumber = data?.profile?.registrationNumber ?? "—";
   const department = data?.profile?.department ?? "—";
@@ -302,6 +347,7 @@ export function PrintableLogbook() {
       `}</style>
 
       <CoverPage pilot={data.pilot} profile={data.profile} name={user?.name ?? "—"} />
+      <ContentsPage sections={printableSections} />
 
       {/* Main document */}
       <div ref={documentRef} className="bg-white px-4 py-8 sm:px-10 sm:py-10 max-w-[900px] mx-auto text-ink" style={{ fontFamily: "system-ui, sans-serif" }}>
@@ -347,12 +393,12 @@ export function PrintableLogbook() {
 
         {/* ── 1. Postings ───────────────────────────────── */}
         {!features.hidePostings && <div className="mb-12 no-break">
-          <SectionHeader number={nextSection()} title="Postings & Rotations" />
+          <SectionHeader id={sectionAnchor("postings")} number={sectionNumber("postings")} title="Postings & Rotations" />
           {(() => { const rows = data.postings.filter((p: any) => p.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <>
               <table data-mobile="cards" className="w-full border-collapse">
                 <thead><tr>
-                  <Th>{label("postings.printColumn")}</Th><Th>Start</Th><Th>End</Th><Th>Supervisor</Th><Th>Status</Th>
+                  <Th>{label("postings.printColumn")}</Th><Th>Start</Th><Th>End</Th><Th right>Total Days</Th><Th>Supervisor</Th><Th>Status</Th>
                 </tr></thead>
                 <tbody>
                   {rows.map((p: any, i: number) => (
@@ -360,6 +406,7 @@ export function PrintableLogbook() {
                       <Td><span className="font-semibold">{p.ward}</span></Td>
                       <Td>{formatLogbookDate(p.startDate)}</Td>
                       <Td>{formatLogbookDate(p.endDate)}</Td>
+                      <Td right>{postingDurationDays(p.startDate, p.endDate) ?? "-"}</Td>
                       <Td>{p.supervisorName ?? "—"}</Td>
                       <Td><StatusPill status={p.status ?? "pending"} /></Td>
                     </tr>
@@ -373,7 +420,7 @@ export function PrintableLogbook() {
 
         {/* ── Case Logs ─────────────────────────────────── */}
         {!features.hideCaseLogs && <div className="mb-12 break-before-page">
-          <SectionHeader number={nextSection()} title="Clinical Case Logs" />
+          <SectionHeader id={sectionAnchor("cases")} number={sectionNumber("cases")} title="Clinical Case Logs" />
           {(() => { const rows = data.cases.filter((c: any) => c.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <>
               <table data-mobile="cards" className="w-full border-collapse">
@@ -419,14 +466,14 @@ export function PrintableLogbook() {
 
         {/* ── Procedure Logs ────────────────────────────── */}
         {!features.hideProcedureLogs && <div className="mb-12 break-before-page">
-          <SectionHeader number={nextSection()} title="Procedure Logs" />
+          <SectionHeader id={sectionAnchor("procedures")} number={sectionNumber("procedures")} title="Procedure Logs" />
           {(() => { const rows = data.procs.filter((p: any) => p.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <>
               <table data-mobile="cards" className="w-full border-collapse">
                 <thead><tr>
                   <Th>#</Th><Th>Date</Th><Th>Procedure</Th><Th>Group</Th>
                   {!hideUhid && <Th>{label("caseLog.caseId")}</Th>}
-                  <Th>Competency</Th><Th>Verified Level</Th><Th>Status</Th>
+                  <Th>Resident-Declared Level</Th><Th>Faculty-Confirmed Level</Th><Th>Status</Th>
                 </tr></thead>
                 <tbody>
                   {rows.map((p: any, i: number) => (
@@ -454,7 +501,7 @@ export function PrintableLogbook() {
 
         {/* ── Clinical Works ────────────────────────────── */}
         {features.clinicalWorks && <div className="mb-12 break-before-page">
-          <SectionHeader number={nextSection()} title="Clinical Work" />
+          <SectionHeader id={sectionAnchor("clinical-work")} number={sectionNumber("clinical-work")} title="Clinical Work" />
           {(() => { const rows = data.clinicalWorks.filter((c: any) => c.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <>
               <table data-mobile="cards" className="w-full border-collapse">
@@ -491,39 +538,92 @@ export function PrintableLogbook() {
 
         {/* ── 4. Academic Activities ────────────────────── */}
         <div className="mb-12 break-before-page">
-          <SectionHeader number={nextSection()} title={academicLogbook?.title || "Academic Activities"} />
-          {(() => { const rows = data.academics.filter((a: any) => a.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
+          <SectionHeader id={sectionAnchor("academics")} number={sectionNumber("academics")} title={academicTitle} />
+          {(() => {
+            const rows = data.academics.filter((a: any) => a.status !== "rejected");
+            if (rows.length === 0) return <EmptySection />;
+            const grouped = new Map<string, any[]>();
+            for (const row of rows) {
+              const activityType = String(row.activityType ?? row.type ?? "Other");
+              grouped.set(activityType, [...(grouped.get(activityType) ?? []), row]);
+            }
+            const activityOrder = new Map((academicLogbook?.sections ?? []).map((section, index) => [section.value, index]));
+            const groups = [...grouped.entries()].map(([activityType, activities]) => ({
+              activityType,
+              title: academicSectionName(academicLogbook, activityType).replace(/_/g, " "),
+              rows: activities.sort((a, b) => String(a.date ?? "").localeCompare(String(b.date ?? ""))),
+            })).sort((a, b) => (activityOrder.get(a.activityType) ?? Number.MAX_SAFE_INTEGER)
+              - (activityOrder.get(b.activityType) ?? Number.MAX_SAFE_INTEGER) || a.title.localeCompare(b.title));
+            return (
             <>
               <table data-mobile="cards" className="w-full border-collapse">
                 <thead><tr>
-                  <Th>#</Th><Th>Date</Th><Th>Activity</Th><Th>Topic / Title</Th><Th>Supervisor</Th><Th>Grade</Th><Th>Status</Th>
+                  <Th>#</Th><Th>Date</Th><Th>Topic / Title</Th><Th>Supervisor</Th><Th>Grade</Th><Th>Status</Th>
                 </tr></thead>
                 <tbody>
-                  {rows.map((a: any, i: number) => (
-                    <tr key={a.id} className={i % 2 === 0 ? "" : "bg-mist"}>
-                      <Td muted>{rows.length - i}</Td>
-                      <Td>{formatLogbookDate(a.date)}</Td>
-                      <Td>{academicSectionName(academicLogbook, a.activityType ?? a.type ?? "—").replace(/_/g, " ")}</Td>
-                      <Td><span className="font-medium">{a.topic ?? "—"}</span></Td>
-                      <Td muted={!a.supervisorName}>{a.supervisorName || "—"}</Td>
-                      <Td muted={!a.facultyGrade}>{a.facultyGrade || "—"}</Td>
-                      <Td><StatusPill status={a.status ?? "pending"} /></Td>
-                    </tr>
+                  {groups.map((group) => (
+                    <React.Fragment key={group.activityType}>
+                      <tr><td colSpan={6} className="border-b border-line-soft bg-mist px-3 py-2 text-xs font-bold text-forest">{group.title}</td></tr>
+                      {group.rows.map((a: any) => {
+                        const rowIndex = rows.findIndex((row: any) => row.id === a.id);
+                        return (
+                          <tr key={a.id} className={rowIndex % 2 === 0 ? "" : "bg-mist"}>
+                            <Td muted>{rows.length - rowIndex}</Td>
+                            <Td>{formatLogbookDate(a.date)}</Td>
+                            <Td><span className="font-medium">{a.topic ?? "-"}</span></Td>
+                            <Td muted={!a.supervisorName}>{a.supervisorName || "-"}</Td>
+                            <Td muted={!a.facultyGrade}>{a.facultyGrade || "-"}</Td>
+                            <Td><StatusPill status={a.status ?? "pending"} /></Td>
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
               <div className="mt-6 space-y-6">
-                {rows.filter((row: any) => readAcademicRecord(row.description)).sort((a: any, b: any) =>
-                  readAcademicRecord(a.description)!.trainingYear - readAcademicRecord(b.description)!.trainingYear
-                  || a.activityType.localeCompare(b.activityType) || a.date.localeCompare(b.date)).map((row: any) => (
-                  <article key={row.id}>
-                    <h4 className="font-semibold text-ink">{academicSectionName(academicLogbook, row.activityType)} · {formatLogbookDate(row.date)}</h4>
-                    <p className="mt-1 whitespace-pre-wrap text-sm">{row.topic}</p>
-                    <AcademicRecordDetails activityType={row.activityType} description={row.description} presentationType={row.presentationType} />
-                    <p className="mt-2 text-xs">Reviewing faculty: {row.supervisorName || "—"} · Status: {row.status}</p>
-                    {row.facultyRemarks && <p className="mt-1 whitespace-pre-wrap text-xs">Faculty remarks: {row.facultyRemarks}</p>}
-                  </article>
-                ))}
+                {groups.map((group) => {
+                  const reflectionGroup = group.title.trim().toLowerCase() === "reflective practice";
+                  const renderDetails = (row: any) => (
+                    <article key={row.id} className="border-l-2 border-line-soft pl-3">
+                      <h5 className="font-semibold text-ink">{formatLogbookDate(row.date)} · {row.topic || "-"}</h5>
+                      <AcademicRecordDetails activityType={group.activityType} description={row.description} presentationType={row.presentationType} />
+                      <p className="mt-2 text-xs">Reviewing faculty: {row.supervisorName || "-"} · Status: {row.status}</p>
+                      {row.facultyRemarks && <p className="mt-1 whitespace-pre-wrap text-xs">Faculty remarks: {row.facultyRemarks}</p>}
+                    </article>
+                  );
+                  if (!reflectionGroup) {
+                    const detailRows = group.rows.filter((row: any) => row.description || row.presentationType || row.facultyRemarks);
+                    return detailRows.length ? (
+                      <section key={group.activityType} className="space-y-3">
+                        <h4 className="text-sm font-bold text-forest">{group.title}</h4>
+                        <div className="space-y-4">{detailRows.map(renderDetails)}</div>
+                      </section>
+                    ) : null;
+                  }
+                  const yearRows = [1, 2, 3].map((year) => ({
+                    year,
+                    rows: group.rows.filter((row: any) => readAcademicRecord(row.description)?.trainingYear === year),
+                  }));
+                  const unassignedRows = group.rows.filter((row: any) => !readAcademicRecord(row.description));
+                  return (
+                    <section key={group.activityType} className="space-y-4">
+                      <h4 className="text-sm font-bold text-forest">{group.title}</h4>
+                      {yearRows.map(({ year, rows: yearItems }) => (
+                        <section key={year} className="space-y-3">
+                          <h5 className="text-xs font-bold uppercase tracking-wide text-ink">Year {year}</h5>
+                          {yearItems.length ? <div className="space-y-4">{yearItems.map(renderDetails)}</div> : <EmptySection />}
+                        </section>
+                      ))}
+                      {unassignedRows.length > 0 && (
+                        <section className="space-y-3">
+                          <h5 className="text-xs font-semibold text-helper">Training year not recorded</h5>
+                          <div className="space-y-4">{unassignedRows.map(renderDetails)}</div>
+                        </section>
+                      )}
+                    </section>
+                  );
+                })}
               </div>
               <AggregateSummary rows={data.academics} label="Academic Activities" />
             </>
@@ -531,8 +631,41 @@ export function PrintableLogbook() {
         </div>
 
         {/* ── 5. Assessments ───────────────────────────── */}
+        {conferenceSectionVisible && (
+          <div className="mb-12 break-before-page">
+            <SectionHeader id={sectionAnchor("conferences")} number={sectionNumber("conferences")} title="Conferences, CME & Workshops" />
+            {(() => {
+              const rows = (data.conferences ?? []).filter((row: any) => row.status !== "rejected");
+              return rows.length === 0 ? <EmptySection /> : (
+                <>
+                  <table data-mobile="cards" className="w-full border-collapse">
+                    <thead><tr>
+                      <Th>#</Th><Th>Date</Th><Th>Event</Th><Th>Level</Th><Th>Category</Th><Th>Participation</Th><Th>Location</Th><Th>Supervisor</Th><Th>Status</Th>
+                    </tr></thead>
+                    <tbody>
+                      {rows.map((row: any, index: number) => (
+                        <tr key={row.id} className={index % 2 === 0 ? "" : "bg-mist"}>
+                          <Td muted>{rows.length - index}</Td>
+                          <Td>{formatLogbookDate(row.date)}</Td>
+                          <Td><span className="font-medium">{row.conferenceName}</span><div className="text-[10px] text-helper">{row.conferenceType === "cme" ? "CME" : row.conferenceType === "workshop" ? "Workshop" : "Conference"}</div></Td>
+                          <Td muted={!row.level}>{row.level || "-"}</Td>
+                          <Td muted={!row.category}>{row.category || "-"}</Td>
+                          <Td>{row.role === "presented" ? "Presented" : "Attended"}</Td>
+                          <Td muted={!row.location}>{row.location || "-"}</Td>
+                          <Td muted={!row.supervisorName}>{row.supervisorName || "-"}</Td>
+                          <Td><StatusPill status={row.status ?? "pending"} /></Td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <AggregateSummary rows={data.conferences} label="Conference records" />
+                </>
+              );
+            })()}
+          </div>
+        )}
         <div className="mb-12 no-break">
-          <SectionHeader number={nextSection()} title="Assessments" />
+          <SectionHeader id={sectionAnchor("assessments")} number={sectionNumber("assessments")} title="Assessments" />
           {data.assessments.length === 0 ? <EmptySection /> : (
             <table data-mobile="cards" className="w-full border-collapse">
               <thead><tr>
@@ -555,7 +688,7 @@ export function PrintableLogbook() {
 
         {/* ── 6. Certifications ────────────────────────── */}
         <div className="mb-12 no-break">
-          <SectionHeader number={nextSection()} title="Certifications" />
+          <SectionHeader id={sectionAnchor("certifications")} number={sectionNumber("certifications")} title="Certifications" />
           {(() => { const rows = data.certifications.filter((c: any) => c.status !== "rejected"); return rows.length === 0 ? <EmptySection /> : (
             <table data-mobile="cards" className="w-full border-collapse">
               <thead><tr>
@@ -578,7 +711,7 @@ export function PrintableLogbook() {
 
         {/* ── 8. Thesis ────────────────────────────────── */}
         <div className="mb-16 no-break">
-          <SectionHeader number={nextSection()} title="Thesis" />
+          <SectionHeader id={sectionAnchor("thesis")} number={sectionNumber("thesis")} title="Thesis" />
           {!data.thesis ? <EmptySection /> : (
             <div className="rounded-xl border border-line-soft overflow-hidden">
               {[
@@ -602,24 +735,21 @@ export function PrintableLogbook() {
         </div>
 
         {/* ── 9. Monthly Evaluations or Quarterly Appraisals ────────────────────── */}
-        {features.monthlyAssessment ? (
-          <section className="mb-16">
-            <SectionHeader number={nextSection()} title="Monthly Evaluations" />
-            {(data.monthlyAssessments ?? []).length === 0 ? (
-              <EmptySection />
-            ) : (
-              <MonthlyAssessmentMatrix assessments={data.monthlyAssessments} printable />
-            )}
-          </section>
-        ) : (
-          <section className="mb-16">
-            <SectionHeader number={nextSection()} title="Quarterly Appraisals" />
-            {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
-              <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
-          </section>
-        )}
+        <section className="mb-16 break-before-page">
+          <SectionHeader id={sectionAnchor("monthly-evaluations")} number={sectionNumber("monthly-evaluations")} title="Monthly Evaluations" />
+          {(data.monthlyAssessments ?? []).length === 0 ? (
+            <EmptySection />
+          ) : (
+            <MonthlyAssessmentMatrix assessments={data.monthlyAssessments} printable />
+          )}
+        </section>
+        <section className="mb-16 break-before-page">
+          <SectionHeader id={sectionAnchor("quarterly-appraisals")} number={sectionNumber("quarterly-appraisals")} title="Quarterly Appraisals" />
+          {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
+            <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
+        </section>
         <section className="break-before-page rounded-xl border border-line-soft bg-white p-6">
-          <h2 className="text-xl font-semibold text-ink">{data.review.status === "approved" ? "Final completion decision" : "Interim Logbook Record"}</h2>
+          <SectionHeader id={sectionAnchor("completion-review")} number={sectionNumber("completion-review")} title={completionTitle} />
           <p className="mt-2 font-medium">Status: {data.review.status}</p>
           {data.review.currentDecision && <p>Decision recorded by user {data.review.currentDecision.signerId} on {formatLogbookDate(data.review.currentDecision.decidedAt)} · Policy version {data.review.version}</p>}
           {data.review.gaps?.map((gap: string) => <p key={gap} className="mt-2">{gap}</p>)}

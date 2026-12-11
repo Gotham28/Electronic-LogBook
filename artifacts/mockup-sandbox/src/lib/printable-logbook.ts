@@ -36,7 +36,7 @@ export async function loadPrintableRecord(id: number, demo: boolean, get: (path:
     const validApproval = review?.status !== "approved" || (review.configured && review.gaps?.length === 0 &&
       signed?.outcome === "approved" && Number.isInteger(signed.signerId) && Number.isFinite(Date.parse(signed.decidedAt)) &&
       Number.isInteger(review.version));
-    const sections = [logsBundle?.caseLogs, logsBundle?.procedureLogs, logsBundle?.academicLogs, logsBundle?.clinicalWorkLogs,
+    const sections = [logsBundle?.caseLogs, logsBundle?.procedureLogs, logsBundle?.academicLogs, logsBundle?.conferenceLogs, logsBundle?.clinicalWorkLogs,
       postings?.data ?? postings, assessments?.data ?? assessments, certRes];
     if (!consistent || !validReview || !validApproval || !logsBundle?.profile || !sections.every(Array.isArray) ||
         !thesisRes || !Object.hasOwn(thesisRes,"data")) {
@@ -55,6 +55,7 @@ export async function loadPrintableRecord(id: number, demo: boolean, get: (path:
     procs: logsBundle.procedureLogs || [],
     clinicalWorks: logsBundle.clinicalWorkLogs || [],
     academics: logsBundle.academicLogs || [],
+    conferences: logsBundle.conferenceLogs || [],
     postings: Array.isArray(postings) ? postings : postings?.data || [],
     assessments: Array.isArray(assessments) ? assessments : assessments?.data || [],
     thesis: thesisRes.data || null,
