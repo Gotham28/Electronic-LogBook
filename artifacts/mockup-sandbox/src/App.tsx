@@ -48,7 +48,7 @@ import { toast } from "sonner";
 
 import { modules as discoveredModules } from "./.generated/mockup-components";
 
-const PsychiatryWorkspace = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryWorkspace })));
+const PsychiatryStudentPages = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryStudentPages })));
 const PsychiatryReviewPage = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryReviewPage })));
 
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
@@ -509,6 +509,8 @@ function App() {
           <Route path="/thesis" component={ThesisPage} />
           <Route path="/certifications" component={CertificationsPage} />
           <Route path="/awards" component={AwardsPage} />
+          <Route path="/psychiatry">{() => <Redirect to="/" replace />}</Route>
+          <Route path="/psychiatry/*">{() => <FeatureGate requires="psychiatryWorkspace"><Suspense fallback={<p role="status" className="p-6 text-sm text-helper">Loading your Psychiatry logbook…</p>}><PsychiatryStudentPages /></Suspense></FeatureGate>}</Route>
           <Route>{() => <Dashboard />}</Route>
         </Switch>
       )}
@@ -567,19 +569,9 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, childr
   const { config } = useDepartment();
   const [location, setLocation] = useLocation();
   if (location === "/leave-approvals") return <Redirect to="/" replace />;
-  const psychiatryPath = location === "/" || location === "/dashboard" || location === "/psychiatry" || location.startsWith("/psychiatry/");
   if (activeRole === "Student" && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
-    if (psychiatryPath) {
-      return (
-        <MochiErrorBoundary scope="workspace" resetKey={location} onNavigateHome={() => setLocation("/")}>
-          <Suspense fallback={<p role="status" className="p-6 text-sm text-helper">Loading your Psychiatry logbook…</p>}>
-            <PsychiatryWorkspace onSignOut={onSignOut} accessNotice={accessNotice} demoBanner={demo ? <DemoBanner /> : undefined} />
-          </Suspense>
-        </MochiErrorBoundary>
-      );
-    }
   }
   if (location === "/print" && activeRole === "Student") {
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;

@@ -33,6 +33,8 @@ import { openArogya } from "@/lib/arogya-context";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
 
+const PsychiatryHomeSection = React.lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryHomeSection })));
+
 type ProgressGap = { label: string; verified: number; target: number };
 type ProgressGapsState = { userId: number; gaps: ProgressGap[] } | { userId: number; error: string };
 
@@ -40,6 +42,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const { config: departmentConfig, clinicalWorkCategories, clinicalWorkSubtypes, label } = useDepartment();
   const deptConfig = departmentConfig;
   const features = deptConfig?.enabledFeatures ?? {};
+  const showPsychiatryHome = mobileView === "home" && features.psychiatryWorkspace === true;
   const user = useCurrentUser();
   const [logs, setLogs] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -86,7 +89,49 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     return () => { active = false; };
   }, [user?.id, progressRetry, departmentConfig]);
 
+  function renderDashboard(content?: React.ReactNode) {
+    return (
+      <div className={`mobile-dashboard mobile-dashboard-${mobileView} section-spacing pb-12`}>
+        {heading}
+        {showPsychiatryHome && (
+          <React.Suspense fallback={<p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>}>
+            <PsychiatryHomeSection />
+          </React.Suspense>
+        )}
+        {content}
+      </div>
+    );
+  }
+
+  const heading = (
+      <div className="mobile-dashboard-heading md:hidden print:hidden">
+        <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
+        <div className="mt-1 flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button asChild variant="ghost" size="sm" className="text-forest"><Link href={mobileView === "progress" ? "/" : "/profile"}>{mobileView === "progress" ? "Home" : "My profile"}<ArrowRight className="h-4 w-4" /></Link></Button>
+            {!isDemoMode() && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                data-dashboard-mochi
+                aria-label="Open Mochi assistant"
+                aria-haspopup="dialog"
+                className="size-11 shrink-0 rounded-full bg-white"
+                onClick={() => openArogya()}
+              >
+                <ArogyaCharacter state="resting" initialState="resting" size={28} closeUp decorative />
+              </Button>
+            )}
+          </div>
+        </div>
+        {mobileView === "home" && <Button className="mobile-dashboard-add mt-4 w-full justify-between rounded-xl" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}>Add to your logbook<ArrowRight className="h-4 w-4" /></Button>}
+      </div>
+  );
+
   if (isLoading) {
+    if (showPsychiatryHome) return renderDashboard();
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4">
         <Loader2 className="h-8 w-8 animate-spin text-forest" />
@@ -96,18 +141,19 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   }
 
   if (error) {
-    return (
+    const dashboardError = (
       <MochiFetchError
-        title="Unable to load your logbook"
+        title={showPsychiatryHome ? "Unable to load dashboard data" : "Unable to load your logbook"}
         message={error}
         onRetry={fetchDashboardData}
         retrying={isLoading}
         scope="dashboard"
       />
     );
+    return showPsychiatryHome ? renderDashboard(dashboardError) : dashboardError;
   }
 
-  if (!logs) return null;
+  if (!logs) return showPsychiatryHome ? renderDashboard() : null;
 
   // The HOD's per-category minimums, summed the same way the server sums them for completion.
   const clinicalTarget = clinicalWorkCategories.filter((item) => item.period === "total").reduce((sum, item) => sum + item.required, 0);
@@ -176,32 +222,8 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const categoryGaps = hasSubCategories ? allGaps.filter((g) => !g.label.includes(":")) : [];
   const procedureGaps = hasSubCategories ? allGaps.filter((g) => g.label.includes(":")) : allGaps;
 
-  return (
-    <div className={`mobile-dashboard mobile-dashboard-${mobileView} section-spacing pb-12`}>
-      <div className="mobile-dashboard-heading md:hidden print:hidden">
-        <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
-        <div className="mt-1 flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button asChild variant="ghost" size="sm" className="text-forest"><Link href={mobileView === "progress" ? "/" : "/profile"}>{mobileView === "progress" ? "Home" : "My profile"}<ArrowRight className="h-4 w-4" /></Link></Button>
-            {!isDemoMode() && (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                data-dashboard-mochi
-                aria-label="Open Mochi assistant"
-                aria-haspopup="dialog"
-                className="size-11 shrink-0 rounded-full bg-white"
-                onClick={() => openArogya()}
-              >
-                <ArogyaCharacter state="resting" initialState="resting" size={28} closeUp decorative />
-              </Button>
-            )}
-          </div>
-        </div>
-        {mobileView === "home" && <Button className="mobile-dashboard-add mt-4 w-full justify-between rounded-xl" onClick={() => window.dispatchEvent(new Event(MOBILE_ADD_LOG_EVENT))}>Add to your logbook<ArrowRight className="h-4 w-4" /></Button>}
-      </div>
+  return renderDashboard(
+    <>
       {mobileView === "home" && (
         <HomeSummary
           targets={configured}
@@ -576,7 +598,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </CardContent>
         </Card>
       )}
-    </div>
+    </>
   );
 }
 
