@@ -6,7 +6,8 @@ import { apiGet, apiPost, apiDelete, apiPatch } from "@/lib/apiClient";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { getCurrentLogCreateScope, isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { takeRelog } from "@/lib/quick-relog";
 import { Badge } from "@/components/ui/badge";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { Button } from "@/components/ui/button";
@@ -152,6 +153,8 @@ export function ProcedureLogsPage() {
 
   useLogCreateIntent(["procedure"], () => {
     resetCreateForm();
+    const relog = takeRelog("procedure", getCurrentLogCreateScope());
+    if (relog) setForm({ ...createInitialForm(), ...relog });
     setOpen(true);
   }, {
     targetPath: "/procedures",

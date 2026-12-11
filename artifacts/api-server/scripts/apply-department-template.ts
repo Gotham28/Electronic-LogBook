@@ -56,6 +56,9 @@ try {
   console.log(`${result.applied ? "APPLIED" : "DRY RUN (nothing saved; add --apply to save)"} for "${departmentLabel}" (id ${departmentId})`);
   console.log(`Feature flags before: ${JSON.stringify(result.featuresBefore)}`);
   console.log(`Feature flags after:  ${JSON.stringify(result.featuresAfter)}`);
+  if (result.academicLogbookProfile) {
+    console.log(`Academic logbook profile: ${result.academicLogbookProfile.before ?? "none"} → ${result.academicLogbookProfile.after ?? "none"}`);
+  }
   console.log(`Catalog rows added: ${result.catalogAdded}, already present: ${result.catalogAlreadyPresent}`);
   console.log(`Posting schedule rows written: ${result.scheduleRowsWritten}`);
   if (result.layoutAdded) {

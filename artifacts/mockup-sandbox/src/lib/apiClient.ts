@@ -457,8 +457,10 @@ export type OwnProfile = {
   };
   student: null | {
     id: number; registrationNumber: string | null; kuhsId: string; batch: string | null; dateOfJoining: string | null;
+    councilRegistrationNumber?: string | null; contactPhone?: string | null; coGuideId?: number | null; coGuideName?: string | null;
+    declarationAcceptedAt?: string | null; declarationText?: string | null;
   };
-  capabilities: { canEditName: boolean; readOnlyReason: "impersonation" | "demo" | null };
+  capabilities: { canEditName: boolean; readOnlyReason: "impersonation" | "demo" | null; extendedStudentProfile?: boolean };
 };
 
 export type OwnNameHistoryItem = {
@@ -487,6 +489,16 @@ export function updateOwnDateOfJoining(dateOfJoining: string): Promise<{
   changed: boolean; profile: OwnProfile;
 }> {
   return apiPatch("/api/profile/date-of-joining", { dateOfJoining });
+}
+export function updateOwnExtendedProfile(data: { councilRegistrationNumber?: string | null; contactPhone?: string | null }): Promise<{
+  changed: boolean; profile: OwnProfile;
+}> {
+  return apiPatch("/api/profile/extended", data);
+}
+export function acceptStudentDeclaration(): Promise<{
+  changed: boolean; profile: OwnProfile;
+}> {
+  return apiPost("/api/profile/declaration", { accepted: true });
 }
 export function getOwnNameHistory(cursor?: string): Promise<{ items: OwnNameHistoryItem[]; hasMore: boolean; nextCursor: string | null }> {
   return apiGet("/api/profile/name-history" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));

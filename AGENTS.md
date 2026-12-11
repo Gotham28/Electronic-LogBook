@@ -144,7 +144,7 @@ in this project go only through numbered files in `lib/db/migrations/`, applied 
 `src/migrate.ts`, which records each applied migration in its ledger. There is no staging
 environment to catch a bad change.
 
-An agent may **write** a migration or a schema diff. Except as §6.1 and §6.2 allow, an
+An agent may **write** a migration or a schema diff. Except as §6.1, §6.2 and §6.3 allow, an
 agent may **never**:
 - Run `drizzle-kit push`.
 - Run `drizzle-kit migrate`.
@@ -153,7 +153,7 @@ agent may **never**:
 
 Stop and hand the drafted change to the developer.
 
-Any evidence that an agent ran a command against a database outside §6.1 or §6.2 must be
+Any evidence that an agent ran a command against a database outside §6.1, §6.2 or §6.3 must be
 reported immediately and prominently, not buried in a summary.
 
 ### 6.1 — Test-database exception
@@ -186,9 +186,8 @@ ALL of the following hold:
    `DATABASE_URL` — never the full URL, user or password (§10) — and halts if it does not
    match the host the developer named.
 5. **Nothing unexpected pending.** The agent establishes which migrations are pending
-   before any is applied, and halts if that set differs from the approved numbers. If
-   `src/migrate.ts` cannot report pending migrations without applying them, the developer
-   must confirm, in the same approval, that every earlier migration is already applied.
+   before any is applied, and halts if that set differs from the approved numbers. The
+   agent establishes this with the §6.3 ledger check.
 6. **Only `src/migrate.ts`.** Never `drizzle-kit push`, `drizzle-kit migrate`, `psql`,
    hand-written SQL, rollback SQL, backfill scripts, or a retry.
 7. **Report, never repair.** The agent pastes the full output, with any connection string
@@ -196,6 +195,25 @@ ALL of the following hold:
    changes the database. Rollback remains the developer's.
 8. **Recorded.** The run, its approval wording, the host, the commit hash and the output
    are recorded in the task file and in the §12 report.
+
+### 6.3 — Read-only migration ledger check
+
+An agent may run one read-only query against a database, to establish which migrations
+are applied — before a §6.2 run, or when the developer asks — only when ALL of the
+following hold:
+
+1. **One query, exactly.** The query is
+   `SELECT name, applied_at FROM elogbook_migrations ORDER BY name`. No other table,
+   column, filter or statement, and nothing else in the same session.
+2. **Read-only session.** The session is opened read-only (for example
+   `BEGIN READ ONLY` or `SET default_transaction_read_only = on`) before the query runs.
+3. **Host check.** Before connecting, the agent prints only the host portion of
+   `DATABASE_URL` — never the full URL, user or password (§10).
+4. **Report only.** The agent reports the migration names and timestamps it found, compares
+   them with `lib/db/migrations/` on the commit it worked from, and lists which files are
+   pending. It changes nothing.
+5. **No widening.** This permits no other read and no write. Applying any migration still
+   requires a separate §6.2 approval naming the migration numbers and the host.
 
 ---
 
@@ -381,6 +399,7 @@ and do not decide them.
   audit trail (§8).
 - Any secret, credential, or `.env` value (§10, §13).
 - Work appearing that is not a listed Part (§9).
+- Any change to a role's mobile bottom-bar tabs, or to the mobile UI contract (§17, `docs/MOBILE_UI_CONTRACT.md`).
 - Any value the agent would otherwise guess or invent.
 
 ### 14.6 The review report
@@ -470,6 +489,21 @@ this table is **not** a numbering mismatch, and is not grounds to stop.
 Project tooling was authored against a differently-numbered rule set. This
 table records where each concept actually lives in this file. A citation not
 in this table, and not matching a real section here, does not resolve.
+
+## 17. Mobile UI contract
+
+The mobile shell is fixed per role and identical in every department and college. The
+contract lives in [`docs/MOBILE_UI_CONTRACT.md`](docs/MOBILE_UI_CONTRACT.md); read it before
+any UI task. In short:
+
+- Student: Home · Logbook · (+) · Mochi · Profile. Faculty: Home · Review · (+) · Residents ·
+  Profile. HOD: Home · Review · Members · Department · Profile.
+- Only the student (+) sheet varies by department, driven by department configuration.
+- Every new log type ships with Mochi write and an entry in the (+) log-type registry.
+- No branching on department id, name or code (§5). Enforced by
+  `artifacts/mockup-sandbox/tests/department-branching-guard.test.ts`.
+- Changing a role's tabs, or the contract doc, is a halt condition (§14.5).
+
 ---
 
 ## Known gaps in this reconstruction

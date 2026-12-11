@@ -16,10 +16,12 @@ import type { DepartmentConfig } from "../src/lib/department-context.tsx";
 import { profileNavigation } from "../src/lib/academic-navigation.ts";
 import {
   LOG_TYPE_ROUTE_ACTIONS,
+  logTypeCreateHref,
   studentLogTypes,
   type LogTypeIcon,
   type LogTypeNavigationEntry,
 } from "../src/lib/log-types.ts";
+import { psychiatryStudentNavigation } from "../src/lib/psychiatry-navigation.ts";
 
 function makeConfig(enabledFeatures: Record<string, boolean> = {}): DepartmentConfig {
   return {
@@ -243,4 +245,84 @@ test("studentLogTypes is pure and does not mutate input arrays or config", () =>
   assert.notEqual(first, second);
   assert.deepEqual(navigation, navSnapshot);
   assert.deepEqual(academics, academicsSnapshot);
+});
+
+// Short cases first, then the order of `psychiatryNavigation`, with "psy" expanded into its three pages.
+const PSYCHIATRY_KEYS = [
+  "short-cases", "opd", "ward", "long", "cl", "emer", "psy-intervention", "psy-assessment", "psy-month", "comm", "proc",
+  "a_cp", "a_sem", "a_jc", "a_ug", "a_intern", "a_cme", "thesis", "research", "ach", "rem",
+];
+
+function psychiatryItems() {
+  const navigation: LogTypeNavigationEntry[] = [
+    { title: "Dashboard", href: "/", icon: LayoutDashboard },
+    { title: "Case Logs", href: "/cases", icon: FileText },
+    { title: "Procedure Logs", href: "/procedures", icon: Stethoscope },
+    { title: "Academic Activities", href: "/academics", icon: GraduationCap },
+  ];
+  return studentLogTypes({
+    config: makeConfig({ psychiatryWorkspace: true }),
+    navigation,
+    academics: [{ value: "Seminar" }],
+  });
+}
+
+test("psychiatry flag replaces core items with the 21 Psychiatry entry types", () => {
+  const items = psychiatryItems();
+
+  assert.equal(items.length, 21);
+  assert.deepEqual(items.map((item) => item.id), PSYCHIATRY_KEYS.map((key) => `psychiatry:${key}`));
+  for (const item of items) {
+    assert.equal(item.source, "psychiatry");
+    assert.equal(item.action, "psychiatry-entry");
+    assert.equal(item.createHref, `${item.href}/new`);
+    assert.equal(item.fieldSchema, null);
+    assert.equal(`psychiatry:${item.psychiatrySection}`, item.id);
+  }
+  assert.equal(items.some((item) => item.source === "core" || item.source === "academic"), false);
+});
+
+test("psychiatry items keep their routes", () => {
+  const byKey = new Map(psychiatryItems().map((item) => [item.psychiatrySection, item]));
+
+  assert.equal(byKey.get("short-cases")?.href, "/psychiatry/short-cases");
+  assert.equal(byKey.get("psy-month")?.href, "/psychiatry/psy-month");
+  assert.equal(byKey.get("psy-month")?.createHref, "/psychiatry/psy-month/new");
+  assert.equal(byKey.get("opd")?.hint, "Add OPD month");
+  assert.equal(byKey.get("opd")?.group, "Clinical");
+  assert.equal(byKey.get("a_cp")?.group, "Academics");
+  assert.equal(byKey.get("rem")?.group, "Research & records");
+});
+
+test("flag off or missing yields no psychiatry items", () => {
+  const navigation: LogTypeNavigationEntry[] = [
+    { title: "Case Logs", href: "/cases", icon: FileText },
+  ];
+
+  for (const config of [makeConfig(), makeConfig({ psychiatryWorkspace: false })]) {
+    const items = studentLogTypes({ config, navigation });
+    assert.deepEqual(items.map((item) => item.id), ["case"]);
+    assert.equal(items.some((item) => item.source === "psychiatry"), false);
+  }
+});
+
+test("psychiatry ids are unique", () => {
+  const items = psychiatryItems();
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length);
+});
+
+test("psychiatryStudentNavigation lists the Psychiatry pages between Dashboard and older records", () => {
+  const hrefs = psychiatryStudentNavigation().map((item) => item.href);
+
+  assert.equal(hrefs[0], "/");
+  for (const href of ["/psychiatry/short-cases", "/psychiatry/opd", "/psychiatry/summary", "/psychiatry/postings"]) {
+    assert.ok(hrefs.includes(href), `missing ${href}`);
+  }
+  assert.equal(hrefs.at(-1), "/cases/legacy");
+  assert.equal(hrefs.includes("/psychiatry/home"), false);
+});
+
+test("logTypeCreateHref opens /new for Psychiatry and a create intent otherwise", () => {
+  assert.equal(logTypeCreateHref("/psychiatry/opd", "psychiatry-entry"), "/psychiatry/opd/new");
+  assert.equal(logTypeCreateHref("/cases", "case"), "/cases?create=case");
 });

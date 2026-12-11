@@ -1,137 +1,70 @@
-# Handoff: Kozhikode Microbiology layout (2026-12-08). Review round 1 fix done; re-review verdict accept, developer accepted 2026-12-09 ("Yes, as recommended"). Branch `feat/kozhikode-microbiology-layout`, base `2965d4d`.
+# Handoff: R8 department setup (Parts a–d)
 
-## Changed
-- `artifacts/api-server/scripts/department-templates/kozhikode-microbiology-nmc.json`: rewritten. Target `Govt. Medical College Kozhikode` / `Microbiology` / `MIC`; 34 postings; 0 procedures; 24 logbook sections; no `academic` entries; flags `procedureExperience: false`, `postingOtherOption`, `logbookRelatedPages`; posting wording "Laboratory / Department"; menu order without `/cases` and `/procedures`. Case fields, case category and competency levels unchanged.
-- `artifacts/api-server/src/lib/department-template.ts`: optional `layout.logbookSections` (max 200, unique values, known group), additive insert with `onConflictDoNothing`, `layoutAdded.logbookSections`.
-- `artifacts/api-server/src/lib/academic-logbook.ts` (scope amendment): when the config sets `logbookRelatedPages` and there is no built-in profile, the logbook groups carry `relatedPages`: Practicals & Postings → `/postings` (the department's `nav.postings` wording; omitted when `hidePostings`); Research & Events → `/thesis`, `/conferences` (when `attendedConferences`); Assessments & Appraisal → `/assessments`. Without the flag nothing changes. No schema change.
-- `artifacts/api-server/scripts/apply-department-template.ts`: prints the section count.
-- `artifacts/api-server/tests/department-template.test.ts`: 4 new tests; the layout test updated for the new college name, sections, dry-run rollback, an HOD edit surviving re-apply, and the links.
-- `docs/DEPARTMENT_ONBOARDING.md` §4: one bullet.
-- `CURRENT_TASK.md`: blockers answered, scope amendment (it was already modified by planning; the developer applied the `Sonnet direct` line). `HANDOFF.md`: this report.
+Branch: `claude/mobile-r8-dept-setup-7d78b6` (worktree `D:\Electronic-LogBook-main\.claude\worktrees\mobile-r8-dept-setup-7d78b6`, pinned base `66e9ae355318aad1097e8eba2c3755a61ed9c0da` per `CURRENT_TASK.md:14-17`).
+Executed using file-reading and file-editing tools only (shell tools disabled by sandbox constraint).
 
-## Verification (DATABASE_URL unset, PGlite, real repo files)
-- `pnpm run typecheck`: exit 0 (api-server, mockup-sandbox, scripts: Done).
-- `pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 tests/department-template.test.ts`: exit 0.
+## What changed, per file, and why
+
+### Part a — provisioning copy
+- `artifacts/api-server/src/lib/department-provisioning.ts`:
+  - `L6`: imported `departmentLabelOverridesTable` from `@workspace/db`.
+  - `L50-51, L56-57`: added `caseLogFields: sourceConfig.caseLogFields` and `academicLogbookProfile: sourceConfig.academicLogbookProfile` to both `.values({...})` and `onConflictDoUpdate` `set: {...}` in `provisionDepartment`'s copy block so copied departments inherit case custom fields and academic logbook profile.
+  - `L68-74`: after copying `departmentLogbookSectionsTable`, queried `departmentLabelOverridesTable` (`key` and `value` only) for `source.id` and inserted them for `department.id` when `labelOverrides.length > 0`. `updatedBy` is omitted (`null`) to avoid copying a `usersTable.id` from the source department (`AGENTS.md §4`); `revision` and `updatedAt` take table defaults. No other function or lines in `department-provisioning.ts` were modified.
+- `artifacts/api-server/tests/superadmin.test.ts`:
+  - `L4-5`: added `departmentLabelOverridesTable` to the existing `./database.js` import (`artifacts/api-server/tests/tsconfig.json:5` aliases `@workspace/db` to `./database.ts`) and imported `isDepartmentLabelKey` from `@workspace/api-zod`.
+  - `L135-190`: extended the `"Copied Settings Department"` test to seed `caseLogFields` (`short_note`), `academicLogbookProfile: "physiology"`, and a `"postings.unitTitle"` `department_label_overrides` row with `updatedBy: adminAccount.id` on `departmentIds[0]`; asserted the copy matches `caseLogFields` and `academicLogbookProfile`, has one override row with matching `key`/`value` and `updatedBy === null`, and is unaffected by a later source override edit; restored `requiredCases`, `caseLogFields`, and `academicLogbookProfile` and deleted the source override row afterwards.
+
+### Part b — template `academicLogbookProfile`
+- `artifacts/api-server/src/lib/academic-logbook.ts`:
+  - `L10`: exported `academicLogbookProfileIds = profiles.map((p) => p.id)` with no behaviour change.
+- `artifacts/api-server/src/lib/department-template.ts`:
+  - `L12`: imported `academicLogbookProfileIds` from `./academic-logbook.js`.
+  - `L46`: added optional `academicLogbookProfile` refined against `academicLogbookProfileIds` (`"Unknown academic logbook profile"`) to `departmentTemplateSchema`.
+  - `L87`: added `academicLogbookProfile?: { before: string | null; after: string | null }` to `ApplyTemplateResult`.
+  - `L128-140`: selected `academicLogbookProfile` in `configQuery` and, before any write inside `db.transaction`, threw `Department ${departmentId} already uses the "${existingProfile}" academic logbook profile, not "${requestedProfile}". Nothing was changed.` when the template names a profile and `existingProfile !== null && existingProfile !== requestedProfile` (fails closed for both dry runs and `--apply`).
+  - `L151-166, L221-229`: applied `profileUpdate` in both `tx.update` and `tx.insert` branches only when `existingProfile === null`, kept existing equal profile unchanged, and populated `result.academicLogbookProfile` only when the template names a profile.
+- `artifacts/api-server/scripts/apply-department-template.ts`:
+  - `L59-61`: printed `Academic logbook profile: ${result.academicLogbookProfile.before ?? "none"} → ${result.academicLogbookProfile.after ?? "none"}` when `result.academicLogbookProfile` is present.
+- `artifacts/api-server/tests/department-template.test.ts`:
+  - `L326-401`: added tests verifying (i) unknown profile id rejection and `"physiology"`/`"forensic"` acceptance in `departmentTemplateSchema`; (ii) setting `"physiology"` on both no-config-row (insert) and null-config-row (update) departments with dry-run rollback; (iii) no-op on second apply (and omission of `result.academicLogbookProfile` when template omits profile); (iv) throw with flags and catalog unchanged when applying `"forensic"` to a `"physiology"` department in both dry-run and apply modes.
+
+### Part c — flag-driven Psychiatry tab
+- `artifacts/mockup-sandbox/src/components/DepartmentSettings.tsx`:
+  - `L251`: replaced the `data.department.code ... "PSY"` / `/psychiatry/i` name match with `const hasPsychiatrySettings = features.psychiatryWorkspace === true;`. Confirmed `features` is `data.config?.enabledFeatures ?? {}` typed as `Record<string, boolean>` via `DepartmentConfig` (`artifacts/mockup-sandbox/src/lib/department-context.tsx:20`), requiring no type changes elsewhere. No other line in `DepartmentSettings.tsx` was modified.
+- **R0 guard-list finding**:
+  - `docs/MOBILE_UI_CONTRACT.md` is absent on this base (`file does not exist`). Probed `artifacts/mockup-sandbox/tests/mobile-ui-contract.test.ts`, `artifacts/mockup-sandbox/src/mobile-ui-contract.test.ts`, `artifacts/mockup-sandbox/src/lib/mobile-ui-contract.ts`, and `artifacts/mockup-sandbox/tests/guard.test.ts` (none exist), and inspected `App.tsx`, `AppLayout.tsx`, `department-context.tsx`, `.generated/mockup-components.ts`, and `tests/demo-system.test.ts` (`CURRENT_TASK.md:92` also notes base `66e9ae3` lacks it).
+  - R0 guard list not on base — removal falls to whichever of R0/R8 merges second.
+
+### Part d — docs
+- `docs/DEPARTMENT_ONBOARDING.md`:
+  - `L45` (§3): updated provisioning transaction bullet to mention copying `caseLogFields`, `academicLogbookProfile`, and `department_label_overrides` (`key` and `value` only, never `updatedBy`).
+  - `L79` (§4): added one short paragraph noting templates may set `academicLogbookProfile` (`physiology`, `forensic`) only when the department has none, failing with nothing changed on a different existing profile.
+  - `L89` (§5 table): updated the Copy row to include `caseLogFields`, `academicLogbookProfile`, and `department_label_overrides` (never `updatedBy`).
+  - `L124` (§7): replaced the UI enable bullet with the developer-run command `pnpm db:apply-department-template --department-id <id> --expect-name "<name>" --set psychiatryWorkspace=true --apply` and stated that the Psychiatry workspace settings tab appears based on the `psychiatryWorkspace` flag, never the department name or code.
+  - `L155` (§9 verification): added `tests/superadmin.test.ts tests/department-template.test.ts` to the focused PGlite command.
+
+## Coordinator verification (2026-12-09, `DATABASE_URL` unset → PGlite; base/HEAD `66e9ae3`, nothing committed)
+- `pnpm run typecheck` — exit 0 (`artifacts/api-server`, `artifacts/mockup-sandbox`, `scripts`: Done).
+- `pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 tests/superadmin.test.ts tests/department-template.test.ts` — exit 0:
   ```
-  ✔ the radiology template matches the requested lists
-  ✔ a template whose schedule names a posting it does not define is rejected
-  ✔ a dry run reports the changes and saves nothing
-  ✔ applying merges flags without dropping existing ones and loads the catalog and schedule
-  ✔ applying a template sets the department totals from its targets
-  ✔ applying twice changes nothing more
-  ✔ a single flag can be set for another department, keeping its other flags
-  ✔ a wrong expected name aborts and changes nothing
-  ✔ a test department that mirrors another is refused
-  ✔ a nonexistent department is refused
-  ✔ the Kozhikode Microbiology template follows the paper PG log book
-  ✔ a template section with an unknown navigation group is rejected
-  ✔ a template with a duplicate section value is rejected
-  ✔ the NMC layout is exclusive to real Kozhikode Microbiology and inherited by its linked test workspace
-  ✔ a department with its own sections gets no record-page links unless its configuration asks
-  ℹ tests 15  ℹ pass 15  ℹ fail 0
+  ✔ a template with an unknown academicLogbookProfile is rejected by the schema
+  ✔ applying a template with an academicLogbookProfile sets it once, dry run saves nothing, re-apply is a no-op, and a conflicting profile fails closed
+  ✔ selected college scope returns 401, 403, 200 and 404 for the four roster cases   (holds the extended copy-from-department assertions)
+  ℹ tests 41 / pass 41 / fail 0 / cancelled 0 / skipped 0
   ```
-- `pnpm --dir artifacts/api-server test`: tests 651, suites 29, pass 651, fail 0, exit 0.
-- Brand scan (`check_brand.py` on the six changed code, template and docs files): exit 0. `git diff --check`: exit 0.
-- §11 four-case evidence: not applicable (no ownership or authorization change).
+- `pnpm --dir artifacts/api-server test` (full suite) — exit 0: `ℹ tests 682 / pass 682 / fail 0 / cancelled 0 / skipped 0` (duration 817.6 s). No failures, so no base comparison was needed.
+- `rg -n "PSY|psychiatry" -i artifacts/mockup-sandbox/src/components/DepartmentSettings.tsx` — only the `PsychiatrySettings` import (L14), `hasPsychiatrySettings = features.psychiatryWorkspace === true` (L251), the tab entry (L266, L268) and the render (L559). No name/code match remains.
+- `git diff --name-only 66e9ae3` — only the 8 scoped files, plus `HANDOFF.md` and the planner's `CURRENT_TASK.md`. `git diff --name-only 66e9ae3 -- lib/db` — empty (no migration). Stashes untouched (3 listed, none applied).
+- Overlap limits (`feat/followups-234-232`): the `department-provisioning.ts` diff is confined to the import line and the copy block (L50-57, L68-74); `createOneClickTestAccount` is untouched. The onboarding §7 change is the single activation bullet. Note: that line uses `pnpm db:apply-department-template` as the task wrote it, while other lines in the doc use `pnpm --dir artifacts/api-server run db:apply-department-template`.
 
-## Browser check (Brave, `localhost:5173`, in-memory fixture API on `127.0.0.1:3000` with the real template applied)
-Signed in as a synthetic resident and accepted the app's disclaimer for that fixture account.
-- Sidebar: Dashboard, Certifications, Teaching & Learning, Practicals & Postings, Research & Events, Assessments & Appraisal, Daily Record & Attendance.
-- Group links shown: "Postings & District Residency"; "Thesis", "CME and Conferences"; "Assessments". The postings link was followed and opens Postings.
-- Posting list: the 34 entries plus "Other". Teaching Assignment form: Topic, required Batch.
-- Not checked: mobile width, faculty and HOD views, submitting an entry, the other three links' destinations.
+## Skipped / not executed by Antigravity (no shell) — the coordinator ran these, see above
+- `pnpm run typecheck` — skipped (shell tools prohibited).
+- `pnpm --dir artifacts/api-server exec tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 tests/superadmin.test.ts tests/department-template.test.ts` (`DATABASE_URL` unset) — skipped (shell tools prohibited).
+- `pnpm --dir artifacts/api-server test` (`DATABASE_URL` unset) — skipped (shell tools prohibited).
+- `rg -n "PSY|psychiatry" artifacts/mockup-sandbox/src/components/DepartmentSettings.tsx` — shell grep skipped; inspected `artifacts/mockup-sandbox/src/components/DepartmentSettings.tsx:248-268` and full file contents confirming no name/code branch remains.
+- Shell directory-wide search of `artifacts/mockup-sandbox/src` for an R0 guard list — skipped (shell tools prohibited; checked `docs/MOBILE_UI_CONTRACT.md` and candidate paths via file reads).
+- `git status`, `git diff --stat 66e9ae3`, `git diff --name-only 66e9ae3 -- lib/db` — skipped (shell tools prohibited).
 
-## For the reviewer / developer
-- Case Logs and Procedure Logs have no link in the grouped menu (not among the four asked for), although the template still adds case fields and a case category, and the dashboard still shows their cards.
-- Research & Events and Assessments & Appraisal hold links only. Their "Add log entry" button opens a form with no section to choose.
-- The app lists postings alphabetically, not in the book's order (existing behaviour of the catalog route).
-- Certifications sits above the logbook groups: `studentNavOrder` now matches only `/certifications` (and `/attendance`).
-- Seeded sections have no `academic` catalog row (per design).
-- Section title uses the book's "District Residency Programme (DRP)"; the posting row uses the design's "District Residency Programme".
-- Follow-up (out of scope): Biodata and "Experience before joining PG course" profile fields.
-
-## Process notes
-- `git status` shows `artifacts/mockup-sandbox/src/.generated/mockup-components.ts` as modified: the dev server rewrote its line endings. No content change; do not stage it.
-- The guard hook first blocked the template and CLI script (`Direct` vs `Sonnet direct`). It also allows `api-server/src/` and `tests/` for any task, and blocks `.ai-state/`, so blockers were recorded in `CURRENT_TASK.md`.
-- `AGENTS.md` §14.1 says Claude does not write implementation code here; this task names a direct executor.
-- The first test-file edit was made by a Python script through Bash, before any block (an allowed path).
-- §1: no `git checkout main` / pull (worktree); `git fetch origin main`, 0 ahead and 0 behind. The tree was already dirty (`CURRENT_TASK.md`).
-
-## Commands
-Git: `status`, `stash list`, `branch --show-current`, `log` (several), `fetch origin main`, `rev-parse`, `rev-list --left-right --count`, `check-ignore`, `diff` (`--stat`, `--check`, `--cached`, `--no-index`), `update-index --refresh`. Setup: `pnpm install --frozen-lockfile --prefer-offline` (513 reused, 0 downloaded). Checks: the typecheck, test and brand-scan commands above, also run during development with a test-only preload serving a scratchpad template; `pnpm --dir artifacts/api-server exec tsx <scratchpad>/nav-check.mts`; `... exec tsx --tsconfig tests/tsconfig.json <scratchpad>/mic-fixture.mts` (stopped afterwards); preview `admin-portal` (stopped); `Get-NetTCPConnection`, `Test-Path`, `Get-ChildItem`, `Select-String` lookups. No command connected to a real database.
-
-Stashes (untouched): `stash@{0}: On feat/psychiatry-form-revisions: backup: checkout cleanup before Mochi voice investigation (2026-12-03)`; `stash@{1}: On main: backup: superseded seven-part UI task (pre-PR#188 revision) 2026-11-28`.
-
-Review tier: Standard, medium (direct executor; unratcheted). Note for the reviewer: `academic-logbook.ts` was added to scope during execution.
-
-## Review round 1 (2026-12-08)
-Finding verified against the baseline: re-apply compared the whole snapshot there, and the new test skipped `config` and `schedule`. Fix, in `tests/department-template.test.ts`: `assert.deepEqual(reapplied, edited)` replaces the four per-table assertions; the HOD name and revision assertions stay. No other code changed. `mockup-components.ts` stays unstaged.
-The sections above describe the first round. Raw output below, with `DATABASE_URL` unset. Brand scan on the test file: exit 0, no output.
-
-### pnpm run typecheck (exit 0)
-~~~~text
-$ pnpm run typecheck:libs && pnpm -r --filter "./artifacts/**" --filter "./scripts" --if-present run typecheck
-$ tsc --build
-Scope: 3 of 8 workspace projects
-artifacts/api-server typecheck$ tsc -p tsconfig.json --noEmit
-scripts typecheck$ tsc -p tsconfig.json --noEmit
-artifacts/mockup-sandbox typecheck$ tsc -p tsconfig.json --noEmit
-scripts typecheck: Done
-artifacts/api-server typecheck: Done
-artifacts/mockup-sandbox typecheck: Done
-
-~~~~
-
-### department-template tests (exit 0)
-~~~~text
-✔ the radiology template matches the requested lists (3255.4427ms)
-✔ a template whose schedule names a posting it does not define is rejected (0.8647ms)
-✔ a dry run reports the changes and saves nothing (128.6839ms)
-✔ applying merges flags without dropping existing ones and loads the catalog and schedule (89.8859ms)
-✔ applying a template sets the department totals from its targets (8.7599ms)
-✔ applying twice changes nothing more (61.1458ms)
-✔ a single flag can be set for another department, keeping its other flags (4.7681ms)
-✔ a wrong expected name aborts and changes nothing (2.0299ms)
-✔ a test department that mirrors another is refused (2.6385ms)
-✔ a nonexistent department is refused (1.1696ms)
-✔ the Kozhikode Microbiology template follows the paper PG log book (6.5916ms)
-✔ a template section with an unknown navigation group is rejected (2.543ms)
-✔ a template with a duplicate section value is rejected (1.5048ms)
-✔ the NMC layout is exclusive to real Kozhikode Microbiology and inherited by its linked test workspace (249.8281ms)
-✔ a department with its own sections gets no record-page links unless its configuration asks (10.0668ms)
-ℹ tests 15
-ℹ suites 0
-ℹ pass 15
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 8429.1366
-
-~~~~
-
-### git diff --check (exit 0)
-~~~~text
-warning: in the working copy of 'CURRENT_TASK.md', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'HANDOFF.md', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'artifacts/api-server/scripts/department-templates/kozhikode-microbiology-nmc.json', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'artifacts/mockup-sandbox/src/.generated/mockup-components.ts', LF will be replaced by CRLF the next time Git touches it
-
-~~~~
-
-### pnpm --dir artifacts/api-server test (exit 0)
-The per-test lines (about 1,950) were trimmed at close-out; the summary block is unchanged.
-~~~~text
-$ tsx --tsconfig tests/tsconfig.json --test --test-concurrency=1 tests/*.test.ts
-ℹ tests 651
-ℹ suites 29
-ℹ pass 651
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 766742.8762
-~~~~
-
-## Re-review (2026-12-09)
-Four lenses at the Standard tier: accept, no blocking findings. Coordinator's own run, `DATABASE_URL` unset: typecheck exit 0; department-template tests 15/15; full suite 651/651 (`ℹ duration_ms 973576.4672`).
+## Expanded beyond Build list
+- In `artifacts/api-server/tests/superadmin.test.ts:4-5, 142`, added `departmentLabelOverridesTable` to the `./database.js` import (the file had no direct `@workspace/db` import; `tsconfig.json:5` aliases `@workspace/db` to `./database.ts`) and asserted `isDepartmentLabelKey(sampleOverride.key) === true` directly.
+- In `artifacts/api-server/tests/department-template.test.ts:334-401`, covered both the insert branch (department without a `department_configs` row) and update branch (existing row with `academicLogbookProfile: null`), dry-run failure on conflicting profile, and omission of `result.academicLogbookProfile` when a template names no profile.

@@ -2,8 +2,9 @@
  * Pure registry of student loggable types.
  *
  * The mobile (+) sheet, Logbook filters (R2), Mochi write (R4, via `fieldSchema`),
- * Psychiatry log types (R7, adding the `"psychiatry"` source), and quick re-log (R9)
- * all read from this module. Department differences belong in `DepartmentConfig`,
+ * and quick re-log (R9) all read from this module. Psychiatry log types (R7, the
+ * `"psychiatry"` source) are implemented here, switched on only by
+ * `enabledFeatures.psychiatryWorkspace`. Department differences belong in `DepartmentConfig`,
  * `academics`, and `AcademicLogbookProfile` — never in branches on department identity.
  */
 
@@ -13,10 +14,11 @@ import { Award, FileText } from "lucide-react";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import type { DepartmentConfig } from "@/lib/department-context";
 import { buildCreateIntentHref, isLogCreateEligible, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { psychiatryLogEntries, psychiatrySectionIcon } from "@/lib/psychiatry-navigation";
 
 export type LogTypeIcon = React.ComponentType<{ className?: string }>;
-/** Where a log type comes from. R7 adds "psychiatry". */
-export type LogTypeSource = "core" | "academic";
+/** Where a log type comes from. "psychiatry" = Psychiatry workspace entry types (R7). */
+export type LogTypeSource = "core" | "academic" | "psychiatry";
 /** Slot for R4 (Mochi write). Kinds mirror PsychiatryField's core kinds; R4/R7 may extend. */
 export type LogTypeFieldKind = "text" | "textarea" | "date" | "month" | "number" | "select" | "radio" | "chips";
 export interface LogTypeFieldDefinition {
@@ -39,6 +41,10 @@ export interface LogTypeItem {
   createHref: string;    // buildCreateIntentHref(href, action), the ?create= intent URL
   source: LogTypeSource; // "academic" when action === "academic", else "core"
   fieldSchema: LogTypeFieldSchema | null; // always null in R1; R4 fills it
+  // The next three are set only on Psychiatry items.
+  group?: string; // (+) sheet group heading
+  hint?: string; // action text, e.g. "Add OPD month"
+  psychiatrySection?: string; // /api/psychiatry entries "section" key, for Logbook filters (R2)
 }
 export interface LogTypeNavigationEntry {
   href: string;
@@ -69,6 +75,11 @@ export const LOG_TYPE_ROUTE_ACTIONS: Readonly<Record<string, LogCreateActionId>>
 
 const SKIPPED_ROUTES = new Set(["/", "/dashboard", "/assessments", "/summary"]);
 
+/** The URL that opens a log type's create form. */
+export function logTypeCreateHref(href: string, action: LogCreateActionId): string {
+  return action === "psychiatry-entry" ? `${href}/new` : buildCreateIntentHref(href, action);
+}
+
 /**
  * Derive the eligible, deduplicated list of student log types in navigation display order.
  */
@@ -82,6 +93,15 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
     clinicalWorkCategoriesCount = 0,
   } = input;
   if (!config) return [];
+  if (config.enabledFeatures?.psychiatryWorkspace === true) {
+    return psychiatryLogEntries().map((entry) => ({
+      id: `psychiatry:${entry.key}`, label: entry.label, href: entry.href,
+      action: "psychiatry-entry" as const, icon: psychiatrySectionIcon(entry.key),
+      createHref: logTypeCreateHref(entry.href, "psychiatry-entry"),
+      source: "psychiatry" as const, fieldSchema: null,
+      group: entry.group, hint: entry.hint, psychiatrySection: entry.key,
+    }));
+  }
 
   const items: LogTypeItem[] = [];
   const seenIds = new Set<string>();
@@ -113,7 +133,7 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
       href,
       action,
       icon,
-      createHref: buildCreateIntentHref(href, action),
+      createHref: logTypeCreateHref(href, action),
       source: action === "academic" ? "academic" : "core",
       fieldSchema: voiceLogFieldSchemaFor(action),
     });

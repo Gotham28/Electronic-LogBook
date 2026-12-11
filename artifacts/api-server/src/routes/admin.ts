@@ -1,6 +1,6 @@
 import { departmentCompletion } from "../lib/department-completion.js";
 import { Router } from "express";
-import { db, usersTable, studentsTable, departmentsTable, departmentConfigsTable, procedureTypesTable, caseLogsTable, procedureLogsTable, academicLogsTable, departmentCatalogTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable } from "@workspace/db";
+import { db, usersTable, studentsTable, departmentsTable, departmentConfigsTable, procedureTypesTable, caseLogsTable, procedureLogsTable, academicLogsTable, departmentCatalogTable, paymentsTable, leaveRecordsTable, leaveApplicationsTable, assessmentsTable, appraisalsTable, assignmentRecipientsTable, attendanceLogsTable, attendanceMonthlySignoffsTable, certificationsTable, postingsTable, thesisMilestonesTable, researchTable, auditTable, assignmentsTable, assignmentTypesTable, clinicalWorkLogsTable, conferencesTable, awardsTable, postingProcedureTargetsTable } from "@workspace/db";
 import { eq, and, count, inArray, sql, or, isNull } from "drizzle-orm";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
@@ -14,6 +14,7 @@ import { clinicalWorkTarget, verifiedClinicalWorkCounts } from "../lib/clinical-
 import { getEmailFailure, sendAccountCreatedEmail, sendStudentApprovalEmail } from "../lib/mailer.js";
 import { departmentLogbookSectionsTable } from "@workspace/db";
 import { getDepartmentFeatures } from "../lib/department-features.js";
+import { resolveConfigDepartmentId as resolveConfigDept } from "../lib/department-config-source.js";
 import {
   PROCEDURE_LOG_FIELDS,
   logCustomFieldDefinitionsSchema,
@@ -1324,5 +1325,281 @@ router.delete("/department/procedure-groups/:group", async (req, res) => {
     res.status(500).json({ message: "Internal server error" });
   }
 });
+
+router.patch("/students/:id/co-guide", validate(z.object({ coGuideId: z.number().int().positive().nullable() }).strict()), async (req, res) => {
+  const studentId = Number(req.params.id);
+  const departmentId = req.user!.departmentId!;
+  const configDeptId = await resolveConfigDept(departmentId);
+  const [config] = await db.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configDeptId)).limit(1);
+  if (!Boolean((config?.enabledFeatures as Record<string, unknown> | null)?.extendedStudentProfile)) {
+    res.status(403).json({ message: "Extended student profile is not enabled for this department" });
+    return;
+  }
+
+  const [student] = await db.select({
+    id: studentsTable.id,
+    departmentId: usersTable.departmentId,
+    coGuideId: studentsTable.coGuideId,
+  })
+    .from(studentsTable)
+    .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId))
+    .where(eq(studentsTable.id, studentId))
+    .limit(1);
+
+  if (!student) {
+    res.status(404).json({ message: "Student not found" });
+    return;
+  }
+  if (student.departmentId !== departmentId) {
+    res.status(403).json({ message: "Forbidden: student belongs to another department" });
+    return;
+  }
+
+  const { coGuideId } = req.body as { coGuideId: number | null };
+  if (coGuideId !== null) {
+    const [coGuide] = await db.select({ id: usersTable.id })
+      .from(usersTable)
+      .where(and(
+        eq(usersTable.id, coGuideId),
+        eq(usersTable.departmentId, departmentId),
+        eq(usersTable.status, "approved"),
+        inArray(usersTable.role, ["professor", "hod"]),
+      ))
+      .limit(1);
+    if (!coGuide) {
+      res.status(400).json({ message: "Invalid coGuideId: must be an approved faculty member in the same department" });
+      return;
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.update(studentsTable).set({ coGuideId }).where(eq(studentsTable.id, studentId));
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(studentId),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: { eventType: "co_guide_assign", coGuideId: student.coGuideId },
+      afterState: { eventType: "co_guide_assign", coGuideId },
+    });
+  });
+
+  res.json({ studentId, coGuideId });
+});
+
+router.patch("/students/:id/training-extension", validate(z.object({
+  trainingExtensionDays: z.number().int().min(0).max(1095),
+  trainingExtensionReason: z.string().trim().max(1000).nullable().optional(),
+}).strict()), async (req, res) => {
+  const studentId = Number(req.params.id);
+  const departmentId = req.user!.departmentId!;
+  const configDeptId = await resolveConfigDept(departmentId);
+  const [config] = await db.select({ enabledFeatures: departmentConfigsTable.enabledFeatures })
+    .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configDeptId)).limit(1);
+  if (!Boolean((config?.enabledFeatures as Record<string, unknown> | null)?.pgmerAttendanceRules)) {
+    res.status(403).json({ message: "Training extension tracking is not enabled for this department" });
+    return;
+  }
+
+  const [student] = await db.select({
+    id: studentsTable.id,
+    departmentId: usersTable.departmentId,
+    trainingExtensionDays: studentsTable.trainingExtensionDays,
+  })
+    .from(studentsTable)
+    .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId))
+    .where(eq(studentsTable.id, studentId))
+    .limit(1);
+
+  if (!student) { res.status(404).json({ message: "Student not found" }); return; }
+  if (student.departmentId !== departmentId) { res.status(403).json({ message: "Forbidden: student belongs to another department" }); return; }
+
+  const { trainingExtensionDays, trainingExtensionReason } = req.body as { trainingExtensionDays: number; trainingExtensionReason?: string | null };
+  await db.transaction(async (tx) => {
+    await tx.update(studentsTable).set({
+      trainingExtensionDays,
+      trainingExtensionReason: trainingExtensionReason ?? null,
+    }).where(eq(studentsTable.id, studentId));
+    await tx.insert(auditTable).values({
+      tableName: "students",
+      recordId: String(studentId),
+      action: "UPDATE",
+      performedById: req.user!.id,
+      beforeState: { eventType: "training_extension_update", trainingExtensionDays: student.trainingExtensionDays },
+      afterState: { eventType: "training_extension_update", trainingExtensionDays },
+    });
+  });
+
+  res.json({ studentId, trainingExtensionDays, trainingExtensionReason: trainingExtensionReason ?? null });
+});
+
+router.get("/rotation-procedure-targets", async (req, res) => {
+  const departmentId = req.user!.departmentId!;
+  const configDeptId = await resolveConfigDept(departmentId);
+  const { features } = await getDepartmentFeatures(departmentId);
+  if (!features.rotationProcedureAlerts) {
+    res.status(403).json({ message: "Rotation procedure alerts are not enabled for this department" });
+    return;
+  }
+  const rows = await db
+    .select({
+      id: postingProcedureTargetsTable.id,
+      postingValue: postingProcedureTargetsTable.postingValue,
+      procedureTypeId: postingProcedureTargetsTable.procedureTypeId,
+      procedureName: procedureTypesTable.name,
+      procedureGroup: procedureTypesTable.group,
+      required: postingProcedureTargetsTable.required,
+    })
+    .from(postingProcedureTargetsTable)
+    .innerJoin(procedureTypesTable, eq(procedureTypesTable.id, postingProcedureTargetsTable.procedureTypeId))
+    .where(eq(postingProcedureTargetsTable.departmentId, configDeptId));
+  res.json({ data: rows });
+});
+
+router.put("/rotation-procedure-targets", validate(z.object({
+  postingValue: z.string().trim().min(1).max(160),
+  procedureTypeId: z.number().int().positive(),
+  required: z.number().int().min(0).max(10000),
+}).strict()), async (req, res) => {
+  const departmentId = req.user!.departmentId!;
+  const configDeptId = await resolveConfigDept(departmentId);
+  const { features } = await getDepartmentFeatures(departmentId);
+  if (!features.rotationProcedureAlerts) {
+    res.status(403).json({ message: "Rotation procedure alerts are not enabled for this department" });
+    return;
+  }
+  if (configDeptId !== departmentId) {
+    res.status(403).json({ message: "Mirror test departments cannot edit source rotation targets" });
+    return;
+  }
+
+  const { postingValue, procedureTypeId, required } = req.body as { postingValue: string; procedureTypeId: number; required: number };
+  const [proc] = await db.select({ id: procedureTypesTable.id })
+    .from(procedureTypesTable)
+    .where(and(eq(procedureTypesTable.id, procedureTypeId), eq(procedureTypesTable.departmentId, departmentId)))
+    .limit(1);
+  if (!proc) {
+    res.status(400).json({ message: "Invalid procedureTypeId for this department" });
+    return;
+  }
+
+  const [saved] = await db
+    .insert(postingProcedureTargetsTable)
+    .values({ departmentId, postingValue, procedureTypeId, required })
+    .onConflictDoUpdate({
+      target: [postingProcedureTargetsTable.departmentId, postingProcedureTargetsTable.postingValue, postingProcedureTargetsTable.procedureTypeId],
+      set: { required },
+    })
+    .returning();
+  res.json(saved);
+});
+
+router.post(
+  "/students/:id/attendance/countersign",
+  validate(z.object({
+    month: z.string().regex(/^\d{4}-\d{2}$/, "Month must be YYYY-MM"),
+    remarks: z.string().trim().max(1000).nullable().optional(),
+  }).strict()),
+  async (req, res) => {
+    const studentId = Number(req.params.id);
+    const departmentId = req.user!.departmentId!;
+    const { features } = await getDepartmentFeatures(departmentId);
+    if (!features.pgmerAttendanceRules) {
+      res.status(403).json({ message: "Monthly attendance countersignature is not enabled for this department" });
+      return;
+    }
+
+    const [student] = await db
+      .select({ id: studentsTable.id, departmentId: usersTable.departmentId })
+      .from(studentsTable)
+      .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId))
+      .where(eq(studentsTable.id, studentId))
+      .limit(1);
+
+    if (!student) { res.status(404).json({ message: "Student not found" }); return; }
+    if (student.departmentId !== departmentId) {
+      res.status(403).json({ message: "Forbidden: student is outside your department" });
+      return;
+    }
+
+    const { month, remarks } = req.body as { month: string; remarks?: string | null };
+    const logs = await db
+      .select({ date: attendanceLogsTable.date, status: attendanceLogsTable.status })
+      .from(attendanceLogsTable)
+      .where(eq(attendanceLogsTable.studentId, studentId));
+
+    let presentUnits = 0, workingDays = 0, weeklyOffDays = 0, leaveDays = 0;
+    for (const row of logs) {
+      if (!row.date.startsWith(month + "-")) continue;
+      if (row.status === "weekly_off") { weeklyOffDays += 1; continue; }
+      workingDays += 1;
+      if (row.status === "present") presentUnits += 1;
+      else if (row.status === "half_day") presentUnits += 0.5;
+      else if (row.status === "leave") leaveDays += 1;
+    }
+    const presentDays = Math.round(presentUnits);
+    const attendancePercent = workingDays > 0 ? Math.round((presentUnits / workingDays) * 100) : 0;
+    const eligible = workingDays > 0 && attendancePercent >= 80;
+
+    const [saved] = await db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(attendanceMonthlySignoffsTable)
+        .values({
+          studentId,
+          month,
+          presentDays,
+          workingDays,
+          weeklyOffDays,
+          leaveDays,
+          attendancePercent,
+          eligible,
+          countersignedBy: req.user!.id,
+          countersignedAt: new Date(),
+          remarks: remarks ?? null,
+        })
+        .onConflictDoUpdate({
+          target: [attendanceMonthlySignoffsTable.studentId, attendanceMonthlySignoffsTable.month],
+          set: {
+            presentDays,
+            workingDays,
+            weeklyOffDays,
+            leaveDays,
+            attendancePercent,
+            eligible,
+            countersignedBy: req.user!.id,
+            countersignedAt: new Date(),
+            remarks: remarks ?? null,
+          },
+        })
+        .returning();
+
+      await tx.insert(auditTable).values({
+        tableName: "attendance_monthly_signoffs",
+        recordId: String(rows[0].id),
+        action: "CREATE",
+        performedById: req.user!.id,
+        beforeState: null,
+        afterState: { studentId, month, attendancePercent, eligible },
+      });
+      return rows;
+    });
+
+    res.json({
+      month,
+      presentDays,
+      workingDays,
+      weeklyOffDays,
+      leaveDays,
+      attendancePercent,
+      eligible,
+      countersignature: {
+        countersignedBy: saved.countersignedBy,
+        countersignedAt: saved.countersignedAt.toISOString(),
+        remarks: saved.remarks,
+      },
+    });
+  },
+);
 
 export default router;

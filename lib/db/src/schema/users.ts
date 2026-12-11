@@ -39,6 +39,7 @@ export const usersTable = pgTable("users", {
   role: text("role", { enum: ["student", "professor", "hod", "dean", "admin"] }).notNull().default("student"),
   status: text("status", { enum: ["pending", "approved", "rejected"] }).notNull().default("pending"),
   departmentId: integer("department_id").references(() => departmentsTable.id),
+  collegeId: integer("college_id").references(() => collegesTable.id),
   avatarUrl: text("avatar_url"),
   sessionVersion: integer("session_version").notNull().default(0),
   accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),

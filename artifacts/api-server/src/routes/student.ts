@@ -6,7 +6,7 @@ import crypto from "crypto";
 import { 
   db, studentsTable, caseLogsTable, procedureLogsTable, 
   academicLogsTable, usersTable, collegesTable, departmentsTable, departmentConfigsTable,
-  postingsTable, leaveRecordsTable, appraisalsTable, researchTable, assessmentsTable, procedureTypesTable, departmentCatalogTable, certificationsTable, conferencesTable, awardsTable, clinicalWorkLogsTable, attendanceLogsTable, auditTable
+  postingsTable, leaveRecordsTable, appraisalsTable, researchTable, assessmentsTable, procedureTypesTable, departmentCatalogTable, certificationsTable, conferencesTable, awardsTable, clinicalWorkLogsTable, attendanceLogsTable, attendanceMonthlySignoffsTable, postingProcedureTargetsTable, auditTable
 } from "@workspace/db";
 import { eq, and, or, desc, count, sql, isNull, aliasedTable, inArray } from "drizzle-orm";
 import { splitLeaveDaysByYear } from "../lib/leave.js";
@@ -551,14 +551,18 @@ router.get("/:studentId/postings", async (req, res) => {
 });
 
 router.post("/:studentId/postings", requireResidentWriteAccess, validate(z.object({ ward: nameSchema, startDate: dateSchema, endDate: dateSchema,
-  supervisorId: idSchema.optional().nullable() }).strict().refine((v) => v.endDate >= v.startDate, "End date must be on or after start date")), async (req, res) => {
+  supervisorId: idSchema.optional().nullable(), unitHeadName: z.string().trim().max(160).nullable().optional() }).strict().refine((v) => v.endDate >= v.startDate, "End date must be on or after start date")), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
-    const { ward, postingName, startDate, endDate, supervisorId } = req.body;
+    const { ward, postingName, startDate, endDate, supervisorId, unitHeadName } = req.body;
     // Free-text postings name no catalog ward and need no supervisor; without one, they are verified.
     const { features } = await getDepartmentFeatures(req.user!.departmentId!);
     if (features.hidePostings) {
       res.status(403).json({ message: "Postings are disabled for your department" });
+      return;
+    }
+    if (unitHeadName !== undefined && !features.extendedLogbookFields) {
+      res.status(403).json({ message: "Extended posting fields are not enabled for your department" });
       return;
     }
     const freeTextPostings = !!features.freeTextPostingUnit;
@@ -584,6 +588,7 @@ router.post("/:studentId/postings", requireResidentWriteAccess, validate(z.objec
       startDate,
       endDate,
       supervisorId: supervisorId ? parseInt(supervisorId, 10) : null,
+      unitHeadName: unitHeadName ?? null,
       status: (freeTextPostings && !supervisorId) ? "verified" : "pending"
     }).returning();
     res.status(201).json({ success: true, posting: inserted });
@@ -747,6 +752,125 @@ router.get("/:studentId/attendance", requireAuth, async (req, res) => {
     res.json({ data: records });
   } catch (error) {
     req.log.error({ studentId: req.params.studentId, status: 500 }, "Error fetching student attendance");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+function summarizeAttendanceMonth(rows: Array<{ date: string; status: string }>, month: string) {
+  let presentUnits = 0;
+  let workingDays = 0;
+  let weeklyOffDays = 0;
+  let leaveDays = 0;
+  for (const row of rows) {
+    if (!row.date.startsWith(month + "-")) continue;
+    if (row.status === "weekly_off") {
+      weeklyOffDays += 1;
+      continue;
+    }
+    workingDays += 1;
+    if (row.status === "present") presentUnits += 1;
+    else if (row.status === "half_day") presentUnits += 0.5;
+    else if (row.status === "leave") leaveDays += 1;
+  }
+  const presentDays = Math.round(presentUnits);
+  const attendancePercent = workingDays > 0 ? Math.round((presentUnits / workingDays) * 100) : 0;
+  return {
+    month,
+    presentDays,
+    workingDays,
+    weeklyOffDays,
+    leaveDays,
+    attendancePercent,
+    eligible: workingDays > 0 && attendancePercent >= 80,
+  };
+}
+
+router.get("/:studentId/attendance/monthly-summary", requireAuth, async (req, res) => {
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    if (isNaN(studentId) || studentId < 1) { res.status(400).json({ message: "Invalid studentId" }); return; }
+    const caller = req.user!;
+
+    const [student] = await db
+      .select({
+        id: studentsTable.id,
+        userId: studentsTable.userId,
+        departmentId: usersTable.departmentId,
+        trainingExtensionDays: studentsTable.trainingExtensionDays,
+        trainingExtensionReason: studentsTable.trainingExtensionReason,
+      })
+      .from(studentsTable)
+      .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
+      .where(eq(studentsTable.id, studentId))
+      .limit(1);
+
+    if (!student) { res.status(404).json({ message: "Student not found" }); return; }
+
+    if (caller.role === "student") {
+      if (student.userId !== caller.id) { res.status(403).json({ message: "Forbidden: you may only view your own attendance" }); return; }
+    } else if (caller.role === "professor" || caller.role === "hod") {
+      if (!caller.departmentId || student.departmentId !== caller.departmentId) {
+        res.status(403).json({ message: "Forbidden: student is outside your department" });
+        return;
+      }
+    } else {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const { features } = await getDepartmentFeatures(student.departmentId!);
+    if (!features.pgmerAttendanceRules) {
+      res.status(403).json({ message: "Monthly attendance eligibility rules are not enabled for this department" });
+      return;
+    }
+
+    const logs = await db
+      .select({ date: attendanceLogsTable.date, status: attendanceLogsTable.status })
+      .from(attendanceLogsTable)
+      .where(eq(attendanceLogsTable.studentId, studentId));
+
+    const signoffs = await db
+      .select({
+        month: attendanceMonthlySignoffsTable.month,
+        countersignedBy: attendanceMonthlySignoffsTable.countersignedBy,
+        countersignedAt: attendanceMonthlySignoffsTable.countersignedAt,
+        remarks: attendanceMonthlySignoffsTable.remarks,
+        signerName: usersTable.fullName,
+      })
+      .from(attendanceMonthlySignoffsTable)
+      .leftJoin(usersTable, eq(attendanceMonthlySignoffsTable.countersignedBy, usersTable.id))
+      .where(eq(attendanceMonthlySignoffsTable.studentId, studentId));
+
+    const monthKeys = new Set<string>();
+    for (const row of logs) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(row.date)) monthKeys.add(row.date.slice(0, 7));
+    }
+    for (const s of signoffs) monthKeys.add(s.month);
+
+    const signoffMap = new Map(signoffs.map((s) => [s.month, s]));
+    const months = [...monthKeys].sort().reverse().map((month) => {
+      const summary = summarizeAttendanceMonth(logs, month);
+      const signoff = signoffMap.get(month);
+      return {
+        ...summary,
+        countersignature: signoff ? {
+          countersignedBy: signoff.countersignedBy,
+          signerName: signoff.signerName,
+          countersignedAt: signoff.countersignedAt.toISOString(),
+          remarks: signoff.remarks,
+        } : null,
+      };
+    });
+
+    res.json({
+      studentId,
+      minimumRequiredPercent: 80,
+      trainingExtensionDays: student.trainingExtensionDays,
+      trainingExtensionReason: student.trainingExtensionReason,
+      months,
+    });
+  } catch (error) {
+    req.log.error({ studentId: req.params.studentId, status: 500 }, "Error fetching monthly attendance summary");
     res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -1057,8 +1181,17 @@ router.get("/:studentId/thesis", async (req, res) => {
 const optionalDate = z.union([dateSchema, z.literal(""), z.null()]).transform((v) => v || null);
 router.post("/:studentId/thesis", requireResidentWriteAccess, validate(z.object({ thesisTitle: z.string().trim().min(1).max(4000), guideId: idSchema,
   coGuideId: idSchema.nullable(), protocolSubmissionDate: optionalDate, iecClearanceDate: optionalDate,
-  dataCollectionStartDate: optionalDate, dataCollectionEndDate: optionalDate, submissionDate: optionalDate }).strict()), async (req, res) => {
+  dataCollectionStartDate: optionalDate, dataCollectionEndDate: optionalDate, submissionDate: optionalDate,
+  statisticalAnalysisStatus: z.enum(["pending", "submitted", "approved"]).optional(),
+  statisticalAnalysisDate: optionalDate.optional() }).strict()), async (req, res) => {
   const body = req.body;
+  if (body.statisticalAnalysisStatus !== undefined || body.statisticalAnalysisDate !== undefined) {
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (!features.extendedLogbookFields) {
+      res.status(403).json({ message: "Extended thesis fields are not enabled for your department" });
+      return;
+    }
+  }
   if (!(await validateSupervisor(body.guideId, req.user!.departmentId!)) ||
     (body.coGuideId && !(await validateSupervisor(body.coGuideId, req.user!.departmentId!)))) {
     res.status(400).json({ message: "Select guides from your department" }); return;
@@ -1111,8 +1244,16 @@ router.get("/:studentId/certifications", async (req, res) => {
 });
 
 router.post("/:studentId/certifications", requireResidentWriteAccess, validate(z.object({ title: nameSchema, provider: nameSchema, issueDate: dateSchema,
-  expiryDate: dateSchema, certificateUrl: z.string().url().max(2000).refine((value) => new URL(value).protocol === "https:", "Use an HTTPS URL").optional()
+  expiryDate: dateSchema, certificateUrl: z.string().url().max(2000).refine((value) => new URL(value).protocol === "https:", "Use an HTTPS URL").optional(),
+  certificateNumber: z.string().trim().max(120).nullable().optional()
 }).strict().refine((v) => v.expiryDate >= v.issueDate, "Expiry must be on or after issue date")), async (req, res) => {
+  if (req.body.certificateNumber !== undefined) {
+    const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+    if (!features.extendedLogbookFields) {
+      res.status(403).json({ message: "Extended certification fields are not enabled for your department" });
+      return;
+    }
+  }
   const [row] = await db.insert(certificationsTable).values({ ...req.body, studentId: Number(req.params.studentId),
     issueDate: new Date(req.body.issueDate + "T00:00:00Z"), expiryDate: new Date(req.body.expiryDate + "T00:00:00Z") }).returning();
   res.status(201).json(withoutCertificateFileKey(row));
@@ -1927,6 +2068,8 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
   diagnosis: z.string().max(8000).nullable().optional(),
   sex: z.string().max(8000).nullable().optional(),
   setting: z.string().trim().max(8000).nullable().optional(),
+  outcome: z.string().trim().max(2000).nullable().optional(),
+  complications: z.string().trim().max(2000).nullable().optional(),
   customFields: customFieldsInputSchema,
 }).strict()), async (req, res) => {
   try {
@@ -1941,6 +2084,10 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
     // Free-text procedures are typed in, not chosen from the department's procedure types.
     // Departments with freeTextProcedureGroups still classify free-text entries under configured groups.
     const { configSourceId, features: enabledFeatures, procedureLogFields } = await getDepartmentFeatures(req.user!.departmentId!);
+    if ((req.body.outcome !== undefined || req.body.complications !== undefined) && !enabledFeatures.extendedLogbookFields) {
+      res.status(403).json({ message: "Extended procedure fields are not enabled for your department" });
+      return;
+    }
     const freeTextProcedures = !!enabledFeatures.freeTextProcedures;
     const freeTextProcedureGroups = freeTextProcedures && !!enabledFeatures.freeTextProcedureGroups;
     const finalProcedureGroup = freeTextProcedures && !freeTextProcedureGroups ? "N/A" : procedureGroup;
@@ -2072,6 +2219,8 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
       diagnosis: finalDiagnosis,
       sex: finalSex,
       setting: finalSetting,
+      outcome: req.body.outcome ?? null,
+      complications: req.body.complications ?? null,
       customFields: finalCustomFields,
       status: "pending",
     }).returning();
@@ -2123,10 +2272,23 @@ router.post("/:studentId/academic-logs", requireResidentWriteAccess, validate(z.
 router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema.optional().nullable(), conferenceName: nameSchema,
   conferenceType: z.enum(["conference", "cme", "workshop"]).default("conference"), level: optionalText.nullable(), category: optionalText.nullable(),
   role: z.enum(["attended", "presented"]), date: dateOrRangeSchema, location: optionalText.nullable(),
-  certificateUrl: optionalText.nullable() }).strict()), async (req, res) => {
+  certificateUrl: optionalText.nullable(),
+  paperTitle: z.string().trim().max(400).nullable().optional(),
+  journalName: z.string().trim().max(300).nullable().optional(),
+  publicationYear: z.number().int().min(1950).max(2100).nullable().optional(),
+  doi: z.string().trim().max(200).nullable().optional(),
+  authorshipPosition: z.string().trim().max(80).nullable().optional() }).strict()), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
-    const { supervisorId, conferenceName, conferenceType, role, date, level, category, location, certificateUrl } = req.body;
+    const { supervisorId, conferenceName, conferenceType, role, date, level, category, location, certificateUrl,
+      paperTitle, journalName, publicationYear, doi, authorshipPosition } = req.body;
+    if (paperTitle !== undefined || journalName !== undefined || publicationYear !== undefined || doi !== undefined || authorshipPosition !== undefined) {
+      const { features } = await getDepartmentFeatures(req.user!.departmentId!);
+      if (!features.extendedLogbookFields) {
+        res.status(403).json({ message: "Extended publication fields are not enabled for your department" });
+        return;
+      }
+    }
     
     let supervisorIdNum = null;
     if (supervisorId) {
@@ -2138,7 +2300,9 @@ router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(
     }
 
     const [inserted] = await db.insert(conferencesTable).values({
-      studentId, supervisorId: supervisorIdNum, conferenceName, conferenceType, role, date, level, category, location, certificateUrl, status: "pending"
+      studentId, supervisorId: supervisorIdNum, conferenceName, conferenceType, role, date, level, category, location, certificateUrl,
+      paperTitle: paperTitle ?? null, journalName: journalName ?? null, publicationYear: publicationYear ?? null,
+      doi: doi ?? null, authorshipPosition: authorshipPosition ?? null, status: "pending"
     }).returning();
     res.status(201).json(withoutCertificateFileKey(inserted));
   } catch (error) {
@@ -2982,6 +3146,103 @@ router.patch("/:studentId/awards/:awardId/review", requireAuth, requireRole(["pr
 
     res.json(updated);
   } catch (error) {
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+router.get("/:studentId/alerts", requireAuth, async (req, res) => {
+  try {
+    const studentId = parseInt(String(req.params.studentId), 10);
+    if (isNaN(studentId) || studentId < 1) { res.status(400).json({ message: "Invalid studentId" }); return; }
+
+    const caller = req.user!;
+    const [student] = await db
+      .select({ id: studentsTable.id, userId: studentsTable.userId, departmentId: usersTable.departmentId })
+      .from(studentsTable)
+      .innerJoin(usersTable, eq(usersTable.id, studentsTable.userId))
+      .where(eq(studentsTable.id, studentId))
+      .limit(1);
+
+    if (!student) { res.status(404).json({ message: "Student not found" }); return; }
+
+    if (caller.role === "student") {
+      if (student.userId !== caller.id) { res.status(403).json({ message: "Forbidden: you may only view your own alerts" }); return; }
+    } else if (caller.role === "professor" || caller.role === "hod") {
+      if (!caller.departmentId || student.departmentId !== caller.departmentId) {
+        res.status(403).json({ message: "Forbidden: student is outside your department" });
+        return;
+      }
+    } else {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
+    const { configSourceId, features } = await getDepartmentFeatures(student.departmentId!);
+    if (!features.rotationProcedureAlerts) {
+      res.status(403).json({ message: "Weekly prompts and rotation alerts are not enabled for this department" });
+      return;
+    }
+
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const [recentCase] = await db.select({ id: caseLogsTable.id }).from(caseLogsTable)
+      .where(and(eq(caseLogsTable.studentId, studentId), isNull(caseLogsTable.deletedAt), sql`${caseLogsTable.date} >= ${cutoff}`)).limit(1);
+    const [recentProc] = await db.select({ id: procedureLogsTable.id }).from(procedureLogsTable)
+      .where(and(eq(procedureLogsTable.studentId, studentId), isNull(procedureLogsTable.deletedAt), sql`${procedureLogsTable.date} >= ${cutoff}`)).limit(1);
+    const [recentAcad] = await db.select({ id: academicLogsTable.id }).from(academicLogsTable)
+      .where(and(eq(academicLogsTable.studentId, studentId), sql`${academicLogsTable.date} >= ${cutoff}`)).limit(1);
+
+    const weeklyPromptDue = !recentCase && !recentProc && !recentAcad;
+
+    const studentPostings = await db
+      .select({ ward: postingsTable.ward, startDate: postingsTable.startDate, endDate: postingsTable.endDate })
+      .from(postingsTable)
+      .where(eq(postingsTable.studentId, studentId));
+
+    const targets = await db
+      .select({
+        postingValue: postingProcedureTargetsTable.postingValue,
+        procedureTypeId: postingProcedureTargetsTable.procedureTypeId,
+        procedureName: procedureTypesTable.name,
+        required: postingProcedureTargetsTable.required,
+      })
+      .from(postingProcedureTargetsTable)
+      .innerJoin(procedureTypesTable, eq(procedureTypesTable.id, postingProcedureTargetsTable.procedureTypeId))
+      .where(eq(postingProcedureTargetsTable.departmentId, configSourceId));
+
+    const procCounts = await db
+      .select({
+        procedureTypeId: procedureLogsTable.procedureTypeId,
+        total: count(),
+      })
+      .from(procedureLogsTable)
+      .where(and(eq(procedureLogsTable.studentId, studentId), isNull(procedureLogsTable.deletedAt)))
+      .groupBy(procedureLogsTable.procedureTypeId);
+
+    const countByType = new Map(procCounts.map((r) => [r.procedureTypeId, Number(r.total)]));
+    const activeWards = new Set(studentPostings.map((p) => p.ward));
+
+    const rotationAlerts = targets
+      .filter((t) => activeWards.has(t.postingValue))
+      .map((t) => {
+        const achieved = countByType.get(t.procedureTypeId) ?? 0;
+        return {
+          postingValue: t.postingValue,
+          procedureTypeId: t.procedureTypeId,
+          procedureName: t.procedureName,
+          required: t.required,
+          achieved,
+          behindSchedule: achieved < t.required,
+        };
+      })
+      .filter((a) => a.behindSchedule);
+
+    res.json({
+      studentId,
+      weeklyPrompt: { due: weeklyPromptDue, windowDays: 7 },
+      rotationAlerts,
+    });
+  } catch (error) {
+    req.log.error({ studentId: req.params.studentId, status: 500 }, "Error loading student alerts");
     res.status(500).json({ message: "Internal server error" });
   }
 });

@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { eq, and, or, sum, inArray, like } from "drizzle-orm";
 import { db, collegesTable, departmentsTable, usersTable, departmentConfigsTable, procedureTypesTable, departmentCatalogTable,
-  departmentPostingScheduleTable, departmentLogbookSectionsTable, studentsTable, caseLogsTable, procedureLogsTable } from "@workspace/db";
+  departmentPostingScheduleTable, departmentLogbookSectionsTable, departmentLabelOverridesTable, studentsTable, caseLogsTable, procedureLogsTable } from "@workspace/db";
 import { configSchema, emailSchema, nameSchema, passwordSchema, targetSchema } from "./validation.js";
 import { sendAccountCreatedEmail } from "./mailer.js";
 import { recomputeCatalogRequirements, recomputeProcedureRequirement } from "./department-requirements.js";
@@ -47,10 +47,14 @@ export async function provisionDepartment(input: unknown, initialPassword?: unkn
         departmentId: department.id, requiredCases: sourceConfig.requiredCases, requiredProcedures: sourceConfig.requiredProcedures,
         requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: sourceConfig.enabledFeatures,
         procedureLogFields: sourceConfig.procedureLogFields,
+        caseLogFields: sourceConfig.caseLogFields,
+        academicLogbookProfile: sourceConfig.academicLogbookProfile,
         }).onConflictDoUpdate({ target: departmentConfigsTable.departmentId, set: {
         requiredCases: sourceConfig.requiredCases, requiredProcedures: sourceConfig.requiredProcedures,
         requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: sourceConfig.enabledFeatures,
         procedureLogFields: sourceConfig.procedureLogFields,
+        caseLogFields: sourceConfig.caseLogFields,
+        academicLogbookProfile: sourceConfig.academicLogbookProfile,
         } });
       }
       const catalog = await tx.select().from(departmentCatalogTable).where(eq(departmentCatalogTable.departmentId, source.id));
@@ -61,6 +65,13 @@ export async function provisionDepartment(input: unknown, initialPassword?: unkn
       if (schedule.length) await tx.insert(departmentPostingScheduleTable).values(schedule.map(({ id: _id, departmentId: _departmentId, ...row }) => ({ ...row, departmentId: department.id })));
       const sections = await tx.select().from(departmentLogbookSectionsTable).where(eq(departmentLogbookSectionsTable.departmentId, source.id));
       if (sections.length) await tx.insert(departmentLogbookSectionsTable).values(sections.map(({ id: _id, departmentId: _departmentId, ...row }) => ({ ...row, departmentId: department.id })));
+      const labelOverrides = await tx.select({ key: departmentLabelOverridesTable.key, value: departmentLabelOverridesTable.value })
+        .from(departmentLabelOverridesTable).where(eq(departmentLabelOverridesTable.departmentId, source.id));
+      if (labelOverrides.length) {
+        await tx.insert(departmentLabelOverridesTable).values(
+          labelOverrides.map(({ key, value }) => ({ departmentId: department.id, key, value })),
+        );
+      }
     }
     let hodId: number | null = null;
     if (setup.hod && passwordHash) {
