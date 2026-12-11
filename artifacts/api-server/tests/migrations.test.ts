@@ -57,6 +57,15 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
     assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58);
+    assert.equal((await database.query("SELECT to_regclass('push_subscriptions') AS table_name")).rows[0].table_name, "push_subscriptions");
+    const pushEndpointIndex = await database.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'push_subscriptions' AND indexname = 'push_subscriptions_endpoint_uidx'",
+    );
+    assert.match(pushEndpointIndex.rows[0].indexdef, /^CREATE UNIQUE INDEX .*\(endpoint\)$/);
+    const pushUserForeignKey = await database.query<{ definition: string }>(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'push_subscriptions'::regclass AND contype = 'f'",
+    );
+    assert.deepEqual(pushUserForeignKey.rows.map(({ definition }) => definition), ["FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"]);
     assert.equal((await database.query("SELECT to_regclass('posting_attachments') AS table_name")).rows[0].table_name, "posting_attachments");
     assert.equal((await database.query("SELECT to_regclass('posting_attachment_cleanup') AS table_name")).rows[0].table_name, "posting_attachment_cleanup");
     assert.equal((await database.query("SELECT to_regclass('assistant_department_weekly_digests') AS table_name")).rows[0].table_name, "assistant_department_weekly_digests");

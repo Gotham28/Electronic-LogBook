@@ -35,3 +35,4 @@ export * from "./assistant_department_weekly_digests.js";
 export * from "./psychiatry.js";
 export * from "./completion_policies.js";
 export * from "./competency_assessments.js";
+export * from "./push_subscriptions.js";
