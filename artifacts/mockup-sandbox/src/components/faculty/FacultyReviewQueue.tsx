@@ -16,7 +16,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import * as React from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -26,11 +37,12 @@ import {
 } from "lucide-react";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
-import { apiPost, openCaseLogPhoto, openConferenceFile } from "@/lib/apiClient";
+import { ApiError, apiPost, openCaseLogPhoto, openConferenceFile } from "@/lib/apiClient";
 import { openArogya } from "@/lib/arogya-context";
 import { useDepartment } from "@/lib/department-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
+import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/batch-verify";
 
 export function FacultyReviewQueue({
   reviews,
@@ -54,6 +66,7 @@ export function FacultyReviewQueue({
   setRemarks,
   isSubmitting,
   onReview,
+  onBatchVerified,
 }: {
   reviews: any[];
   currentIndex: number;
@@ -76,6 +89,8 @@ export function FacultyReviewQueue({
   setRemarks: (value: string) => void;
   isSubmitting: boolean;
   onReview: (status: "verified" | "rejected") => void;
+  // Called after a batch verify so the parent can reload the queue.
+  onBatchVerified?: () => void | Promise<void>;
 }) {
   const { config, caseLogFields, label } = useDepartment();
   const isMobile = useIsMobile();
@@ -84,6 +99,74 @@ export function FacultyReviewQueue({
     ? [...new Set((currentItem.reviewFlags as unknown[]).filter((flag): flag is string =>
       typeof flag === "string" && Object.prototype.hasOwnProperty.call(PROFESSOR_REVIEW_FLAG_LABELS, flag)))]
     : [];
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [batchBusy, setBatchBusy] = React.useState(false);
+  // Entries verified in bulk this session, hidden from the routine count until the parent reloads.
+  const [batchDone, setBatchDone] = React.useState<ReadonlySet<string>>(new Set());
+  const routineItems = routineBatch(
+    reviews.filter((item) => !batchDone.has(String(item?.id))),
+    { evaluatedIds: new Set(Object.keys(evaluatedLogs)), policy },
+  );
+  const runBatchVerify = async () => {
+    if (batchBusy || routineItems.length === 0) return;
+    const sent = routineItems;
+    setBatchBusy(true);
+    try {
+      const outcome = summarizeBatchResponse(await apiPost("/api/logs/batch-verify", batchVerifyBody(sent)));
+      if (!outcome) {
+        toast.error("Could not confirm the batch result. Reload the queue to check.");
+        return;
+      }
+      const sentKeys = new Set(sent.map((entry) => `${entry.logType}:${entry.logId}`));
+      setBatchDone((prev) => new Set([...prev, ...reviews
+        .filter((item) => sentKeys.has(`${item?.logType}:${Number(item?.dbId)}`)).map((item) => String(item.id))]));
+      toast.success(outcome.needIndividual > 0
+        ? `Verified ${outcome.verified}. ${outcome.needIndividual} need individual review.`
+        : `Verified ${outcome.verified}`);
+      await onBatchVerified?.();
+    } catch (err) {
+      // Status code only (no row data) and a visible error, never a made-up count.
+      const status = err instanceof ApiError ? err.status : undefined;
+      console.error("Batch verify failed", status);
+      toast.error(status === 403 || status === 404
+        ? "Some entries are no longer yours to verify. Nothing was changed. Reload the queue."
+        : err instanceof Error && err.message ? err.message : "Batch verify failed. Nothing was changed.");
+    } finally {
+      setBatchBusy(false);
+      setConfirmOpen(false);
+    }
+  };
+  const batchVerifyBar = routineItems.length > 0 && (
+    <>
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={batchBusy || isSubmitting}
+          onClick={() => setConfirmOpen(true)}
+          className="min-h-[44px] border-line text-forest text-xs font-semibold gap-1"
+        >
+          <CheckCircle2 className="h-4 w-4" /> Verify all routine ({routineItems.length})
+        </Button>
+      </div>
+      <AlertDialog open={confirmOpen} onOpenChange={(open) => { if (!batchBusy) setConfirmOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Verify {routineItems.length} routine {routineItems.length === 1 ? "entry" : "entries"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Each entry is verified without remarks or grades. Procedures that need a role confirmation are left for individual review.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={batchBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={batchBusy} onClick={(e) => { e.preventDefault(); void runBatchVerify(); }}>
+              {batchBusy ? "Verifying..." : `Verify ${routineItems.length}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
   const handleApprove = () => onReview("verified");
   const handleReject = () => onReview("rejected");
 
@@ -240,6 +323,7 @@ export function FacultyReviewQueue({
   if (isMobile) {
     return (
       <div className="space-y-3">
+        {batchVerifyBar}
         <Card className="border border-line-soft shadow-xs bg-white" data-tour="review-first-item">
           <CardContent className="space-y-4 p-4">
             <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
@@ -306,6 +390,8 @@ export function FacultyReviewQueue({
   }
 
   return (
+    <div className="space-y-4">
+    {batchVerifyBar}
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Submission Detail View */}
       <div className="lg:col-span-2 space-y-4">
@@ -394,6 +480,7 @@ export function FacultyReviewQueue({
           </CardContent>
         </Card>
       </div>
+    </div>
     </div>
   );
 }

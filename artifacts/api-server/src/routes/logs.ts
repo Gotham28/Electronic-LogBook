@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, caseLogsTable, procedureLogsTable, academicLogsTable, studentsTable, usersTable, conferencesTable, departmentConfigsTable, clinicalWorkLogsTable } from "@workspace/db";
+import { db, caseLogsTable, procedureLogsTable, academicLogsTable, studentsTable, usersTable, conferencesTable, departmentConfigsTable, clinicalWorkLogsTable, auditTable } from "@workspace/db";
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import { requireAuth, requireRole, requireDepartment } from "../middlewares/auth.js";
 import { z } from "zod";
@@ -172,6 +172,123 @@ router.patch("/:logType/:logId/review", requireAuth, requireRole(["professor", "
     res.json(responseRow);
   } catch (error) {
     req.log.error({ logType: req.params.logType, logId: req.params.logId, status: 500 }, "Error updating log review status");
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+const batchLogTypes = ["case", "procedure", "academic", "conference", "clinical_work"] as const;
+const batchVerifySchema = z.object({
+  items: z.array(z.object({
+    logType: z.enum(batchLogTypes),
+    logId: z.number().int().positive(),
+  }).strict()).min(1).max(50),
+}).strict();
+
+// The five tables share the columns used below (id, studentId, supervisorId, status and the review
+// columns), so they are typed as one of them. Drizzle still queries the real table object.
+// lookupFilter and updateFilter mirror the soft-delete conditions of the single-item review above.
+type ReviewableTable = typeof conferencesTable;
+const batchTargets = {
+  case: { table: caseLogsTable as unknown as ReviewableTable, tableName: "case_logs",
+    lookupFilter: undefined, updateFilter: isNull(caseLogsTable.deletedAt) },
+  procedure: { table: procedureLogsTable as unknown as ReviewableTable, tableName: "procedure_logs",
+    lookupFilter: undefined, updateFilter: isNull(procedureLogsTable.deletedAt) },
+  academic: { table: academicLogsTable as unknown as ReviewableTable, tableName: "academic_logs",
+    lookupFilter: undefined, updateFilter: undefined },
+  conference: { table: conferencesTable, tableName: "conferences",
+    lookupFilter: undefined, updateFilter: undefined },
+  clinical_work: { table: clinicalWorkLogsTable as unknown as ReviewableTable, tableName: "clinical_work_logs",
+    lookupFilter: isNull(clinicalWorkLogsTable.deletedAt), updateFilter: isNull(clinicalWorkLogsTable.deletedAt) },
+};
+
+// POST /api/logs/batch-verify
+router.post("/batch-verify", requireAuth, requireRole(["professor", "hod"]), requireDepartment,
+  validate(batchVerifySchema), async (req, res) => {
+  const reviewer = req.user!;
+  const { items } = req.body as z.infer<typeof batchVerifySchema>;
+  try {
+    const keyOf = (logType: string, logId: number) => `${logType}:${logId}`;
+    if (new Set(items.map((item) => keyOf(item.logType, item.logId))).size !== items.length) {
+      res.status(400).json({ message: "Duplicate entries in batch" });
+      return;
+    }
+
+    const groups = batchLogTypes
+      .map((logType) => ({ logType, ids: items.filter((item) => item.logType === logType).map((item) => item.logId) }))
+      .filter((group) => group.ids.length > 0);
+
+    // Ownership comes only from the database. table.studentId is a studentsTable.id and is joined
+    // to studentsTable.id alone; supervisorId and reviewer.id are both usersTable.id.
+    const targets = new Map<string, { supervisorId: number | null; departmentId: number | null }>();
+    for (const { logType, ids } of groups) {
+      const { table, lookupFilter } = batchTargets[logType];
+      const rows = await db.select({ id: table.id, supervisorId: table.supervisorId, studentId: table.studentId,
+        departmentId: usersTable.departmentId })
+        .from(table)
+        .innerJoin(studentsTable, eq(table.studentId, studentsTable.id))
+        .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
+        .where(and(inArray(table.id, ids), lookupFilter));
+      for (const row of rows) targets.set(keyOf(logType, row.id), row);
+    }
+
+    // All or nothing: one entry that is missing or not the caller's rejects the whole batch, with the
+    // same status and body whichever of those it is (SEC-34).
+    const ownsEveryItem = items.every((item) => {
+      const target = targets.get(keyOf(item.logType, item.logId));
+      return !!target && !!target.departmentId && target.departmentId === reviewer.departmentId
+        && (reviewer.role !== "professor" || target.supervisorId === reviewer.id);
+    });
+    if (!ownsEveryItem) {
+      res.status(403).json({ message: "Log not found or not assigned to you" });
+      return;
+    }
+
+    // Where a completion policy requires the reviewer to confirm the role performed, procedures
+    // must be reviewed one at a time.
+    const proceduresNeedReview = items.some((item) => item.logType === "procedure")
+      && !!(await departmentPolicy(reviewer.departmentId!)).policy;
+
+    const departmentStudents = db.select({ id: studentsTable.id }).from(studentsTable)
+      .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
+      .where(and(eq(usersTable.departmentId, reviewer.departmentId!), eq(usersTable.status, "approved")));
+
+    const verified = new Set<string>();
+    await db.transaction(async (tx) => {
+      for (const { logType, ids } of groups) {
+        if (logType === "procedure" && proceduresNeedReview) continue;
+        const { table, tableName, updateFilter } = batchTargets[logType];
+        const updateData = { status: "verified" as const, facultyRemarks: null, reviewedBy: reviewer.id, reviewedAt: new Date() };
+        const values = logType === "academic" ? { ...updateData, facultyGrade: null } : updateData;
+        const updated = await tx.update(table).set(values).where(and(inArray(table.id, ids), eq(table.status, "pending"), updateFilter,
+          inArray(table.studentId, departmentStudents), reviewer.role === "professor" ? eq(table.supervisorId, reviewer.id) : undefined))
+          .returning({ id: table.id });
+        if (updated.length === 0) continue;
+        await tx.insert(auditTable).values(updated.map((row) => ({
+          tableName, recordId: String(row.id), action: "UPDATE" as const, performedById: reviewer.id,
+          beforeState: { status: "pending" }, afterState: { status: "verified", source: "batch_verify" },
+        })));
+        for (const row of updated) verified.add(keyOf(logType, row.id));
+      }
+    });
+
+    const results = items.map(({ logType, logId }) => ({
+      logType,
+      logId,
+      outcome: logType === "procedure" && proceduresNeedReview ? "needs_individual_review"
+        : verified.has(keyOf(logType, logId)) ? "verified" : "not_pending",
+    }));
+    const notPending = results.filter((result) => result.outcome === "not_pending").length;
+    if (notPending === results.length) {
+      res.status(404).json({ message: "Log not found" });
+      return;
+    }
+
+    req.log.info({ reviewerId: reviewer.id, requested: items.length, verified: verified.size, notPending,
+      needsIndividualReview: results.length - verified.size - notPending, status: 200 }, "Batch verify");
+    res.json({ verifiedCount: verified.size, results });
+  } catch (error) {
+    // The error object is deliberately not logged: it can carry row data.
+    req.log.error({ reviewerId: reviewer.id, requested: items.length, status: 500 }, "Error in batch verify");
     res.status(500).json({ message: "Internal server error" });
   }
 });
