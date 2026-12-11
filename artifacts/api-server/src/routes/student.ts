@@ -34,6 +34,7 @@ import {
   validateLogCustomFieldValues,
   validateProcedureLogFields,
   voiceLogTypeSchema,
+  type VoiceLogType,
 } from "@workspace/api-zod";
 import { detectAudioFileType, VOICE_LOG_MAX_BYTES, VOICE_LOG_MIN_BYTES } from "../lib/voice-log/audio.js";
 import { checkVoiceLogLimit, VoiceLogError } from "../lib/voice-log/rate-limit.js";
@@ -44,6 +45,7 @@ import { validateAcademicRecord, readAcademicRecord, writeAcademicRecord, academ
 import { getAcademicLogbook } from "../lib/academic-logbook.js";
 import { noUnitChiefMessage, resolveUnitChief } from "../lib/psychiatry-unit-chiefs.js";
 import postingAttachmentsRouter from "./posting-attachments.js";
+import { notifyReviewQueue } from "../lib/push.js";
 
 const router: IRouter = Router();
 router.use(requireAuth, requireRole(["student", "professor", "hod"]), requireDepartment);
@@ -1866,14 +1868,39 @@ const parseVoiceLogAudio: express.RequestHandler = (req, res, next) => {
   });
 };
 
+// Mirrors the matching create route's department gate; a log type whose create route has
+// no gate has none here either.
+async function voiceLogTypeEnabled(logType: VoiceLogType, departmentId: number): Promise<boolean> {
+  if (logType !== "clinical-work" && logType !== "posting") return true;
+  const { features } = await getDepartmentFeatures(departmentId);
+  return logType === "clinical-work" ? Boolean(features.clinicalWorks) : !features.hidePostings;
+}
+
 router.post("/:studentId/voice-log/extract", parseVoiceLogAudio, async (req, res) => {
+  // Only ever a value from the enum, so it is safe to log.
+  let logType: VoiceLogType | undefined;
   try {
-    const parsedLogType = voiceLogTypeSchema.safeParse(req.query.logType);
-    if (!parsedLogType.success) {
-      res.status(400).json({ message: "Invalid logType. Must be 'case' or 'procedure'." });
+    const requestedLogType = req.query.logType;
+    if (requestedLogType === undefined || requestedLogType === "") {
+      res.status(400).json({ message: "Missing logType" });
       return;
     }
-    const logType = parsedLogType.data;
+    const parsedLogType = voiceLogTypeSchema.safeParse(requestedLogType);
+    if (!parsedLogType.success) {
+      res.status(404).json({ message: "Log type not found" });
+      return;
+    }
+    logType = parsedLogType.data;
+
+    // studentAccess already rejects non-students on POST; ownership stays with it.
+    if (req.user!.role !== "student") {
+      res.status(403).json({ message: "Only the student can modify their records" });
+      return;
+    }
+    if (!(await voiceLogTypeEnabled(logType, req.user!.departmentId!))) {
+      res.status(404).json({ message: "Log type not found" });
+      return;
+    }
 
     const bytes = req.body;
     if (!Buffer.isBuffer(bytes) || bytes.length < VOICE_LOG_MIN_BYTES) {
@@ -1895,6 +1922,10 @@ router.post("/:studentId/voice-log/extract", parseVoiceLogAudio, async (req, res
     } catch (limitErr: any) {
       if (limitErr instanceof VoiceLogError && limitErr.code === "VOICE_LOG_LIMIT_REACHED") {
         res.status(429).json({ message: "Voice log rate limit reached. Please try again later." });
+        return;
+      }
+      if (limitErr instanceof VoiceLogError && limitErr.code === "VOICE_LOG_GLOBAL_LIMIT_REACHED") {
+        res.status(429).json({ message: "Mochi write has reached today's limit. Please type this entry or try again tomorrow." });
         return;
       }
       throw limitErr;
@@ -1931,7 +1962,7 @@ router.post("/:studentId/voice-log/extract", parseVoiceLogAudio, async (req, res
       }
     }
     // AGENTS.md §8: Never log audio bytes, transcripts, or patient text
-    req.log.error({ status: 500 }, "Error extracting voice log");
+    req.log.error({ status: 500, logType }, "Error extracting voice log");
     res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -2071,6 +2102,7 @@ router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.obje
         status: "pending",
         clientRequestId: idempotencyKey ?? null,
       }).returning();
+      void notifyReviewQueue(effectiveSupervisorId);
       res.status(201).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(inserted)));
     } catch (insertError) {
       if (idempotencyKey && isIdempotencyUniqueViolation(insertError, "case_logs_student_client_request_uidx")) {
@@ -2276,6 +2308,7 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
         status: "pending",
         clientRequestId: idempotencyKey ?? null,
       }).returning();
+      void notifyReviewQueue(supervisorIdNum);
       res.status(201).json(inserted);
     } catch (insertError) {
       if (idempotencyKey && isIdempotencyUniqueViolation(insertError, "procedure_logs_student_client_request_uidx")) {
@@ -2323,6 +2356,7 @@ router.post("/:studentId/academic-logs", requireResidentWriteAccess, validate(z.
       description: record ? writeAcademicRecord(record.trainingYear, record.values, record.notes, section) : description,
       topic, date, presenter: req.body.presenter, status: "pending"
     }).returning();
+    void notifyReviewQueue(supervisorIdNum);
     res.status(201).json(inserted);
   } catch (error) {
     // Never the error object: a failed insert's message carries every bound parameter,
@@ -2367,6 +2401,7 @@ router.post("/:studentId/conference-logs", requireResidentWriteAccess, validate(
       paperTitle: paperTitle ?? null, journalName: journalName ?? null, publicationYear: publicationYear ?? null,
       doi: doi ?? null, authorshipPosition: authorshipPosition ?? null, status: "pending"
     }).returning();
+    if (supervisorIdNum !== null) void notifyReviewQueue(supervisorIdNum);
     res.status(201).json(withoutCertificateFileKey(inserted));
   } catch (error) {
     res.status(500).json({ message: "Internal server error" });
@@ -2550,6 +2585,7 @@ router.post("/:studentId/clinical-works", requireResidentWriteAccess, validate(c
       organSystem: organSystem || null, clinicalFindings: clinicalFindings ? clinicalFindings.trim() : null,
       competency: competency || null, status: "pending",
     }).returning();
+    void notifyReviewQueue(supervisorId);
     res.status(201).json(inserted);
   } catch (error: any) {
     req.log.error({ studentId: req.params.studentId, status: 500 }, "Error creating clinical work log");

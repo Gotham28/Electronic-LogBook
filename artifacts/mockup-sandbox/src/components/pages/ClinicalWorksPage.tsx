@@ -29,6 +29,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { useDepartment } from "@/lib/department-context";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type ClinicalWorkLog = {
   id: number;
@@ -119,6 +122,26 @@ export function ClinicalWorksPage() {
 
   const setField = (field: keyof ReturnType<typeof emptyForm>, value: string) =>
     setForm((current) => field === "category" ? { ...current, category: value, subType: "" } : { ...current, [field]: value });
+
+  const applyMochiDraft = (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => {
+    if (result.logType !== "clinical-work") return;
+    const replaceable: Record<string, string> = { ...(editId ? {} : { date: todayForInput() }), ...earlierDraft };
+    const draft = { ...result.fields };
+    if (!clinicalWorkCategories.some((item) => item.value === draft.category)) draft.category = null;
+    if (!competencyLevels.some((item) => item.value === draft.competency)) draft.competency = null;
+    // A sub-type the resident picked pins the category it belongs to.
+    const ownSubType = form.subType !== "" && form.subType !== replaceable.subType;
+    // Only fields this form shows: it has no organ system control.
+    const keys = voiceLogAiFillableKeys("clinical-work").filter((key) =>
+      key !== "organSystem" && key !== "subType" && !(key === "category" && ownSubType)
+      && (competencyLevels.length > 0 || (key !== "competency" && key !== "clinicalFindings")));
+    let next = mergeGenericVoiceFields(form, draft, keys, replaceable).next;
+    if (next.category !== form.category) next = { ...next, subType: "" };
+    if (subTypesFor(next.category).some((item) => item.value === draft.subType)) {
+      next = mergeGenericVoiceFields(next, draft, ["subType"], replaceable).next;
+    }
+    setForm(next);
+  };
 
   const closeDialog = (value: boolean) => {
     setOpen(value);
@@ -238,6 +261,9 @@ export function ClinicalWorksPage() {
                   </p>
                 </div>
               )}
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="clinical-work" disabled={submitting} onExtracted={applyMochiDraft} />
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Category" htmlFor="cw-category">
                   <Select value={form.category} onValueChange={(value) => setField("category", value)}>
