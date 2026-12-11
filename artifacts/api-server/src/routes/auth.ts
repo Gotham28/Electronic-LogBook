@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomInt } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { z } from "zod";
 import { db, usersTable, studentsTable, departmentsTable, collegesTable, registrationOtpsTable, passwordResetsTable, paymentsTable } from "@workspace/db";
 import { eq, and, desc, gt, lt, sql } from "drizzle-orm";
@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { sendOtpEmail, sendPasswordResetEmail } from "../lib/mailer.js";
 import { requireAuth } from "../middlewares/auth.js";
-import { JWT_SECRET } from "../lib/env.js";
+import { DRAFT_KEY_SECRET, JWT_SECRET } from "../lib/env.js";
 import { IMPERSONATION_ABSOLUTE_CAP_SECONDS, IMPERSONATION_TOKEN_LIFETIME, SESSION_ABSOLUTE_CAP_SECONDS,
   SESSION_COOKIE_MAX_AGE_MS, SESSION_TOKEN_LIFETIME } from "../lib/session-tokens.js";
 import { dateSchema, emailSchema, idSchema, nameSchema, passwordSchema, validate } from "../lib/validation.js";
@@ -243,6 +243,17 @@ router.post("/login", validate(z.object({ username: z.string().trim().min(1).max
 
 router.get("/me", requireAuth, async (req, res) => {
   res.json({ ...await sessionProfile(req.user!.id), impersonated: req.tokenClaims?.impersonatedBy !== undefined });
+});
+
+router.get("/draft-key", requireAuth, (req, res) => {
+  if (req.user!.role !== "student" || req.tokenClaims?.impersonatedBy !== undefined) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const key = createHmac("sha256", DRAFT_KEY_SECRET)
+    .update("elogbook-draft-key:v1:" + req.user!.id)
+    .digest("base64url");
+  res.json({ version: 1, key });
 });
 // Bumps sessionVersion (same mechanism as change-password below and admin.ts's
 // deactivate/reactivate), so a token captured before logout is rejected by requireAuth's

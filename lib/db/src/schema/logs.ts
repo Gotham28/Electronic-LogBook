@@ -1,4 +1,5 @@
-import { pgTable, serial, text, integer, timestamp, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, jsonb, index, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { studentsTable } from "./students.js";
 import { usersTable } from "./users.js";
@@ -34,9 +35,14 @@ export const caseLogsTable = pgTable("case_logs", {
   photoFileType: text("photo_file_type"),
   photoFileSize: integer("photo_file_size"),
   photoFileName: text("photo_file_name"),
+  clientRequestId: uuid("client_request_id"),
   deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  uniqueIndex("case_logs_student_client_request_uidx")
+    .on(table.studentId, table.clientRequestId)
+    .where(sql`client_request_id IS NOT NULL`),
+]);
 
 export const insertCaseLogSchema = createInsertSchema(caseLogsTable);
 export type InsertCaseLog = typeof caseLogsTable.$inferInsert;
@@ -62,9 +68,15 @@ export const procedureLogsTable = pgTable("procedure_logs", {
   facultyRemarks: text("faculty_remarks"),
   reviewedBy: integer("reviewed_by").references(() => usersTable.id),
   reviewedAt: timestamp("reviewed_at"),
+  clientRequestId: uuid("client_request_id"),
   deletedAt: timestamp("deleted_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (table) => ({ procedureTypeIdx: index("procedure_logs_procedure_type_id_idx").on(table.procedureTypeId) }));
+}, (table) => ({
+  procedureTypeIdx: index("procedure_logs_procedure_type_id_idx").on(table.procedureTypeId),
+  studentClientRequestUidx: uniqueIndex("procedure_logs_student_client_request_uidx")
+    .on(table.studentId, table.clientRequestId)
+    .where(sql`client_request_id IS NOT NULL`),
+}));
 
 export const insertProcedureLogSchema = createInsertSchema(procedureLogsTable);
 export type InsertProcedureLog = typeof procedureLogsTable.$inferInsert;

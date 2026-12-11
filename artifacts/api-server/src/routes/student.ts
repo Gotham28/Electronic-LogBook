@@ -1,6 +1,6 @@
 import {departmentCompletion} from "../lib/department-completion.js";
 import { departmentPolicy } from "../lib/completion-policy.js";
-import express, { Router, type IRouter } from "express";
+import express, { Router, type IRouter, type Request } from "express";
 import { getFileStorage, newCaseLogPhotoKey, newCertificateFileKey, newConferenceFileKey } from "../lib/file-storage.js";
 import crypto from "crypto";
 import { 
@@ -1807,6 +1807,35 @@ const caseCustomFieldsInputSchema = z
   .refine((val) => Object.keys(val).length <= 40, "At most 40 custom fields are allowed")
   .optional();
 
+const idempotencyKeySchema = z.string().uuid();
+
+function parseIdempotencyKeyHeader(req: Request): string | null | undefined {
+  const raw = req.get("Idempotency-Key");
+  if (raw === undefined) return undefined;
+  const parsed = idempotencyKeySchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+function isIdempotencyUniqueViolation(error: unknown, indexName: string): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const direct = error as { code?: unknown; constraint?: unknown; cause?: unknown };
+  const cause = typeof direct.cause === "object" && direct.cause !== null
+    ? (direct.cause as { code?: unknown; constraint?: unknown })
+    : undefined;
+  const code = typeof direct.code === "string"
+    ? direct.code
+    : typeof cause?.code === "string"
+      ? cause.code
+      : undefined;
+  if (code !== "23505") return false;
+  const constraint = typeof direct.constraint === "string"
+    ? direct.constraint
+    : typeof cause?.constraint === "string"
+      ? cause.constraint
+      : undefined;
+  return constraint === undefined || constraint === indexName;
+}
+
 router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.object({ supervisorId: idSchema, date: dateSchema, patientAge: nameSchema,
   patientGender: z.enum(["male", "female", "other"]), diagnosisFinal: z.string().trim().min(1).max(8000),
   patientUhid: optionalText, chiefComplaints: optionalText, diagnosisProvisional: optionalText, history: optionalText,
@@ -1815,6 +1844,25 @@ router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.obje
   customFields: caseCustomFieldsInputSchema, psychiatryShortCase: psychiatryShortCaseSchema.optional() }).strict()), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
+    const idempotencyKey = parseIdempotencyKeyHeader(req);
+    if (idempotencyKey === null) {
+      res.status(400).json({ message: "Invalid Idempotency-Key" });
+      return;
+    }
+    const findExistingCaseLog = async (key: string) => {
+      const [row] = await db.select().from(caseLogsTable)
+        .where(and(eq(caseLogsTable.studentId, studentId), eq(caseLogsTable.clientRequestId, key)))
+        .limit(1);
+      return row;
+    };
+    if (idempotencyKey) {
+      const existing = await findExistingCaseLog(idempotencyKey);
+      if (existing) {
+        res.setHeader("Idempotent-Replayed", "true");
+        res.status(200).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(existing)));
+        return;
+      }
+    }
     const { supervisorId, date, patientAge, patientGender, diagnosisFinal } = req.body;
     const supervisorIdNum = parseInt(supervisorId, 10);
     if (!(await validateSupervisor(supervisorIdNum, req.user!.departmentId!))) {
@@ -1866,21 +1914,34 @@ router.post("/:studentId/case-logs", requireResidentWriteAccess, validate(z.obje
     }
     const normalizedCustomFields = normalizeLogCustomFieldValues(defs, rawCustomFields);
     
-    const [inserted] = await db.insert(caseLogsTable).values({
-      studentId, supervisorId: effectiveSupervisorId, date, patientAge, patientGender, 
-      diagnosisFinal: shortCase?.diagnosisFinal ?? diagnosisFinal,
-      patientUhid: req.body.patientUhid,
-      chiefComplaints: req.body.chiefComplaints,
-      diagnosisProvisional: req.body.diagnosisProvisional,
-      category: req.body.category,
-      history: req.body.history, 
-      examination: req.body.examination, investigations: req.body.investigations, 
-      differentialDiagnosis: req.body.differentialDiagnosis, managementPlan: req.body.managementPlan, 
-      outcome: req.body.outcome, learningPoints: req.body.learningPoints,
-      customFields: shortCaseCustomFields ?? normalizedCustomFields,
-      status: "pending"
-    }).returning();
-    res.status(201).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(inserted)));
+    try {
+      const [inserted] = await db.insert(caseLogsTable).values({
+        studentId, supervisorId: effectiveSupervisorId, date, patientAge, patientGender, 
+        diagnosisFinal: shortCase?.diagnosisFinal ?? diagnosisFinal,
+        patientUhid: req.body.patientUhid,
+        chiefComplaints: req.body.chiefComplaints,
+        diagnosisProvisional: req.body.diagnosisProvisional,
+        category: req.body.category,
+        history: req.body.history, 
+        examination: req.body.examination, investigations: req.body.investigations, 
+        differentialDiagnosis: req.body.differentialDiagnosis, managementPlan: req.body.managementPlan, 
+        outcome: req.body.outcome, learningPoints: req.body.learningPoints,
+        customFields: shortCaseCustomFields ?? normalizedCustomFields,
+        status: "pending",
+        clientRequestId: idempotencyKey ?? null,
+      }).returning();
+      res.status(201).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(inserted)));
+    } catch (insertError) {
+      if (idempotencyKey && isIdempotencyUniqueViolation(insertError, "case_logs_student_client_request_uidx")) {
+        const existing = await findExistingCaseLog(idempotencyKey);
+        if (existing) {
+          res.setHeader("Idempotent-Replayed", "true");
+          res.status(200).json(withoutCasePhotoKey(redactPsychiatryShortCaseId(existing)));
+          return;
+        }
+      }
+      throw insertError;
+    }
   } catch {
     res.status(500).json({ message: "Internal server error" });
   }
@@ -1901,6 +1962,25 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
 }).strict()), async (req, res) => {
   try {
     const studentId = parseInt(String(req.params.studentId), 10);
+    const idempotencyKey = parseIdempotencyKeyHeader(req);
+    if (idempotencyKey === null) {
+      res.status(400).json({ message: "Invalid Idempotency-Key" });
+      return;
+    }
+    const findExistingProcedureLog = async (key: string) => {
+      const [row] = await db.select().from(procedureLogsTable)
+        .where(and(eq(procedureLogsTable.studentId, studentId), eq(procedureLogsTable.clientRequestId, key)))
+        .limit(1);
+      return row;
+    };
+    if (idempotencyKey) {
+      const existing = await findExistingProcedureLog(idempotencyKey);
+      if (existing) {
+        res.setHeader("Idempotent-Replayed", "true");
+        res.status(200).json(existing);
+        return;
+      }
+    }
     const { supervisorId, procedureGroup, procedureName, date } = req.body;
     const supervisorIdNum = parseInt(supervisorId, 10);
     if (!(await validateSupervisor(supervisorIdNum, req.user!.departmentId!))) {
@@ -2029,23 +2109,36 @@ router.post("/:studentId/procedure-logs", requireResidentWriteAccess, validate(z
       finalCustomFields = normalizeCustomProcedureFieldValues(req.body.customFields, customFieldIds);
     }
 
-    const [inserted] = await db.insert(procedureLogsTable).values({
-      studentId,
-      supervisorId: supervisorIdNum,
-      procedureGroup: finalProcedureGroup,
-      procedureTypeId,
-      procedureName,
-      date,
-      patientUhid: finalPatientUhid,
-      patientAge: finalPatientAge,
-      competencyLevel: finalCompetencyLevel,
-      diagnosis: finalDiagnosis,
-      sex: finalSex,
-      setting: finalSetting,
-      customFields: finalCustomFields,
-      status: "pending",
-    }).returning();
-    res.status(201).json(inserted);
+    try {
+      const [inserted] = await db.insert(procedureLogsTable).values({
+        studentId,
+        supervisorId: supervisorIdNum,
+        procedureGroup: finalProcedureGroup,
+        procedureTypeId,
+        procedureName,
+        date,
+        patientUhid: finalPatientUhid,
+        patientAge: finalPatientAge,
+        competencyLevel: finalCompetencyLevel,
+        diagnosis: finalDiagnosis,
+        sex: finalSex,
+        setting: finalSetting,
+        customFields: finalCustomFields,
+        status: "pending",
+        clientRequestId: idempotencyKey ?? null,
+      }).returning();
+      res.status(201).json(inserted);
+    } catch (insertError) {
+      if (idempotencyKey && isIdempotencyUniqueViolation(insertError, "procedure_logs_student_client_request_uidx")) {
+        const existing = await findExistingProcedureLog(idempotencyKey);
+        if (existing) {
+          res.setHeader("Idempotent-Replayed", "true");
+          res.status(200).json(existing);
+          return;
+        }
+      }
+      throw insertError;
+    }
   } catch (error) {
     res.status(500).json({ message: "Internal server error" });
   }

@@ -1,7 +1,8 @@
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Clock, Eye, FileText, PlusCircle, Search, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet, apiPost, apiDelete, apiPatch, apiPutFile, openCaseLogPhoto } from "@/lib/apiClient";
+import { apiGet, apiDelete, apiPatch, apiPutFile, openCaseLogPhoto } from "@/lib/apiClient";
+import { createOrQueue, deleteDraft, getDraftPayload } from "@/lib/offline/outbox";
 import { compressImage } from "@/lib/compressImage";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
@@ -106,6 +107,7 @@ export function CaseLogsPage() {
   const [form, setForm] = React.useState(emptyForm);
   const [customFields, setCustomFields] = React.useState<Record<string, string>>({});
   const [editLogId, setEditLogId] = React.useState<number | null>(null);
+  const [draftId, setDraftId] = React.useState<string | null>(null);
   const [editLogRemarks, setEditLogRemarks] = React.useState<string | null>(null);
   const [editLogStatus, setEditLogStatus] = React.useState<string | null>(null);
 
@@ -203,6 +205,53 @@ export function CaseLogsPage() {
     setPhotoFile(null);
     setPhotoError(null);
     setPhotoInputKey((k) => k + 1);
+
+    const params = new URLSearchParams(window.location.search);
+    const pendingDraftId = params.get("draft");
+    if (pendingDraftId) {
+      params.delete("draft");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", nextUrl);
+
+      void getDraftPayload<Record<string, any>>(pendingDraftId)
+        .then((payload) => {
+          if (!payload) {
+            toast.error("This entry can no longer be opened");
+            return;
+          }
+          resetVoiceState();
+          const rawGender = String(payload.patientGender || "male");
+          setForm({
+            date: payload.date || todayForInput(),
+            patientUhid: payload.patientUhid || "",
+            age: payload.patientAge || "",
+            gender: rawGender.charAt(0).toUpperCase() + rawGender.slice(1),
+            category: payload.category || "",
+            sampleProcessing: payload.investigations || payload.managementPlan || "",
+            medicalSummary: getCaseMedicalSummary(payload),
+            chiefComplaints: payload.chiefComplaints || "",
+            history: payload.history || "",
+            examination: payload.examination || "",
+            investigations: payload.investigations || "",
+            diagnosis: payload.diagnosisFinal || payload.diagnosisProvisional || "",
+            differentialDiagnosis: payload.differentialDiagnosis || "",
+            management: payload.managementPlan || "",
+            outcome: payload.outcome || "",
+            learningPoints: payload.learningPoints || "",
+            supervisorId: String(payload.supervisorId || ""),
+          });
+          setCustomFields({ ...(payload.customFields ?? {}) });
+          setDraftId(pendingDraftId);
+          setIsModalOpen(true);
+        })
+        .catch(() => {
+          toast.error("This entry can no longer be opened");
+        });
+      return;
+    }
+
+    setDraftId(null);
     setIsModalOpen(true);
   }, [editLogId, resetVoiceState]);
 
@@ -258,6 +307,17 @@ export function CaseLogsPage() {
     }
   }, [fetchLogs, user?.departmentId]);
 
+  React.useEffect(() => {
+    const onOutboxSent = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind?: string }>).detail;
+      if (detail?.kind === "case") {
+        void fetchLogs();
+      }
+    };
+    window.addEventListener("elogbook:outbox-sent", onOutboxSent);
+    return () => window.removeEventListener("elogbook:outbox-sent", onOutboxSent);
+  }, [fetchLogs]);
+
   const handleAddCase = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!form.supervisorId) {
@@ -311,8 +371,37 @@ export function CaseLogsPage() {
         await apiPatch(`/api/students/${user?.studentProfileId}/case-logs/${editLogId}`, payload);
         savedId = editLogId;
       } else {
-        const created = await apiPost(`/api/students/${user?.studentProfileId}/case-logs`, payload);
-        savedId = created?.id;
+        const submitId = draftId ?? crypto.randomUUID();
+        const result = await createOrQueue({
+          kind: "case",
+          url: `/api/students/${user?.studentProfileId}/case-logs`,
+          payload,
+          id: submitId,
+        });
+        if (result.outcome === "queued") {
+          const hadPhoto = Boolean(caseLogPhotosEnabled && photoFile);
+          setForm({ ...emptyForm, date: todayForInput() });
+          setCustomFields({});
+          setPhotoFile(null);
+          setPhotoError(null);
+          setPhotoInputKey((k) => k + 1);
+          setIsModalOpen(false);
+          setEditLogId(null);
+          setEditLogRemarks(null);
+          setEditLogStatus(null);
+          setDraftId(null);
+          resetVoiceState();
+          toast.success("Saved on this phone. It will send when you're back online.");
+          if (hadPhoto) {
+            toast.info("Saved without the photo. Attach it after the entry sends.");
+          }
+          return;
+        }
+        savedId = result.data?.id;
+        if (draftId) {
+          await deleteDraft(draftId).catch(() => {});
+          setDraftId(null);
+        }
       }
 
       if (caseLogPhotosEnabled && photoFile && savedId) {
@@ -499,6 +588,7 @@ export function CaseLogsPage() {
             setEditLogId(null);
             setEditLogRemarks(null);
             setEditLogStatus(null);
+            setDraftId(null);
             resetVoiceState();
           } 
         }}>

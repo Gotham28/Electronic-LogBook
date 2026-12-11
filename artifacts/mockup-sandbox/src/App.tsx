@@ -38,6 +38,7 @@ import { getCurrentUser, clearSession, getToken, saveToken, saveCurrentUser, SES
 import { DEMO_SESSION_CHANGED_EVENT } from "@/lib/demoSession";
 import { DEMO_DEPARTMENT_CHANGED_EVENT, demoDepartmentProfiles } from "@/lib/demoDepartments";
 import { apiGet, apiPost, fetchMeWithToken } from "@/lib/apiClient";
+import { countDraftsForCurrentUser, installOutboxSessionWipe, wipeAllDrafts, wipeDraftsOfOtherUsers } from "@/lib/offline/outbox";
 import { DepartmentProvider, useDepartment } from "@/lib/department-context";
 import { startSessionKeepalive } from "@/lib/session-keepalive";
 import { useMobileViewport } from "@/hooks/use-mobile-viewport";
@@ -190,6 +191,8 @@ function App() {
     };
   }, []);
 
+  useEffect(() => installOutboxSessionWipe(), []);
+
   useEffect(() => {
     const root = document.documentElement;
     if (currentUser?.isDemoMode) {
@@ -227,6 +230,7 @@ function App() {
         window.sessionStorage.setItem("elogbook-authenticated", "true");
         setCurrentUser(user);
         setIsAuthenticated(true);
+        void wipeDraftsOfOtherUsers(user);
       }).catch(() => { clearSession(); setCurrentUser(null); setIsAuthenticated(false); }).finally(() => setCheckingSession(false));
     };
 
@@ -415,8 +419,10 @@ function App() {
           onRegister={() => setAuthScreen("register")}
           onSignIn={() => {
             window.sessionStorage.setItem("elogbook-authenticated", "true");
-            setCurrentUser(getCurrentUser());
+            const signedInUser = getCurrentUser();
+            setCurrentUser(signedInUser);
             setIsAuthenticated(true);
+            void wipeDraftsOfOtherUsers(signedInUser);
           }}
         />
         <Toaster position="top-right" />
@@ -459,6 +465,14 @@ function App() {
     }} />;
   }
 
+  const completeDepartmentSignOut = () => {
+    void apiPost("/api/auth/logout", {}).catch(() => {});
+    clearSession();
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setLocation("/");
+  };
+
   return (
     <DepartmentProvider key={currentUser?.isDemoMode ? `demo-${currentUser.departmentId}-${currentUser.role}-${currentUser.studentProfileId ?? "staff"}` : "live"} departmentId={currentUser?.departmentId ?? null}>
     <DepartmentWorkspace
@@ -466,12 +480,25 @@ function App() {
       demo={Boolean(currentUser?.isDemoMode)}
       accessNotice={renewalAvailable && currentUser.accessExpiresAt ? <SubscriptionNotice expiry={currentUser.accessExpiresAt}
         onRenew={() => setLocation("/subscription/renew")} /> : null}
-      onSignOut={() => {
-        void apiPost("/api/auth/logout", {}).catch(() => {});
-        clearSession();
-        setCurrentUser(null);
-        setIsAuthenticated(false);
-        setLocation("/");
+      onPasswordChanged={completeDepartmentSignOut}
+      onSignOut={async () => {
+        let count: number | null = null;
+        try {
+          count = await countDraftsForCurrentUser();
+        } catch {
+          count = null;
+        }
+        const confirmMessage =
+          count === null
+            ? "Unsent entries on this phone could not be checked. Signing out may delete them. Sign out anyway?"
+            : count > 0
+              ? `${count} ${count === 1 ? "entry" : "entries"} waiting to send will be deleted from this phone. Sign out anyway?`
+              : null;
+        if (confirmMessage && !window.confirm(confirmMessage)) {
+          return;
+        }
+        await wipeAllDrafts().catch(() => {});
+        completeDepartmentSignOut();
       }}
     >
       <Switch>
@@ -558,8 +585,8 @@ function SubscriptionNotice({ expiry, onRenew }: { expiry: string; onRenew: () =
   </div>;
 }
 
-function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, children }: {
-  activeRole: RoleType; demo: boolean; accessNotice: ReactNode; onSignOut: () => void; children: ReactNode;
+function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, onPasswordChanged, children }: {
+  activeRole: RoleType; demo: boolean; accessNotice: ReactNode; onSignOut: () => void; onPasswordChanged: () => void; children: ReactNode;
 }) {
   const { config } = useDepartment();
   const [location, setLocation] = useLocation();
@@ -582,7 +609,7 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, childr
     return <>{demo && <div className="print:hidden sticky top-0 z-50 bg-card px-3 py-2 shadow-sm"><DemoBanner /></div>}<PrintableLogbook /></>;
   }
   return (
-    <AppLayout activeRole={activeRole} onSignOut={onSignOut}>
+    <AppLayout activeRole={activeRole} onSignOut={onSignOut} onPasswordChanged={onPasswordChanged}>
       {accessNotice}
       <MochiErrorBoundary scope="workspace" resetKey={location} onNavigateHome={() => setLocation("/")}>
         {children}

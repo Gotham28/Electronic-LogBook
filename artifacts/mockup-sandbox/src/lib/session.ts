@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'elogbook-token';
+const DRAFT_KEY_STORAGE_KEY = 'elogbook-draft-key';
 export const SESSION_EXPIRED_EVENT = 'elogbook:session-expired';
 export const SESSION_USER_CHANGED_EVENT = 'elogbook:user-changed';
 export const SUBSCRIPTION_EXPIRED_EVENT = 'elogbook:subscription-expired';
@@ -79,10 +80,19 @@ export function getTokenTimes(token: string | null = getToken()): { iat: number;
   }
 }
 
+export function saveDraftKey(key: string): void {
+  window.sessionStorage.setItem(DRAFT_KEY_STORAGE_KEY, key);
+}
+
+export function getDraftKey(): string | null {
+  return window.sessionStorage.getItem(DRAFT_KEY_STORAGE_KEY);
+}
+
 export function clearSession(): void {
   window.sessionStorage.removeItem('elogbook-user');
   window.sessionStorage.removeItem('elogbook-authenticated');
   window.sessionStorage.removeItem(TOKEN_KEY);
+  window.sessionStorage.removeItem(DRAFT_KEY_STORAGE_KEY);
   window.sessionStorage.removeItem('elogbook-login-summary-pending');
   clearMaintenanceNoticeSession();
   
