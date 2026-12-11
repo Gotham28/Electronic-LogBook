@@ -101,6 +101,7 @@ export function MobileBottomNav({
   const { setOpenMobile } = useSidebar();
   const isMobile = useIsMobile();
   const [addOpen, setAddOpen] = React.useState(false);
+  const attendanceUnavailableId = React.useId();
   React.useEffect(() => {
     setAddOpen(false);
     setOpenMobile(false);
@@ -115,10 +116,6 @@ export function MobileBottomNav({
     window.addEventListener(MOBILE_ADD_LOG_EVENT, open);
     return () => window.removeEventListener(MOBILE_ADD_LOG_EVENT, open);
   }, [role, switching, addLogOptions.length]);
-
-  const facultyActions = FACULTY_ADD_ACTIONS.filter(
-    (action) => action.id !== "mark-attendance" || facultyAttendanceAvailable,
-  );
 
   const renderTab = (tab: NavigationTab) => {
     const Icon = TAB_ICONS[tab.id];
@@ -226,8 +223,30 @@ export function MobileBottomNav({
                       <Plus className="h-4 w-4 text-helper" aria-hidden="true" />
                     </button>
                   ))
-                : facultyActions.map((action) => {
+                : FACULTY_ADD_ACTIONS.map((action) => {
                     const Icon = FACULTY_ADD_ICONS[action.id];
+                    if (action.id === "mark-attendance" && !facultyAttendanceAvailable) {
+                      return (
+                        <button
+                          key={action.id}
+                          type="button"
+                          disabled
+                          aria-label={action.label}
+                          aria-describedby={attendanceUnavailableId}
+                          className={`${sheetItem} cursor-not-allowed text-helper hover:bg-transparent`}
+                        >
+                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mist">
+                            <Icon className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                          <span className="min-w-0 flex-1 break-words">
+                            {action.label}
+                            <span id={attendanceUnavailableId} className="block text-xs">
+                              Attendance is unavailable in this department.
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    }
                     return (
                       <Link
                         key={action.id}
