@@ -36,6 +36,9 @@ import { academicFieldVisible, academicSectionForRecord, academicSectionName, re
 import { AcademicRecordFields } from "@/components/AcademicRecordFields";
 import { AcademicRecordDetails } from "@/components/AcademicRecordDetails";
 import { categorySections, filterAcademicLogs, logbookCategory } from "@/lib/academic-navigation";
+import type { VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type AcademicLog = {
   number: number;
@@ -186,6 +189,34 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
     if (!categoryId || category) fetchLogs();
   }, [fetchLogs, categoryId, category]);
 
+  // Mochi drafts the base fields only; the section's own record fields stay manual.
+  const applyMochiDraft = (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => {
+    if (result.logType !== "academic") return;
+    const replaceable: Record<string, string> = { ...(editLogId ? {} : { date: todayForInput() }), ...earlierDraft };
+    const draft = { ...result.fields };
+    const spokenType = draft.type?.toLowerCase();
+    draft.type = availableOptions.find((option) => option.value.toLowerCase() === spokenType || option.name.toLowerCase() === spokenType)?.value ?? null;
+    // Changing the category clears its details, so it stays once the resident has filled any.
+    const ownDetails = Object.values(recordValues).some(Boolean)
+      || (form.presentationType !== "" && form.presentationType !== replaceable.presentationType);
+    const keepType = form.type !== "" && ownDetails;
+    let next = mergeGenericVoiceFields(form, draft, keepType ? ["date", "topic"] : ["date", "type", "topic"], replaceable).next;
+    if (next.type !== form.type) {
+      if (form.type !== "") { next = { ...next, presentationType: "" }; setRecordValues({}); }
+      setFormError("");
+    }
+    const nextSection = recordSection?.value === next.type ? recordSection : academicLogbook?.sections.find((item) => item.value === next.type);
+    const extras = Boolean(config?.enabledFeatures?.academicActivityExtras);
+    // Where the form offers a list for the format, only one of its entries can be filled.
+    const formats = nextSection ? nextSection.participation ?? [] : extras ? ["Presented", "Attended", "Supervised"] : null;
+    if (formats) {
+      const spokenFormat = draft.presentationType?.toLowerCase();
+      draft.presentationType = formats.find((value) => value.toLowerCase() === spokenFormat) ?? null;
+    }
+    const keys = nextSection || extras ? ["presentationType", "description"] : ["presentationType"];
+    setForm(mergeGenericVoiceFields(next, draft, keys, replaceable).next);
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError("");
@@ -313,6 +344,9 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                   <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
                 </div>
               )}
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="academic" disabled={isSubmitting} onExtracted={applyMochiDraft} />
+              ) : null}
               {academicLogbook && <Field label="Logbook year *">
                 <Select value={form.trainingYear} onValueChange={(trainingYear) => {
                   const keepSection = !section || section.years.includes(Number(trainingYear));

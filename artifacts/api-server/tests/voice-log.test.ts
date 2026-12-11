@@ -1,8 +1,10 @@
 import { before, after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { setup, accounts as a } from "./support.js";
-import { engine } from "./database.js";
+import { eq } from "drizzle-orm";
+import { setup, accounts as a, departmentIds } from "./support.js";
+import { engine, db, departmentCatalogTable, departmentConfigsTable } from "./database.js";
 import { resetVoiceLogLimits } from "../src/lib/voice-log/rate-limit.js";
+import { VOICE_LOG_FIELD_SCHEMAS, voiceLogAiFillableKeys, type VoiceLogType } from "../../../lib/api-zod/src/index.js";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
 const baseFetch = globalThis.fetch;
@@ -97,6 +99,16 @@ before(async () => {
   };
 
   runtime = await setup();
+
+  // Clinical work is a department feature: on for the first test department only.
+  await db.update(departmentConfigsTable).set({ enabledFeatures: { clinicalWorks: true } })
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[0]));
+  await db.insert(departmentCatalogTable).values([
+    { departmentId: departmentIds[0], kind: "clinical_work_category", name: "Test modality", value: "test-modality" },
+    { departmentId: departmentIds[0], kind: "clinical_work_subtype", name: "Test region", value: "test-modality::region", parentValue: "test-modality" },
+    { departmentId: departmentIds[0], kind: "conference_level", name: "Test level", value: "test-level" },
+    { departmentId: departmentIds[1], kind: "clinical_work_category", name: "Other department modality", value: "other-modality" },
+  ]);
 });
 
 after(async () => {
@@ -203,10 +215,11 @@ test("AGENTS.md §11 evidence standard: 401, 403, 200, 404/403 authorization cas
 test("Validation & Resilience: logType, audio magic bytes, size limits, and rate limits", async () => {
   const student0 = a.student0;
 
-  // Invalid logType -> 400
+  // Unknown logType -> 404
   const invalidLogType = await callVoiceLog(student0.studentId!, "student0", "invalid_type", WEBM_AUDIO());
   console.log("Validation: invalid logType ->", invalidLogType.status, JSON.stringify(invalidLogType.body));
-  assert.equal(invalidLogType.status, 400);
+  assert.equal(invalidLogType.status, 404);
+  assert.deepEqual(invalidLogType.body, { message: "Log type not found" });
 
   // Missing logType -> 400
   const missingLogType = await callVoiceLog(student0.studentId!, "student0", undefined, WEBM_AUDIO());
@@ -395,4 +408,153 @@ test("Error mapping: 503 unavailable and 502 malformed output", async () => {
   const malformedOutput = await callVoiceLog(student0.studentId!, "student0", "case", WEBM_AUDIO());
   console.log("Error mapping: malformed output_text ->", malformedOutput.status, JSON.stringify(malformedOutput.body));
   assert.equal(malformedOutput.status, 502);
+});
+
+const GENERIC_DICTATION = "Synthetic test dictation for an automated check.";
+
+function mockExtractedFields(fields: Record<string, string>) {
+  mockSttText = GENERIC_DICTATION;
+  mockResponsesOutput = {
+    output: [{
+      type: "message",
+      content: [{ type: "output_text", text: JSON.stringify({ sanitizedTranscript: GENERIC_DICTATION, fields, warnings: [] }) }],
+    }],
+  };
+}
+
+function requestedFieldProperties(): Record<string, any> {
+  return lastResponsesRequest!.bodyJson.text.format.schema.properties.fields.properties;
+}
+
+async function showVoiceLog(label: string, studentId: number, who: keyof typeof a | undefined, logType: string | undefined) {
+  const res = await callVoiceLog(studentId, who, logType, WEBM_AUDIO());
+  const query = logType === undefined ? "" : `?logType=${logType}`;
+  console.log(`[${label}]\n  request:  POST /api/students/${studentId}/voice-log/extract${query} (caller: ${who ?? "none"})\n  response: ${res.status} ${JSON.stringify(res.body)}`);
+  return res;
+}
+
+const ACCESS_CASES: Array<{ logType: VoiceLogType; fields: Record<string, string> }> = [
+  {
+    logType: "conference",
+    fields: { date: "2026-11-24", conferenceName: "Synthetic meeting", conferenceType: "cme", level: "Test level", role: "attended" },
+  },
+  {
+    logType: "clinical-work",
+    fields: { date: "2026-11-24", category: "test-modality", patientAge: "6 years", patientSex: "female", caseNumber: "SYN-1", clinicalFindings: "Synthetic finding" },
+  },
+];
+
+for (const { logType, fields } of ACCESS_CASES) {
+  test(`AGENTS.md §11 access cases for logType=${logType}`, async () => {
+    mockExtractedFields(fields);
+    const owner = a.student0.studentId!;
+    const name = (label: string) => `§11 ${logType}: ${label}`;
+
+    assert.equal((await showVoiceLog(name("unauthenticated"), owner, undefined, logType)).status, 401);
+    assert.equal((await showVoiceLog(name("wrong owner, same department"), owner, "student20", logType)).status, 403);
+    assert.equal((await showVoiceLog(name("faculty caller"), owner, "faculty0", logType)).status, 403);
+
+    const ok = await showVoiceLog(name("owning student"), owner, "student0", logType);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.logType, logType);
+    assert.deepEqual(Object.keys(ok.body.fields), voiceLogAiFillableKeys(logType));
+
+    const unknown = await showVoiceLog(name("unknown logType"), owner, "student0", "does-not-exist");
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(unknown.body, { message: "Log type not found" });
+
+    const nonexistent = await showVoiceLog(name("nonexistent studentId"), 999999, "student0", logType);
+    assert.equal(nonexistent.status, 403);
+    assert.deepEqual(nonexistent.body, { message: "Student is outside your access scope" });
+
+    assert.equal((await showVoiceLog(name("missing logType"), owner, "student0", undefined)).status, 400);
+  });
+}
+
+test("Every generic log type returns exactly its server-defined fields", async () => {
+  const genericTypes = (Object.keys(VOICE_LOG_FIELD_SCHEMAS) as VoiceLogType[])
+    .filter((logType) => logType !== "case" && logType !== "procedure");
+  assert.equal(genericTypes.length, 7);
+
+  for (const logType of genericTypes) {
+    resetVoiceLogLimits();
+    mockExtractedFields({ supervisorId: "7", fileUrl: "https://example.test/file" });
+    const res = await callVoiceLog(a.student0.studentId!, "student0", logType, WEBM_AUDIO());
+    assert.equal(res.status, 200, `${logType} should be accepted`);
+    assert.deepEqual(Object.keys(res.body.fields), voiceLogAiFillableKeys(logType));
+    assert.deepEqual(Object.keys(requestedFieldProperties()), voiceLogAiFillableKeys(logType));
+  }
+});
+
+test("Generic fields: unmatched choices and bad dates are cleared without echoing the value", async () => {
+  mockExtractedFields({ date: "24/11/2026", conferenceName: "Synthetic meeting", conferenceType: "symposium", role: "Presented" });
+  const res = await callVoiceLog(a.student0.studentId!, "student0", "conference", WEBM_AUDIO());
+  console.log("Generic normalisation ->", res.status, JSON.stringify({ warnings: res.body?.warnings, missingRequired: res.body?.missingRequired }));
+  assert.equal(res.status, 200);
+  assert.equal(res.body.fields.date, null);
+  assert.equal(res.body.fields.conferenceType, null);
+  assert.equal(res.body.fields.role, "presented");
+  assert.equal(res.body.warnings.length, 2);
+  assert.ok(res.body.warnings.every((w: string) => !w.includes("symposium") && !w.includes("24/11")));
+  assert.ok(res.body.missingRequired.includes("date"));
+  assert.ok(res.body.missingRequired.includes("conferenceType"));
+});
+
+test("Choices come only from the caller's own department catalog", async () => {
+  mockExtractedFields({ category: "other-modality" });
+  const res = await callVoiceLog(a.student0.studentId!, "student0", "clinical-work", WEBM_AUDIO());
+  assert.equal(res.status, 200);
+  assert.deepEqual(requestedFieldProperties().category.enum, ["test-modality", null]);
+  assert.equal(res.body.fields.category, null);
+});
+
+test("A log type the department has switched off returns the same 404 as an unknown one", async () => {
+  const disabledClinicalWork = await showVoiceLog("clinical work not enabled", a.student1.studentId!, "student1", "clinical-work");
+  assert.equal(disabledClinicalWork.status, 404);
+  assert.deepEqual(disabledClinicalWork.body, { message: "Log type not found" });
+  assert.equal(lastSttRequest, null, "Audio must not be sent to the provider for a disabled type");
+
+  await db.update(departmentConfigsTable).set({ enabledFeatures: { hidePostings: true } })
+    .where(eq(departmentConfigsTable.departmentId, departmentIds[2]));
+  const hiddenPosting = await showVoiceLog("postings hidden", a.student2.studentId!, "student2", "posting");
+  assert.equal(hiddenPosting.status, 404);
+  assert.deepEqual(hiddenPosting.body, { message: "Log type not found" });
+});
+
+test("Global daily cap: refused across students without using the refused student's quota", async () => {
+  process.env.VOICE_LOG_GLOBAL_DAILY_LIMIT = "2";
+  process.env.VOICE_LOG_DAILY_LIMIT = "1";
+  try {
+    mockExtractedFields({ date: "2026-11-24", description: "Synthetic award" });
+    assert.equal((await showVoiceLog("global cap 1 of 2", a.student0.studentId!, "student0", "award")).status, 200);
+    assert.equal((await showVoiceLog("global cap 2 of 2", a.student1.studentId!, "student1", "award")).status, 200);
+
+    const capped = await showVoiceLog("global cap reached", a.student20.studentId!, "student20", "award");
+    assert.equal(capped.status, 429);
+    assert.deepEqual(capped.body, { message: "Mochi write has reached today's limit. Please type this entry or try again tomorrow." });
+
+    // With a per-user limit of 1, this only succeeds if the refused call used none of it.
+    process.env.VOICE_LOG_GLOBAL_DAILY_LIMIT = "3";
+    assert.equal((await showVoiceLog("cap raised, same student", a.student20.studentId!, "student20", "award")).status, 200);
+  } finally {
+    delete process.env.VOICE_LOG_GLOBAL_DAILY_LIMIT;
+    delete process.env.VOICE_LOG_DAILY_LIMIT;
+  }
+});
+
+test("Client-supplied field definitions have no effect", async () => {
+  mockExtractedFields({ date: "2026-11-24" });
+  const owner = a.student0.studentId!;
+  const tampered = JSON.stringify({ fields: [{ key: "supervisorId", label: "Injected", kind: "text", aiFillable: true }], padding: "x".repeat(80) });
+
+  const jsonBody = await callVoiceLog(owner, "student0", "conference", Buffer.from(tampered), "application/json");
+  console.log("Tampering: JSON body ->", jsonBody.status, JSON.stringify(jsonBody.body));
+  assert.equal(jsonBody.status, 400);
+  assert.equal(lastSttRequest, null);
+
+  const extraQuery = await callVoiceLog(owner, "student0", `conference&fields=supervisorId&schema=${encodeURIComponent(tampered)}`, WEBM_AUDIO());
+  console.log("Tampering: extra query params ->", extraQuery.status, JSON.stringify(Object.keys(extraQuery.body?.fields ?? {})));
+  assert.equal(extraQuery.status, 200);
+  assert.deepEqual(Object.keys(requestedFieldProperties()), voiceLogAiFillableKeys("conference"));
+  assert.ok(!JSON.stringify(lastResponsesRequest!.bodyJson).includes("supervisorId"));
 });

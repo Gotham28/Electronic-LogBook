@@ -40,10 +40,14 @@ type Posting = {
 import { apiGet, apiPost, apiPatch } from "@/lib/apiClient";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
+import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
+import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const OTHER_POSTING = "__other_posting__";
 
-export function PostingsPage() {
+// `mochiWrite` is opt-in because the Psychiatry workspace renders this page without it.
+export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = {}) {
   const { postings: postingOptions, config, postingSchedule, label, academicLogbook } = useDepartment();
   const postingLabelTitle = label("postings.unitTitle");
   const postingLabelLower = label("postings.unitPhrase");
@@ -118,6 +122,18 @@ export function PostingsPage() {
     }
   }, [fetchPostings, user?.departmentId]);
 
+  const applyMochiDraft = (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => {
+    if (result.logType !== "posting") return;
+    const today = todayForInput();
+    const replaceable: Record<string, string> = { ...(editId ? {} : { startDate: today, endDate: today }), ...earlierDraft };
+    const draft = { ...result.fields };
+    if (!isFreeTextWard && !catalogValues.has(draft.ward ?? "")) draft.ward = null;
+    const { next } = mergeGenericVoiceFields({ ward, startDate, endDate }, draft, voiceLogAiFillableKeys("posting"), replaceable);
+    setWard(next.ward);
+    setStartDate(next.startDate);
+    setEndDate(next.endDate);
+  };
+
   const handleAddPosting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (postingSubmitInFlight.current) return;
@@ -178,6 +194,9 @@ export function PostingsPage() {
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleAddPosting} className="space-y-4">
+              {mochiWrite && user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="posting" disabled={isSavingPosting} onExtracted={applyMochiDraft} />
+              ) : null}
               <div className="space-y-2">
                 <Label>{postingLabelTitle}</Label>
                 {isFreeTextWard ? (

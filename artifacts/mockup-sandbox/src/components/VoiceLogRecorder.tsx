@@ -12,14 +12,15 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiPostAudio, ApiError } from "@/lib/apiClient";
-import type { VoiceLogExtractResponse } from "@workspace/api-zod";
+import type { VoiceLogExtractResponse, VoiceLogType } from "@workspace/api-zod";
 import { ArogyaCharacter } from "./arogya/ArogyaCharacter";
 
 export interface VoiceLogRecorderProps {
   studentId: number | string | null | undefined;
-  logType: "case" | "procedure";
+  logType: VoiceLogType;
   disabled?: boolean;
-  onExtracted: (result: VoiceLogExtractResponse) => void;
+  /** `earlierDraft` holds the text values Mochi returned before in this same form. */
+  onExtracted: (result: VoiceLogExtractResponse, earlierDraft: Readonly<Record<string, string>>) => void;
   skippedEditedCount?: number;
   onOverwriteEdited?: () => void;
   missingRequiredLabels?: string[];
@@ -173,6 +174,7 @@ export function VoiceLogRecorder({
   const timerIntervalRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const onExtractedRef = React.useRef(onExtracted);
+  const draftedRef = React.useRef<Record<string, string>>({});
 
   React.useEffect(() => {
     onExtractedRef.current = onExtracted;
@@ -261,6 +263,7 @@ export function VoiceLogRecorder({
   // Reset at commit when resetKey changes; cleanup invalidates prior attempt during mutation phase
   React.useLayoutEffect(() => {
     discardActiveAttempt();
+    draftedRef.current = {};
     setRecorderState("idle");
     setDuration(0);
     setAudioLevels(DEFAULT_AUDIO_LEVELS);
@@ -326,7 +329,7 @@ export function VoiceLogRecorder({
 
       try {
         const result = await apiPostAudio<VoiceLogExtractResponse>(
-          `/api/students/${studentId}/voice-log/extract?logType=${logType}`,
+          `/api/students/${studentId}/voice-log/extract?logType=${encodeURIComponent(logType)}`,
           blob,
           { signal: abortController.signal }
         );
@@ -336,7 +339,12 @@ export function VoiceLogRecorder({
         setCachedBlob(null);
         setLastResult(result);
         setRecorderState("success");
-        onExtractedRef.current(result);
+        const earlierDraft = draftedRef.current;
+        const textFields = Object.entries(result.fields).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+        );
+        draftedRef.current = { ...earlierDraft, ...Object.fromEntries(textFields) };
+        onExtractedRef.current(result, earlierDraft);
       } catch (err: unknown) {
         if (!isCurrentUpload()) {
           return;
@@ -625,7 +633,7 @@ export function VoiceLogRecorder({
     return (
       <div className="rounded-lg border border-line-soft bg-mist p-3 mb-4 text-xs text-muted-foreground flex items-center gap-2">
         <Mic className="h-4 w-4 text-helper shrink-0" />
-        <span>Voice dictation is not supported in this browser.</span>
+        <span>Mochi write needs a browser with microphone recording.</span>
       </div>
     );
   }
@@ -641,7 +649,7 @@ export function VoiceLogRecorder({
             </div>
             <div>
               <div className="text-xs font-semibold text-ink">
-                Dictate with Mochi
+                Mochi write
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Speak naturally, then review the fields before saving.
@@ -654,6 +662,7 @@ export function VoiceLogRecorder({
             size="sm"
             onClick={startRecording}
             disabled={disabled}
+            aria-label="Mochi write: dictate this entry"
             className="w-full sm:w-auto h-8 text-xs font-medium border-line-soft hover:bg-mist text-forest gap-1.5 shrink-0"
           >
             <Mic className="h-3.5 w-3.5 text-forest" />
