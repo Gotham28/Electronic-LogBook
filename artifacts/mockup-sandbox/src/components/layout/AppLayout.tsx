@@ -72,7 +72,8 @@ import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type Dep
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
 import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
-import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope } from "@/lib/log-create-navigation";
+import { OutboxPill } from "@/components/offline/OutboxPill";
+import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
 import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
 import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
@@ -93,6 +94,7 @@ interface AppLayoutProps {
   children: React.ReactNode;
   activeRole: RoleType;
   onSignOut?: () => void;
+  onPasswordChanged?: () => void;
 }
 
 type NavigationItem = {
@@ -267,6 +269,7 @@ export function AppLayout({
   children,
   activeRole,
   onSignOut,
+  onPasswordChanged,
 }: AppLayoutProps) {
   const [location, setLocation] = useLocation();
   const { department, config, academicLogbook, label, labels, clinicalWorkCategories, academics } = useDepartment();
@@ -536,6 +539,29 @@ export function AppLayout({
     attachCreateIntentScopeToHistory(option.action, scope);
   }, [config, isDepartmentSwitching, location, setLocation]);
 
+  const handleEditDraft = React.useCallback((kind: "case" | "procedure", id: string) => {
+    if (isDepartmentSwitching || !config) return;
+    const scope = getCurrentLogCreateScope();
+    if (!scope) return;
+    const targetPath = kind === "case" ? "/cases" : "/procedures";
+    const action: LogCreateActionId = kind;
+    const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
+    if (currentPath === targetPath) {
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        params.set("draft", id);
+        const query = params.toString();
+        const currentUrlWithDraftParam = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+        window.history.replaceState(window.history.state, "", buildCreateIntentHref(currentUrlWithDraftParam, action));
+        attachCreateIntentScopeToHistory(action, scope);
+      }
+      dispatchLogCreateIntent(action, targetPath, scope);
+      return;
+    }
+    setLocation(buildCreateIntentHref(`${targetPath}?draft=${encodeURIComponent(id)}`, action));
+    attachCreateIntentScopeToHistory(action, scope);
+  }, [config, isDepartmentSwitching, location, setLocation]);
+
   
   React.useEffect(() => {
     if (!currentUser) return;
@@ -585,7 +611,7 @@ export function AppLayout({
       toast.success("Password changed successfully");
       setIsChangePasswordOpen(false);
       setCpForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      onSignOut?.();
+      onPasswordChanged?.();
     } catch (err: any) {
       toast.error(err.message || "Failed to change password");
     } finally {
@@ -746,6 +772,7 @@ export function AppLayout({
               </div>
 
               <div className="flex items-center gap-2">
+                {activeRole === "Student" && <OutboxPill onEditDraft={handleEditDraft} />}
                 {activeRole === "Student" && (
                   <Button
                     data-tour-id="print-logbook"

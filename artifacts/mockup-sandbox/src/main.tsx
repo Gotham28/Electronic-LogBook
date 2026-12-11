@@ -11,6 +11,7 @@ import { CookieConsentBanner } from "./components/CookieConsentBanner";
 import { PublicMaintenanceNotice } from "./components/PublicMaintenanceNotice";
 import { SupportWidget } from "./components/SupportWidget";
 import { MochiErrorBoundary } from "./components/MochiErrorBoundary";
+import { registerServiceWorker } from "./lib/sw-register";
 import "./index.css";
 
 if (typeof window !== "undefined" && typeof Image !== "undefined") {
@@ -28,3 +29,5 @@ createRoot(document.getElementById("root")!).render(
     <CookieConsentBanner />
   </>
 );
+
+registerServiceWorker();

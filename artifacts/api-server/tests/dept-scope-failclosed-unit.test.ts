@@ -22,6 +22,8 @@ import type { IRouter } from "express";
 // importing support.ts first, which sets it before anything imports the app; this file
 // imports the router directly, so it must be set here, before that import runs.
 process.env.JWT_SECRET ??= "dept-scope-unit-test-secret";
+// student.ts -> auth.ts -> lib/env.ts also requires DRAFT_KEY_SECRET (>= 32 chars) at import time.
+process.env.DRAFT_KEY_SECRET ??= "dept-scope-unit-test-draft-key-secret-0123456789";
 // student.ts also imports src/lib/file-storage.ts, which fails closed at import without these (dummy values).
 process.env.R2_ACCOUNT_ID ??= "test-account";
 process.env.R2_ACCESS_KEY_ID ??= "test-access-key";

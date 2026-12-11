@@ -2,7 +2,8 @@ import { CompletionTargets } from "@/components/CompletionTargets";
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Clock, PlusCircle, Stethoscope, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { apiGet, apiPost, apiDelete, apiPatch } from "@/lib/apiClient";
+import { apiGet, apiDelete, apiPatch } from "@/lib/apiClient";
+import { createOrQueue, deleteDraft, getDraftPayload } from "@/lib/offline/outbox";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
@@ -125,6 +126,7 @@ export function ProcedureLogsPage() {
     : (dynamicProcedureFields ? activeProcedureFields.filter((f) => f.isRequired).map((f) => f.id) : []);
   const requires = (field: string) => requiredLogFields.includes(field);
   const [editLogId, setEditLogId] = React.useState<number | null>(null);
+  const [draftId, setDraftId] = React.useState<string | null>(null);
   const [editLogRemarks, setEditLogRemarks] = React.useState<string | null>(null);
   const [editLogStatus, setEditLogStatus] = React.useState<string | null>(null);
   const [editingOriginalLog, setEditingOriginalLog] = React.useState<any | null>(null);
@@ -148,11 +150,57 @@ export function ProcedureLogsPage() {
     setEditLogRemarks(null);
     setEditLogStatus(null);
     setEditingOriginalLog(null);
+    setDraftId(null);
     resetVoiceState();
   }, [createInitialForm, resetVoiceState]);
 
   useLogCreateIntent(["procedure"], () => {
     resetCreateForm();
+    const params = new URLSearchParams(window.location.search);
+    const pendingDraftId = params.get("draft");
+    if (pendingDraftId) {
+      params.delete("draft");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", nextUrl);
+
+      void getDraftPayload<Record<string, any>>(pendingDraftId)
+        .then((payload) => {
+          if (!payload) {
+            toast.error("This entry can no longer be opened");
+            return;
+          }
+          const cleanVal = (value: unknown) => {
+            if (typeof value !== "string") return "";
+            const trimmed = value.trim();
+            return trimmed.toUpperCase() === "N/A" ? "" : trimmed;
+          };
+          resetVoiceState();
+          setForm({
+            date: payload.date || todayForInput(),
+            group: (payload.procedureGroup && payload.procedureGroup !== "N/A" ? payload.procedureGroup : initialGroup) as ProcedureGroup,
+            procedureName: payload.procedureName || "",
+            patientUhid: payload.patientUhid === "N/A" ? "" : (payload.patientUhid || ""),
+            age: dynamicProcedureFields ? cleanVal(payload.patientAge) : (payload.patientAge || ""),
+            diagnosis: payload.diagnosis || "",
+            sex: payload.sex || "",
+            setting: payload.setting || "",
+            experience: dynamicProcedureFields || catalogLayoutEnabled
+              ? cleanVal(payload.competencyLevel)
+              : (payload.competencyLevel || ""),
+            supervisorId: String(payload.supervisorId || ""),
+            customFields: payload.customFields && typeof payload.customFields === "object" && !Array.isArray(payload.customFields)
+              ? { ...payload.customFields }
+              : {},
+          });
+          setDraftId(pendingDraftId);
+          setOpen(true);
+        })
+        .catch(() => {
+          toast.error("This entry can no longer be opened");
+        });
+      return;
+    }
     const relog = takeRelog("procedure", getCurrentLogCreateScope());
     if (relog) setForm({ ...createInitialForm(), ...relog });
     setOpen(true);
@@ -415,6 +463,17 @@ export function ProcedureLogsPage() {
     }
   }, [fetchLogs, user?.departmentId]);
 
+  React.useEffect(() => {
+    const onOutboxSent = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind?: string }>).detail;
+      if (detail?.kind === "procedure") {
+        void fetchLogs();
+      }
+    };
+    window.addEventListener("elogbook:outbox-sent", onOutboxSent);
+    return () => window.removeEventListener("elogbook:outbox-sent", onOutboxSent);
+  }, [fetchLogs]);
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isFreeTextProcedures && (!form.group || !form.procedureName)) {
@@ -432,6 +491,7 @@ export function ProcedureLogsPage() {
 
     setIsSubmitting(true);
     try {
+      let createOutcome: "sent" | "queued" | null = null;
       if (dynamicProcedureFields) {
         const activeFieldIds = new Set(activeProcedureFields.map((f) => f.id));
         const customFieldsPayload: Record<string, string | null> = {};
@@ -478,7 +538,14 @@ export function ProcedureLogsPage() {
         if (editLogId) {
           await apiPatch(`/api/students/${user?.studentProfileId}/procedure-logs/${editLogId}`, payload);
         } else {
-          await apiPost(`/api/students/${user?.studentProfileId}/procedure-logs`, payload);
+          const submitId = draftId ?? crypto.randomUUID();
+          const result = await createOrQueue({
+            kind: "procedure",
+            url: `/api/students/${user?.studentProfileId}/procedure-logs`,
+            payload,
+            id: submitId,
+          });
+          createOutcome = result.outcome;
         }
       } else {
         const payload = {
@@ -499,8 +566,33 @@ export function ProcedureLogsPage() {
         if (editLogId) {
           await apiPatch(`/api/students/${user?.studentProfileId}/procedure-logs/${editLogId}`, payload);
         } else {
-          await apiPost(`/api/students/${user?.studentProfileId}/procedure-logs`, payload);
+          const submitId = draftId ?? crypto.randomUUID();
+          const result = await createOrQueue({
+            kind: "procedure",
+            url: `/api/students/${user?.studentProfileId}/procedure-logs`,
+            payload,
+            id: submitId,
+          });
+          createOutcome = result.outcome;
         }
+      }
+
+      if (createOutcome === "queued") {
+        setOpen(false);
+        setEditLogId(null);
+        setEditLogRemarks(null);
+        setEditLogStatus(null);
+        setEditingOriginalLog(null);
+        setForm(createInitialForm());
+        setDraftId(null);
+        resetVoiceState();
+        toast.success("Saved on this phone. It will send when you're back online.");
+        return;
+      }
+
+      if (!editLogId && draftId) {
+        await deleteDraft(draftId).catch(() => {});
+        setDraftId(null);
       }
 
       await fetchLogs();
@@ -553,6 +645,7 @@ export function ProcedureLogsPage() {
             setEditLogRemarks(null);
             setEditLogStatus(null);
             setEditingOriginalLog(null);
+            setDraftId(null);
             resetVoiceState();
           }
         }}>

@@ -8,6 +8,7 @@ import { engine, migrationConnection, db, collegesTable, departmentsTable, users
   procedureTypesTable, departmentCatalogTable } from "./database.js";
 
 process.env.JWT_SECRET = randomBytes(48).toString("hex");
+process.env.DRAFT_KEY_SECRET = randomBytes(48).toString("hex");
 process.env.NODE_ENV = "test";
 process.env.LOG_LEVEL = "error";
 process.env.ALLOWED_ORIGINS = "http://localhost:5173";
