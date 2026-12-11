@@ -56,9 +56,6 @@ export const monthlyLogbookDecisionsTable = pgTable("monthly_logbook_decisions",
   issues: jsonb("issues").$type<string[]>().notNull().default([]),
   requestKey: text("request_key").notNull(),
   priorDecisionId: integer("prior_decision_id"),
-  deanSignedBy: integer("dean_signed_by").references(() => usersTable.id),
-  deanSignedAt: timestamp("dean_signed_at", { withTimezone: true }),
-  deanRemarks: text("dean_remarks"),
   decidedAt: timestamp("decided_at").defaultNow().notNull(),
 }, (table) => ({ studentPeriodIdx: index("monthly_logbook_decisions_student_period_idx").on(table.studentId, table.period), requestUq: uniqueIndex("monthly_logbook_decisions_request_uq").on(table.studentId, table.requestKey) }));
 
