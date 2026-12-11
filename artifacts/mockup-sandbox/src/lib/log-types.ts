@@ -43,6 +43,7 @@ export interface LogTypeItem {
   fieldSchema: LogTypeFieldSchema | null; // always null in R1; R4 fills it
   // The next three are set only on Psychiatry items.
   group?: string; // (+) sheet group heading
+  shortLabel?: string; // the (+) sheet tile's label, when the full label is too long for a tile
   hint?: string; // action text, e.g. "Add OPD month"
   psychiatrySection?: string; // /api/psychiatry entries "section" key, for Logbook filters (R2)
 }
@@ -99,7 +100,7 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
       action: "psychiatry-entry" as const, icon: psychiatrySectionIcon(entry.key),
       createHref: logTypeCreateHref(entry.href, "psychiatry-entry"),
       source: "psychiatry" as const, fieldSchema: null,
-      group: entry.group, hint: entry.hint, psychiatrySection: entry.key,
+      group: entry.group, hint: entry.hint, psychiatrySection: entry.key, shortLabel: entry.shortLabel,
     }));
   }
 

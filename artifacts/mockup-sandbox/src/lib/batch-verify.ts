@@ -8,7 +8,7 @@ export type BatchVerifyItem = { logType: BatchLogType; logId: number };
 
 const BATCH_LOG_TYPES: readonly string[] = ["case", "procedure", "academic", "conference", "clinical_work"];
 
-type QueueItem = { id?: unknown; dbId?: unknown; logType?: unknown; status?: unknown };
+type QueueItem = { id?: unknown; dbId?: unknown; logType?: unknown; status?: unknown; takesRating?: unknown };
 
 type RoutineOptions = {
   // Queue ids already actioned this session (the portal's evaluatedLogs keys).
@@ -31,6 +31,8 @@ export function routineBatch(items: readonly QueueItem[], options: RoutineOption
     if (item.status !== undefined && item.status !== "pending") continue;
     if (typeof item.id === "string" && evaluatedIds?.has(item.id)) continue;
     if (item.logType === "procedure" && (!policy || policy.enrolled)) continue;
+    // An entry that takes a rating is verified on its own screen.
+    if (item.takesRating === true) continue;
     const key = `${item.logType}:${logId}`;
     if (seen.has(key)) continue;
     seen.add(key);

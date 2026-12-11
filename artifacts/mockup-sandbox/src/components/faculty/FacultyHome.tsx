@@ -17,6 +17,7 @@ import {
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { renderShortfallBadge } from "./badges";
+import { useDepartment } from "@/lib/department-context";
 
 export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, setSelectedMentee }: {
   reviews: any[];
@@ -26,6 +27,8 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
   setSelectedMentee: (mentee: any) => void;
 }) {
   const isMobile = useIsMobile();
+  // hideTrainingTargets: no progress percentages or behind/at-risk lists, to avoid comparing residents.
+  const hideTargets = Boolean(useDepartment().config?.enabledFeatures?.hideTrainingTargets);
   const pendingCount = Math.max(0, reviews.length - Object.keys(evaluatedLogs).length);
   const trackedStudents = allStudents.filter((s: any) => s.overallCompletion !== null && s.overallCompletion !== undefined);
   const avgCompletion = trackedStudents.length > 0
@@ -43,6 +46,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
   const priorityOrder: Record<string, number> = { behind: 0, at_risk: 1, on_track: 2, not_tracked: 3 };
   const residentsByPriority = [...allStudents]
     .sort((a: any, b: any) => {
+      if (hideTargets) return String(a.name ?? "").localeCompare(String(b.name ?? ""));
       const pa = priorityOrder[a.shortfallStatus] ?? 3;
       const pb = priorityOrder[b.shortfallStatus] ?? 3;
       if (pa !== pb) return pa - pb;
@@ -84,7 +88,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
             </CardContent>
           </Card>
 
-          <Card className="border-line-soft bg-white shadow-xs">
+          {!hideTargets && <Card className="border-line-soft bg-white shadow-xs">
             <CardContent className="space-y-3 p-4">
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-sm font-bold text-ink">Residents needing attention</h3>
@@ -116,7 +120,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
                 </ul>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       )}
 
@@ -135,6 +139,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
             <p className="mt-1 text-xs text-soft-ink">Active in your department</p>
           </CardContent>
         </Card>
+        {!hideTargets && <>
         <Card className="border-line-soft bg-white shadow-xs">
           <CardContent className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-helper">Average Progress</p>
@@ -151,6 +156,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
             <p className="mt-1 text-xs text-soft-ink">Residents behind or at risk</p>
           </CardContent>
         </Card>
+        </>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -216,9 +222,9 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
         <Card className="border border-line-soft bg-white shadow-xs">
           <CardHeader className="pb-3 border-b border-line-soft flex flex-row items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base font-bold text-ink">Resident Progress Snapshot</CardTitle>
+              <CardTitle className="text-base font-bold text-ink">{hideTargets ? "Residents" : "Resident Progress Snapshot"}</CardTitle>
               <CardDescription className="text-xs text-helper">
-                Training progress across your department
+                {hideTargets ? "Residents in your department" : "Training progress across your department"}
               </CardDescription>
             </div>
             <Button size="sm" variant="outline" onClick={() => setLocation("/mentees")} className="text-xs font-semibold gap-1.5">
@@ -235,9 +241,11 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="text-xs font-bold text-ink truncate">{m.name}</p>
-                        {renderShortfallBadge(m.shortfallStatus)}
+                        {!hideTargets && renderShortfallBadge(m.shortfallStatus)}
                       </div>
-                      {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
+                      {hideTargets ? (
+                        <p className="mt-1 text-[11px] text-helper">{m.registrationNumber}</p>
+                      ) : m.overallCompletion !== null && m.overallCompletion !== undefined ? (
                         <div className="mt-1.5 flex items-center gap-2 max-w-[220px]">
                           <DemoProgress value={m.overallCompletion} className="h-1.5 flex-1" />
                           <span className="text-[11px] font-semibold text-ink"><DemoCount value={m.overallCompletion} suffix="%" /></span>

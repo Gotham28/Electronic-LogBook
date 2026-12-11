@@ -47,6 +47,7 @@ export function HodHome({
   onRetryStudents,
   queue,
   onRetryQueue,
+  hideTargets = false,
 }: {
   departmentName: string;
   userName: string | undefined;
@@ -57,6 +58,8 @@ export function HodHome({
   onRetryStudents: () => void;
   queue: ReviewQueueState;
   onRetryQueue: () => void;
+  // hideTrainingTargets: no "behind" list and no average progress, to avoid comparing residents.
+  hideTargets?: boolean;
 }) {
   const behind = queue.status === "ready" ? residentsNeedingAttention(queue.mentees) : [];
   const targetsMissing = queue.status === "ready" && queue.mentees.length > 0 &&
@@ -78,7 +81,7 @@ export function HodHome({
               <p className="text-lg font-black text-mint"><DemoCount value={analyticsData.totalStudents} /></p>
               <p className="text-[10px] text-white font-semibold uppercase">Residents</p>
             </div>
-            {analyticsData.totalStudents > 0 && (
+            {analyticsData.totalStudents > 0 && !hideTargets && (
               <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
                 <p className="text-lg font-black text-white"><DemoCount value={analyticsData.avgCompletion} />%</p>
                 <p className="text-[10px] text-white font-semibold uppercase">Average progress</p>
@@ -114,6 +117,7 @@ export function HodHome({
         </CardContent>
       </Card>
 
+      {!hideTargets && (
       <Card className="border-line-soft bg-white shadow-sm">
         <CardHeader className="border-b border-line-soft p-4">
           <CardTitle className="text-base">Residents behind</CardTitle>
@@ -153,6 +157,7 @@ export function HodHome({
           )}
         </CardContent>
       </Card>
+      )}
 
       <WeeklyDigest />
     </>

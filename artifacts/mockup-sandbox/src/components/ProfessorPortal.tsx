@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { apiGet, apiPatch } from "@/lib/apiClient";
+import { psychiatryReviewIssue, type PsychiatryReviewRating } from "@workspace/api-zod";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { openArogya, publishArogyaContext } from "@/lib/arogya-context";
@@ -24,6 +25,8 @@ import { FacultyResidents } from "./faculty/FacultyResidents";
 import { FacultyAssessments, useAssessmentForm } from "./faculty/FacultyAssessments";
 import { ResidentInspector, useResidentInspector } from "./faculty/ResidentInspector";
 import { FacultyDailyAttendanceSection, FacultyYearlyAttendanceSection } from "./faculty/FacultyAttendance";
+
+const PsychiatryReviewPage = React.lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryReviewPage })));
 
 export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; embedded?: boolean }) {
   const currentUser = useCurrentUser();
@@ -60,6 +63,9 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
     (isHodUser && config?.enabledFeatures?.hideHodQuarterlyAppraisal)
   );
   const monthlyAssessmentEnabled = Boolean(config?.enabledFeatures?.monthlyAssessment);
+  // Psychiatry keeps two kinds of entries waiting for verification; both live on this one screen.
+  const psychiatryWorkspace = Boolean(config?.enabledFeatures?.psychiatryWorkspace);
+
   const clinicalNames = React.useMemo(() => new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name])),
     [clinicalWorkCategories, clinicalWorkSubtypes]);
   const [location, setLocation] = useLocation();
@@ -70,6 +76,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   const [currentIndex, setCurrentIndex] = React.useState(0);
   const [remarks, setRemarks] = React.useState("");
   const [grade, setGrade] = React.useState("");
+  const [reviewRating, setReviewRating] = React.useState<PsychiatryReviewRating>("met");
   const [competencyOverride, setCompetencyOverride] = React.useState(competencyLevels[0]?.value ?? "");
   const [evaluatedLogs, setEvaluatedLogs] = React.useState<Record<string, any>>({});
   const [departmentFilter, setDepartmentFilter] = React.useState("all");
@@ -137,7 +144,10 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
     fetchProfessorData();
   }, [fetchProfessorData]);
 
-  const reviews = data?.pendingReviews || [];
+  const allReviews = data?.pendingReviews || [];
+  // Psychiatry short cases are verified in the Pending verification list; only other entries use the
+  // step-through queue below it. Counts on the dashboard still include everything.
+  const reviews = psychiatryWorkspace ? allReviews.filter((item: any) => item.takesRating !== true) : allReviews;
   const currentQueueItem = reviews[currentIndex];
   const allStudents = data?.assignedMentees || [];
   const mentees = departmentFilter === "all"
@@ -173,6 +183,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   React.useEffect(() => {
     setCompetencyOverride(policy?.enrolled ? "" : competencyLevels[0]?.value ?? "");
   }, [currentIndex, reviews[currentIndex]?.dbId, policy, competencyLevels]);
+  React.useEffect(() => { setReviewRating("met"); }, [currentIndex, reviews[currentIndex]?.dbId]);
 
   const inspector = useResidentInspector(selectedMentee, config, monthlyAssessmentEnabled);
 
@@ -211,6 +222,9 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
     if (currentItem.logType === "procedure" && status === "verified" && (!policy || (policy.enrolled && !competencyOverride))) {
       toast.error("Confirm the role performed before verifying"); return;
     }
+    const takesRating = currentItem.takesRating === true;
+    const ratingIssue = psychiatryReviewIssue({ status, rating: takesRating ? reviewRating : null, remark: remarks, takesRating });
+    if (ratingIssue) { toast.error(ratingIssue); return; }
 
     setIsSubmitting(true);
     try {
@@ -222,7 +236,8 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
           : {}),
         ...(currentItem.logType === "academic" && grade
           ? { facultyGrade: grade }
-          : {})
+          : {}),
+        ...(currentItem.takesRating === true && status === "verified" ? { reviewRating } : {}),
       });
 
       // Optimistic update for evaluatedLogs mapping
@@ -235,6 +250,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
       setRemarks("");
       setGrade("");
+      setReviewRating("met");
       // Refresh real data so the roster updates and the queue shrinks
       await fetchProfessorData();
     } catch (err: any) {
@@ -251,7 +267,8 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
   return (
     <div className="mobile-portal space-y-6 pb-12">
       {/* Top Banner: Professor Profile — hidden when embedded in HOD portal */}
-      {!embedded && (
+      {/* Psychiatry shows the welcome banner only on Home, so review and residents start at the top on phones. */}
+      {!embedded && !(psychiatryWorkspace && currentTab !== "dashboard") && (
         <div className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
@@ -263,12 +280,12 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          {!psychiatryWorkspace && <div className="flex items-center gap-3">
             <div className="bg-forest/10 border border-forest/30 px-4 py-2 rounded-xl text-right">
               <p className="text-xl font-extrabold text-mint"><DemoCount value={Math.max(0, reviews.length - Object.keys(evaluatedLogs).length)} /></p>
               <p className="text-[11px] text-white font-medium">Pending Review Items</p>
             </div>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -282,7 +299,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
               <LayoutDashboard className="h-4 w-4" /> Dashboard
             </TabsTrigger>
             <TabsTrigger value="review-queue" className="gap-2 text-xs font-semibold">
-              <FileCheck className="h-4 w-4" /> Sequential Review Queue (<DemoCount value={Math.max(0, reviews.length - Object.keys(evaluatedLogs).length)} />)
+              <FileCheck className="h-4 w-4" /> {psychiatryWorkspace ? "Pending verification" : "Sequential Review Queue"} (<DemoCount value={Math.max(0, reviews.length - Object.keys(evaluatedLogs).length)} />)
             </TabsTrigger>
             <TabsTrigger value="mentees" className="gap-2 text-xs font-semibold">
               <UserCheck className="h-4 w-4" /> All Students (<DemoCount value={allStudents.length} />)
@@ -301,7 +318,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
         {/* Tab 0: Faculty Dashboard */}
         <TabsContent value="dashboard" className="pt-4 space-y-6">
           <FacultyHome
-            reviews={reviews}
+            reviews={allReviews}
             evaluatedLogs={evaluatedLogs}
             allStudents={allStudents}
             setLocation={setLocation}
@@ -311,7 +328,15 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
 
         {/* Tab 1: Sequential Fast Review Queue */}
         <TabsContent value="review-queue" className="pt-4 space-y-6" data-tour="review-queue">
-          <FacultyReviewQueue
+          {psychiatryWorkspace && (
+            <React.Suspense fallback={<p role="status" className="text-sm text-helper">Loading entries waiting for verification…</p>}>
+              <PsychiatryReviewPage embedded />
+            </React.Suspense>
+          )}
+          {psychiatryWorkspace && reviews.length > 0 && (
+            <h2 className="pt-2 text-lg font-semibold text-ink">Other entries</h2>
+          )}
+          {psychiatryWorkspace && reviews.length === 0 ? null : <FacultyReviewQueue
             reviews={reviews}
             currentIndex={currentIndex}
             setCurrentIndex={setCurrentIndex}
@@ -334,7 +359,9 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
             isSubmitting={isSubmitting}
             onReview={handleReviewAction}
             onBatchVerified={fetchProfessorData}
-          />
+            reviewRating={reviewRating}
+            setReviewRating={setReviewRating}
+          />}
         </TabsContent>
 
         {/* Tab 2: All Students List with Full Logbook Inspector */}

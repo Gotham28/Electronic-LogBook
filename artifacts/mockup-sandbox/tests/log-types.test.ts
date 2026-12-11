@@ -311,15 +311,15 @@ test("psychiatry ids are unique", () => {
   assert.equal(new Set(items.map((item) => item.id)).size, items.length);
 });
 
-test("psychiatryStudentNavigation lists the Psychiatry pages between Dashboard and older records", () => {
-  const hrefs = psychiatryStudentNavigation().map((item) => item.href);
-
-  assert.equal(hrefs[0], "/");
-  for (const href of ["/psychiatry/short-cases", "/psychiatry/opd", "/psychiatry/summary", "/psychiatry/postings"]) {
-    assert.ok(hrefs.includes(href), `missing ${href}`);
+test("psychiatryStudentNavigation keeps the sidebar short: Dashboard, three groups, assessments and the summary", () => {
+  const items = psychiatryStudentNavigation();
+  assert.deepEqual(items.map((item) => item.href), ["/", "/psychiatry/group/clinical", "/psychiatry/group/academics", "/psychiatry/group/records", "/assessments", "/psychiatry/summary"]);
+  // Every section page still highlights its group.
+  const grouped = items.flatMap((item) => item.activePaths ?? []);
+  for (const href of ["/psychiatry/short-cases", "/psychiatry/opd", "/psychiatry/a_sem", "/psychiatry/postings", "/psychiatry/thesis"]) {
+    assert.ok(grouped.includes(href), `missing ${href}`);
   }
-  assert.equal(hrefs.at(-1), "/cases/legacy");
-  assert.equal(hrefs.includes("/psychiatry/home"), false);
+  assert.equal(grouped.includes("/cases/legacy"), false);
 });
 
 test("logTypeCreateHref opens /new for Psychiatry and a create intent otherwise", () => {

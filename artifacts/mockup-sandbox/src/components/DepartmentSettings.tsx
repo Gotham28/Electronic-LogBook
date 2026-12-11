@@ -248,7 +248,11 @@ function PostingOtherOptionSetting() {
 export function DepartmentSettings() {
   const data = useDepartment();
   const features = data.config?.enabledFeatures ?? {};
-  const hasPsychiatrySettings = features.psychiatryWorkspace === true;
+  // simplifiedStaffMenus: the HOD never sees the switch that turns the Psychiatry workspace off for the
+  // whole department. It stays a Superadmin setting.
+  const hasPsychiatrySettings = features.psychiatryWorkspace === true && features.simplifiedStaffMenus !== true;
+  // hideTrainingTargets: no completion targets, totals or completion policy on this page.
+  const hideTargets = features.hideTrainingTargets === true;
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
   
   const sections = React.useMemo(() => {
@@ -267,7 +271,7 @@ export function DepartmentSettings() {
     return list;
   }, [procedureTypesEnabled, features, data, hasPsychiatrySettings]);
 
-  const [activeSectionId, setActiveSectionId] = React.useState(sections[0].id);
+  const [activeSectionId, setActiveSectionId] = React.useState(hideTargets && hasPsychiatrySettings ? "psychiatry" : sections[0].id);
   React.useEffect(() => {
     if (!sections.find(s => s.id === activeSectionId)) {
       setActiveSectionId(sections[0].id);
@@ -489,13 +493,13 @@ export function DepartmentSettings() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-1 border-b border-line-soft pb-4">
-        <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">Training requirements</h2>
+        <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">{hideTargets ? "Department settings" : "Training requirements"}</h2>
         <p className="text-sm text-helper">Department of {data.department.name}</p>
       </div>
 
-      {!isDemoMode() && <CompletionPolicyEditor />}
+      {!isDemoMode() && !hideTargets && <CompletionPolicyEditor />}
 
-      <div className="flex flex-wrap gap-3">
+      {!hideTargets && <div className="flex flex-wrap gap-3">
         {totals.map(({ key, label, value }) => (
           <div key={key} className="flex flex-col justify-between rounded-xl border border-line-soft bg-white p-4 shadow-sm min-w-[12rem] flex-1">
             <p className="text-xs font-semibold text-soft-ink">{label}</p>
@@ -512,7 +516,7 @@ export function DepartmentSettings() {
             )}
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="grid gap-6 lg:grid-cols-[15rem_1fr]">
         <div className="space-y-2 lg:sticky lg:top-4 h-fit">

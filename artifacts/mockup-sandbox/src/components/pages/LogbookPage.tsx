@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
+import { PsychiatryLogbookPage } from "@/components/pages/PsychiatryWorkspace";
 import { navigationForRole } from "@/components/layout/AppLayout";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { applyNavOrder, categoryPath, readStudentNavOrder } from "@/lib/academic-navigation";
@@ -69,6 +70,12 @@ function readFilter(name: string): string | null {
 }
 
 export function LogbookPage() {
+  // The Psychiatry workspace keeps its entries in its own logbook, so its Logbook tab lists those.
+  if (useDepartment().config?.enabledFeatures?.psychiatryWorkspace === true) return <PsychiatryLogbookPage />;
+  return <StandardLogbookPage />;
+}
+
+function StandardLogbookPage() {
   const user = useCurrentUser();
   const departmentData = useDepartment();
   const { department, config, academicLogbook, academics, clinicalWorkCategories, clinicalWorkSubtypes, label, labels } = departmentData;
