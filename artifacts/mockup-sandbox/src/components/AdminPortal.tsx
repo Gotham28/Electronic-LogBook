@@ -1995,6 +1995,13 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div className="space-y-1">
                             <p className="text-xs font-bold uppercase tracking-wider text-forest">Default Test Login Credentials</p>
+                            {defaultTestAccounts.some(u => u.role === "hod" && u.status === "approved") && (
+                              <p className="text-sm text-ink">
+                                <strong>One login for testing.</strong> Sign in with the default Test HOD email and password.
+                                Use <strong>Switch test role</strong> to open the available Student, Faculty and HOD views.
+                                “Log in as” opens only the selected account.
+                              </p>
+                            )}
                             <p className="text-xs text-forest">
                               Default password <span className="font-mono font-bold text-forest bg-white px-2 py-0.5 rounded border border-line-soft">{department.mirrorCode}</span> applies only to the canonical auto-provisioned test accounts listed below. Custom test accounts keep their own passwords.
                             </p>

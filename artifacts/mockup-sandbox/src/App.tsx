@@ -341,7 +341,7 @@ function App() {
           || stored.departmentId !== fresh.departmentId || stored.departmentName !== fresh.departmentName
           || stored.collegeId !== fresh.collegeId || stored.collegeName !== fresh.collegeName
           || stored.studentProfileId !== fresh.studentProfileId || stored.accessExpiresAt !== fresh.accessExpiresAt
-          || stored.impersonated !== fresh.impersonated) {
+          || stored.impersonated !== fresh.impersonated || stored.testRoles?.join() !== fresh.testRoles?.join()) {
           saveCurrentUser(fresh);
         }
       }).catch(() => {
@@ -449,7 +449,7 @@ function App() {
     );
   }
 
-  const renewalAvailable = currentUser?.role === "student" && !currentUser.isDemoMode && !currentUser.impersonated;
+  const renewalAvailable = currentUser?.role === "student" && !currentUser.isDemoMode && !currentUser.impersonated && !currentUser.testRoles;
   if (location === "/subscription/renew") {
     if (!renewalAvailable) return <Redirect to="/" replace />;
     const leave = () => setLocation("/", { replace: true });
