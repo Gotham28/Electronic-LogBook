@@ -197,7 +197,7 @@
 
   .fp-review-bulk .fp-btn,
   .fp-review-actions .fp-btn:not(.fp-btn--ghost) {
-    color: var(--fp-ink);
+    color: #fff;
   }
 
   @media (prefers-reduced-motion: reduce) {

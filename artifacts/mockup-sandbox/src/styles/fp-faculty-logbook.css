@@ -66,7 +66,7 @@
 
   .fp-resident-card .fp-btn {
     margin-block: 0.5rem 0.25rem;
-    color: var(--fp-ink);
+    color: #fff;
   }
 
   .fp-resident-ring {

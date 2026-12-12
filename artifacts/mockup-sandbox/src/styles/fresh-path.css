@@ -4,12 +4,12 @@
     --fp-mint-bottom: #F3FAEC;
     --fp-page-gradient: linear-gradient(180deg, var(--fp-lime-top) 0%, var(--fp-mint-bottom) 100%);
     --fp-ink: #14231B;
-    --fp-muted: #6B7A6E;
-    --fp-green: #4CC21E;
-    --fp-green-edge: #3A9A14;
-    --fp-forest-a: #1F4A1E;
-    --fp-forest-b: #2E6B2A;
-    --fp-lime-pill: #DDF3B8;
+    --fp-muted: #4A5F53;
+    --fp-green: #1E5B3F;
+    --fp-green-edge: #123D2B;
+    --fp-forest-a: #123D2B;
+    --fp-forest-b: #1E5B3F;
+    --fp-lime-pill: #DDE9DF;
     --fp-card-radius: 26px;
     --fp-tile-radius: 22px;
     --fp-card-shadow: 0 8px 24px rgb(31 74 30 / 8%);
@@ -47,6 +47,17 @@
     border-radius: var(--fp-card-radius);
     background: linear-gradient(135deg, var(--fp-forest-a), var(--fp-forest-b));
     color: #fff;
+  }
+
+  .fp-feature .fp-btn:not(.fp-btn--ghost) {
+    background: var(--gothos-sage);
+    box-shadow: 0 4px 0 var(--gothos-mint);
+    color: var(--gothos-deep);
+  }
+
+  .fp-feature .fp-progress::before,
+  .fp-feature .fp-progress::after {
+    background: var(--gothos-mint);
   }
 
   .fp-tile {

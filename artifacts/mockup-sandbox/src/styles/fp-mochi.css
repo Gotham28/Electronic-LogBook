@@ -19,7 +19,35 @@
 
   .fp-mochi .mochi-page-content {
     gap: 0.75rem;
-    padding: 0.75rem 1rem;
+    margin: 0.75rem 1rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--gothos-line-soft);
+    border-radius: var(--fp-card-radius);
+    background: rgb(255 255 255 / 92%);
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  /* The demo bubble sits at the right screen edge: keep it off the chat panel. */
+  body:has(.demo-controls-bubble) .fp-mochi .mochi-page-content {
+    margin-right: 3.5rem;
+  }
+
+  .fp-mochi .mochi-voice-notice {
+    display: none;
+  }
+
+  .fp-mochi .mochi-powered-note {
+    margin-top: 0;
+    font-size: 0.6875rem;
+  }
+
+  .fp-mochi .mochi-input-shell input {
+    height: 2.5rem;
+  }
+
+  .fp-mochi .mochi-mobile-send {
+    width: 2.5rem;
+    height: 2.5rem;
   }
 
   .fp-mochi-welcome {
@@ -168,15 +196,18 @@
     bottom: var(--fp-mochi-footer-offset);
     border-color: var(--fp-lime-pill);
     background: var(--fp-mint-bottom);
-    padding: 0.25rem 1rem 0.625rem;
+    padding: 0.125rem 1rem 0.375rem;
   }
 
   .fp-mochi .mochi-prompt-chips {
     margin-bottom: 0;
-    padding: 0.375rem 0.25rem;
+    padding: 0.125rem 0.25rem;
   }
 
   .fp-mochi .mochi-prompt-chips .fp-chip {
+    min-height: 36px;
+    padding-block: 0.25rem;
+    font-size: 0.75rem;
     border-color: var(--fp-forest-a);
     color: var(--fp-forest-a);
   }

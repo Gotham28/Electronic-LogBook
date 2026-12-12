@@ -181,7 +181,7 @@
     min-height: 48px;
     background: var(--fp-green);
     box-shadow: 0 4px 0 var(--fp-green-edge);
-    color: var(--fp-ink);
+    color: #fff;
     font-size: 1rem;
   }
 

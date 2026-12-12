@@ -4,21 +4,33 @@
   }
 
   .canopy-body:has(.fp-home-hero) {
-    background: transparent;
-  }
-
-  .canopy-body:has(.fp-home-hero) .canopy-leaves {
-    display: none;
+    background: var(--gothos-deep);
+    border-radius: 0 0 50% 50% / 0 0 2rem 2rem;
   }
 
   .fp-home-hero {
-    padding-top: 0.75rem;
+    padding-top: 0.25rem;
     overflow-wrap: anywhere;
+  }
+
+  .fp-home-hero .fp-greeting {
+    color: #fff;
   }
 
   .fp-home-hero .fp-subtle {
     margin-top: 0.375rem;
-    color: var(--fp-forest-a);
+    color: rgb(255 255 255 / 80%);
+  }
+
+  .fp-home-arc {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 0.5rem;
+  }
+
+  .fp-home-completion {
+    display: none;
   }
 
   .fp-home-coach {

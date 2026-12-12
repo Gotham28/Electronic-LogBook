@@ -227,6 +227,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const homeHero = mobileView === "home" && !showPsychiatryHome ? (
     <HomeHero
       name={user?.name}
+      completion={completion}
       caseLogs={logs.caseLogs}
       procedureLogs={logs.procedureLogs}
       academicLogs={logs.academicLogs}

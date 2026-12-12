@@ -41,9 +41,20 @@
     width: 100%;
   }
 
-  .fp-hod-section strong,
   .fp-hod-feature-title {
     color: #fff;
+  }
+
+  .fp-hod-section strong {
+    color: var(--fp-ink);
+  }
+
+  .fp-hod-section.fp-feature strong {
+    color: #fff;
+  }
+
+  .fp-hod-section strong,
+  .fp-hod-feature-title {
     font-size: 1.125rem;
     font-weight: 800;
     line-height: 1.2;
