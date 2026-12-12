@@ -77,6 +77,7 @@ import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCre
 import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
 import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
+import { TestRoleSwitcher } from "@/components/layout/TestRoleSwitcher";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
 
@@ -850,7 +851,10 @@ export function AppLayout({
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
-                <DemoBanner />
+              <DemoBanner />
+              {currentUser?.testRoles && !currentUser.isDemoMode && !currentUser.impersonated && (
+                <TestRoleSwitcher user={currentUser} />
+              )}
               <div className="print-only mb-6 border-b border-input pb-4">
                 <p className="page-eyebrow">Department of {department.name}</p>
                 <h1 className="mt-1 text-2xl font-bold">Resident Training Record</h1>

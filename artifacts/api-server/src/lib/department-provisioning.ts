@@ -1,7 +1,7 @@
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
-import { eq, and, or, sum, inArray, like } from "drizzle-orm";
+import { eq, and, or, sum, inArray, like, sql } from "drizzle-orm";
 import { db, collegesTable, departmentsTable, usersTable, departmentConfigsTable, procedureTypesTable, departmentCatalogTable,
   departmentPostingScheduleTable, departmentLogbookSectionsTable, departmentLabelOverridesTable, studentsTable, caseLogsTable, procedureLogsTable } from "@workspace/db";
 import { configSchema, emailSchema, nameSchema, passwordSchema, targetSchema } from "./validation.js";
@@ -780,8 +780,9 @@ export async function resetMirrorTestCredentials(
         .for("update", { noWait: true });
 
       if (lockedUsers.length > 0) {
+        // Resetting the default logins also revokes every role session issued by the Test HOD.
         await tx.update(usersTable)
-          .set({ passwordHash })
+          .set({ passwordHash, sessionVersion: sql`${usersTable.sessionVersion} + 1` })
           .where(and(canonicalUsersWhere, inArray(usersTable.id, lockedUsers.map((user) => user.id))));
       }
 

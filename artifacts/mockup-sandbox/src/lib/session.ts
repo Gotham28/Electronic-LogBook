@@ -5,6 +5,7 @@ export const SESSION_USER_CHANGED_EVENT = 'elogbook:user-changed';
 export const SUBSCRIPTION_EXPIRED_EVENT = 'elogbook:subscription-expired';
 export const SESSION_CLEARED_EVENT = 'elogbook:session-cleared';
 
+export type TestRole = "student" | "professor" | "hod";
 export interface UserSession {
   id: number;
   name: string;
@@ -16,6 +17,7 @@ export interface UserSession {
   studentProfileId: number | null;
   accessExpiresAt?: string | null;
   impersonated?: boolean;
+  testRoles?: TestRole[];
   isDemoMode?: boolean;
 }
 
@@ -46,6 +48,7 @@ export function saveCurrentUser(session: Omit<UserSession, 'isDemoMode'> & Parti
     studentProfileId: session.studentProfileId,
     accessExpiresAt: session.accessExpiresAt !== undefined ? session.accessExpiresAt : previous?.id === session.id ? previous.accessExpiresAt ?? null : null,
     impersonated: session.impersonated ?? (previous?.id === session.id && previous.impersonated === true),
+    testRoles: session.testRoles ?? (previous?.id === session.id ? previous.testRoles : undefined),
     ...(session.isDemoMode ?? previous?.isDemoMode ? { isDemoMode: true } : {}),
   };
   window.sessionStorage.setItem('elogbook-user', JSON.stringify(compact));
