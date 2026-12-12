@@ -3,10 +3,14 @@
     background: var(--fp-page-gradient);
   }
 
+  .glass-panel:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) {
+    border-top-width: 0;
+  }
+
   .canopy-body:has(.fp-home-hero),
   .canopy-body:has(.fp-greeting) {
-    margin-top: -3.5rem;
-    padding-top: 3.5rem;
+    margin-top: -4rem;
+    padding-top: 4rem;
     background: var(--gothos-deep);
     border-radius: 0 0 50% 50% / 0 0 2rem 2rem;
   }
