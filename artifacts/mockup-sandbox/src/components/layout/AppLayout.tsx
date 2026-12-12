@@ -83,6 +83,7 @@ import { DemoBanner } from "@/components/layout/DemoBanner";
 import { BotanicalBackground } from "@/components/BotanicalBackground";
 import { CanopyHeader, CanopyProvider } from "@/components/layout/CanopyHeader";
 import { CanopySplash } from "@/components/CanopySplash";
+import { TestRoleSwitcher } from "@/components/layout/TestRoleSwitcher";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
 
@@ -120,7 +121,8 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   if (role === "Faculty") {
     const items: NavigationItem[] = [
       { title: "Dashboard", icon: LayoutDashboard, href: "/", activePaths: ["/dashboard"] },
-      { title: "Evaluation Queue", icon: FileText, href: "/review-queue" },
+      { title: config?.enabledFeatures?.psychiatryWorkspace ? "Pending verification" : "Evaluation Queue", icon: FileText, href: "/review-queue",
+        ...(config?.enabledFeatures?.psychiatryWorkspace ? { activePaths: ["/psychiatry/reviews"] } : {}) },
       { title: "Student Progress", icon: UserCheck, href: "/mentees" },
       { title: "Assessments", icon: ClipboardCheck, href: "/assessments" },
     ];
@@ -131,18 +133,23 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   }
 
   if (role === "HOD") {
+    const features = config?.enabledFeatures ?? {};
     const items: NavigationItem[] = [
       { title: "Dashboard", icon: GraduationCap, href: "/roster" },
-      { title: "Student Progress", icon: UserCheck, href: "/mentees" },
-      { title: "Review Queue", icon: FileText, href: "/review-queue" },
+      { title: features.simplifiedStaffMenus ? "Residents & faculty" : "Student Progress", icon: UserCheck, href: "/mentees",
+        ...(features.simplifiedStaffMenus ? { activePaths: ["/student-access", "/professors"] } : {}) },
+      { title: features.psychiatryWorkspace ? "Pending verification" : "Review Queue", icon: FileText, href: "/review-queue",
+        ...(features.psychiatryWorkspace ? { activePaths: ["/psychiatry/reviews"] } : {}) },
       { title: "Add Assessment", icon: ClipboardCheck, href: "/assessments" },
-      { title: "Pending Students", icon: UserPlus, href: "/student-access" },
-      { title: "Add Faculty", icon: UserCheck, href: "/professors" },
     ];
-    if (config?.enabledFeatures?.yearlyAttendance || config?.enabledFeatures?.dailyAttendance) {
-      items.push({ title: config?.enabledFeatures?.yearlyAttendance ? "Yearly Attendance" : "Daily Attendance", icon: CalendarDays, href: "/daily-attendance" });
+    if (!features.simplifiedStaffMenus) {
+      items.push({ title: "Pending Students", icon: UserPlus, href: "/student-access" });
+      items.push({ title: "Add Faculty", icon: UserCheck, href: "/professors" });
     }
-    items.push({ title: "Requirements", icon: ClipboardCheck, href: "/requirements" });
+    if (features.yearlyAttendance || features.dailyAttendance) {
+      items.push({ title: features.yearlyAttendance ? "Yearly Attendance" : "Daily Attendance", icon: CalendarDays, href: "/daily-attendance" });
+    }
+    items.push({ title: features.hideTrainingTargets ? "Department settings" : "Requirements", icon: ClipboardCheck, href: "/requirements" });
     return items;
   }
 
@@ -526,9 +533,6 @@ export function AppLayout({
   const navigationItems = React.useMemo(() => {
     const items = navigationForRole(activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels)
       .map((item) => (item.href === "/academics" && academicLogbook ? { ...item, title: academicLogbook.title } : item));
-    if ((activeRole === "Faculty" || activeRole === "HOD") && config?.enabledFeatures?.psychiatryWorkspace) {
-      items.splice(1, 0, { title: "Psychiatry reviews", icon: FileText, href: "/psychiatry/reviews" });
-    }
     const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
     if (activeRole === "Student" && !isDepartmentSwitching) {
       // The Mochi entry is how a resident reaches the page on desktop, where the bottom bar is hidden.
@@ -805,7 +809,9 @@ export function AppLayout({
                     aria-label="Print logbook"
                     variant="outline"
                     size="sm"
-                    onClick={() => window.open('/print', '_blank')}
+                    // The Psychiatry workspace prints its own report from Summary & print; the generic
+                    // consolidated print does not hold the workspace's entries.
+                    onClick={() => config?.enabledFeatures?.psychiatryWorkspace ? setLocation("/psychiatry/summary") : window.open('/print', '_blank')}
                     title="Print the complete consolidated record."
                     className="border-card-edge bg-card text-forest shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] h-8 w-8 px-0 sm:w-auto sm:px-3"
                   >
@@ -871,7 +877,10 @@ export function AppLayout({
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
-                <DemoBanner />
+              <DemoBanner />
+              {currentUser?.testRoles && !currentUser.isDemoMode && !currentUser.impersonated && (
+                <TestRoleSwitcher user={currentUser} />
+              )}
               <div className="print-only mb-6 border-b border-input pb-4">
                 <p className="page-eyebrow">Department of {department.name}</p>
                 <h1 className="mt-1 text-2xl font-bold">Resident Training Record</h1>

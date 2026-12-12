@@ -94,7 +94,7 @@ function Chips<T extends string>({ label, options, selected, onToggle, allowOthe
   }
   return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend>
     <div className="flex flex-wrap gap-2">{[...options, ...customSelected].map((option) => <button key={option} type="button" aria-pressed={selected.includes(option)} onClick={() => onToggle(option)}
-      className="fp-chip rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">
+      className="fp-chip rounded-full border border-line-soft bg-white px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white sm:px-3.5 sm:text-sm">
       {psychiatryActivityLabel(option)}
     </button>)}</div>
     {allowOther && <div className="space-y-1 pt-1">
@@ -230,7 +230,7 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
       footer: (
         <div className="fp-psychiatry-form-actions border-t border-line-soft pt-4">
           {isMobile && cancel}
-          <Button type="submit" disabled={saving || !faculty} className="fp-btn bg-forest text-white hover:bg-deep">{saving ? "Saving…" : "Save"}</Button>
+          <Button type="submit" disabled={saving || !faculty} className="fp-btn min-h-11 bg-forest text-white hover:bg-deep">{saving ? "Saving…" : "Save"}</Button>
         </div>
       ),
     }}

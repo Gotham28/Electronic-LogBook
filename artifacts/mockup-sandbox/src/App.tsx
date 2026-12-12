@@ -50,7 +50,6 @@ import { toast } from "sonner";
 import { modules as discoveredModules } from "./.generated/mockup-components";
 
 const PsychiatryStudentPages = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryStudentPages })));
-const PsychiatryReviewPage = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryReviewPage })));
 
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
 
@@ -342,7 +341,7 @@ function App() {
           || stored.departmentId !== fresh.departmentId || stored.departmentName !== fresh.departmentName
           || stored.collegeId !== fresh.collegeId || stored.collegeName !== fresh.collegeName
           || stored.studentProfileId !== fresh.studentProfileId || stored.accessExpiresAt !== fresh.accessExpiresAt
-          || stored.impersonated !== fresh.impersonated) {
+          || stored.impersonated !== fresh.impersonated || stored.testRoles?.join() !== fresh.testRoles?.join()) {
           saveCurrentUser(fresh);
         }
       }).catch(() => {
@@ -450,7 +449,7 @@ function App() {
     );
   }
 
-  const renewalAvailable = currentUser?.role === "student" && !currentUser.isDemoMode && !currentUser.impersonated;
+  const renewalAvailable = currentUser?.role === "student" && !currentUser.isDemoMode && !currentUser.impersonated && !currentUser.testRoles;
   if (location === "/subscription/renew") {
     if (!renewalAvailable) return <Redirect to="/" replace />;
     const leave = () => setLocation("/", { replace: true });
@@ -506,7 +505,8 @@ function App() {
       <Route path="/profile">{() => <ProfilePage />}</Route>
       <Route path="/notifications/name-changes/:notificationId">{(params) => <NameChangeNotificationPage notificationId={params.notificationId} />}</Route>
       <Route path="/notifications">{() => activeRole === "HOD" ? <NotificationsPage /> : <AccessDeniedPage />}</Route>
-      <Route path="/psychiatry/reviews">{() => activeRole === "Faculty" || activeRole === "HOD" ? <FeatureGate requires="psychiatryWorkspace"><Suspense fallback={<p role="status">Loading Psychiatry reviews…</p>}><PsychiatryReviewPage /></Suspense></FeatureGate> : <Redirect to="/" />}</Route>
+      {/* Psychiatry entries now sit inside Pending verification; old links land there. */}
+      <Route path="/psychiatry/reviews">{() => activeRole === "Faculty" || activeRole === "HOD" ? <Redirect to="/review-queue" replace /> : <Redirect to="/" />}</Route>
       <Route>
       {activeRole === "Faculty" && (
         <ProfessorPortal />
@@ -522,7 +522,6 @@ function App() {
           <Route path="/logbook">{() => <LogbookPage />}</Route>
           <Route path="/mochi">{() => null}</Route>
           <Route path="/cases">{() => <FeatureGate hiddenBy="hideCaseLogs"><CaseLogsPage /></FeatureGate>}</Route>
-          <Route path="/cases/legacy">{() => <FeatureGate requires="psychiatryWorkspace"><CaseLogsPage /></FeatureGate>}</Route>
           <Route path="/procedures">{() => <FeatureGate hiddenBy="hideProcedureLogs"><ProcedureLogsPage /></FeatureGate>}</Route>
           <Route path="/clinical-works">{() => <FeatureGate requires="clinicalWorks"><ClinicalWorksPage /></FeatureGate>}</Route>
           <Route path="/academics/:category">{(params) => <AcademicLogsPage key={`${currentUser?.departmentId}-${params.category}`} categoryId={params.category} />}</Route>

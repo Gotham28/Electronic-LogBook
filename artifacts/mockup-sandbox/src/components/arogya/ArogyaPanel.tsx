@@ -10,6 +10,7 @@ import { useMochiDictation } from "@/hooks/use-mochi-dictation";
 import { isDemoMode } from "@/lib/session";
 import { AROGYA_CONTEXT_EVENT, AROGYA_OPEN_EVENT, type ArogyaSelectedContext } from "@/lib/arogya-context";
 import { useDepartment } from "@/lib/department-context";
+import { isPsychiatryShortCase } from "@workspace/api-zod";
 import { AssistantAnswer, type MochiEditHandlers } from "./AssistantAnswer";
 import { displayAssistantError } from "./assistantCopy";
 import { playDemoSound } from "@/lib/demoSounds";
@@ -84,6 +85,17 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const wasOpen = React.useRef(false);
   const { refresh: refreshDepartment, config } = useDepartment();
   const [launcherHidden, setLauncherHidden] = React.useState(false);
+  // Departments that hide training targets get no "My gaps" button and a plain progress prompt.
+  const targetsHidden = config?.enabledFeatures?.hideTrainingTargets === true;
+  // The Psychiatry workspace's Mochi tab uses a phone-first layout: one swipeable row of prompts, a
+  // slim header and input, and the conversation filling the rest of the screen. Desktop is unchanged.
+  const compact = isPage && config?.enabledFeatures?.psychiatryWorkspace === true;
+  const clearConversation = () => {
+    requestSequence.current++;
+    setMessages([]);
+    setQuestion("");
+    setCharacterState("idle");
+  };
 
   React.useEffect(() => registerArogyaPanelMount(), []);
 
@@ -324,6 +336,25 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     if (!studentProfileId || !config) throw new Error("Your record is not ready yet");
     const logs = await apiGet<Record<string, unknown>>(`/api/students/${studentProfileId}/logs`);
     const features = config.enabledFeatures ?? {};
+    if (features.psychiatryWorkspace === true) {
+      // The Psychiatry Logbook's own entries plus short cases; "recorded" counts as verified there.
+      const entries = await apiGet<Array<{ status?: string; own?: boolean }>>("/api/psychiatry/entries");
+      const caseLogs = logs?.caseLogs;
+      if (!Array.isArray(entries) || !Array.isArray(caseLogs)) throw new Error("Invalid logbook response");
+      const statuses = [
+        ...entries.filter((entry) => entry.own !== false).map((entry) => entry.status === "recorded" ? "verified" : entry.status),
+        ...(caseLogs as Array<{ status?: string; category?: string | null; customFields?: Record<string, string> | null }>)
+          .filter(isPsychiatryShortCase).map((entry) => entry.status),
+      ];
+      return {
+        heading: "Entries in your Logbook:",
+        links: ([["verified", "Verified"], ["pending", "Pending verification"], ["rejected", "Returned"]] as const).map(([status, name]) => ({
+          id: status,
+          text: `${name}: ${statuses.filter((value) => value === status).length}`,
+          href: `/logbook?status=${status}`,
+        })),
+      };
+    }
     // The same entry types the Logbook page lists.
     const keys = [
       ...(features.hideCaseLogs ? [] : ["caseLogs"]),
@@ -414,7 +445,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const handleProgressCoach = async () => {
     if (characterState === "thinking") return;
     if (assistantContext?.mode === "v2") {
-      handleAskRef.current(new Event("submit"), "How is my progress against the configured targets?");
+      handleAskRef.current(new Event("submit"), targetsHidden ? "Tell me my progress" : "How is my progress against the configured targets?");
       return;
     }
     
@@ -487,8 +518,8 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
 
   const promptItems: Array<{ label: string; icon: React.ReactNode; art?: string; onClick: () => void | Promise<void>; dataTour?: string }> = role === "Student" ? [
     { label: "My entries", icon: <BookOpen aria-hidden="true" />, art: "icon-case", onClick: handleMyEntries },
-    { label: "My gaps", icon: <ChartNoAxesColumnIncreasing aria-hidden="true" />, art: "icon-procedure", onClick: handleMyGaps },
-    { label: "My progress coach", icon: <ClipboardCheck aria-hidden="true" />, art: "icon-academic", onClick: handleProgressCoach, dataTour: "arogya-coach" },
+    ...(!targetsHidden ? [{ label: "My gaps", icon: <ChartNoAxesColumnIncreasing aria-hidden="true" />, art: "icon-procedure", onClick: handleMyGaps }] : []),
+    { label: targetsHidden ? "My progress" : "My progress coach", icon: <ClipboardCheck aria-hidden="true" />, art: "icon-academic", onClick: handleProgressCoach, dataTour: "arogya-coach" },
     { label: "What's due?", icon: <CircleHelp aria-hidden="true" />, art: "icon-posting", onClick: handleWhatsDue, dataTour: "arogya-due" },
   ] : role === "Faculty" ? [
     { label: "My pending reviews", icon: <ClipboardCheck className="h-5 w-5" aria-hidden="true" />, onClick: handlePendingReviews },
@@ -528,11 +559,14 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 dictation.abortCapture();
                 openSupportWidget({ trigger: event.currentTarget });
               }}
-              className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist"
+              aria-label="Inform the devs"
+              className={`h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist ${compact ? "max-md:w-9 max-md:px-0" : ""}`}
             >
-              <HelpCircle className={`h-3.5 w-3.5 ${isPage ? "mr-1.5" : "max-md:mr-0"}`} aria-hidden="true" />
-              <span className={isPage ? "" : "max-md:sr-only"}>Inform the devs</span>
+              <HelpCircle className={`h-3.5 w-3.5 ${compact ? "md:mr-1.5" : isPage ? "mr-1.5" : "md:mr-1.5"}`} aria-hidden="true" />
+              <span className={compact || !isPage ? "max-md:sr-only" : undefined}>Inform the devs</span>
             </Button>
+            {compact && messages.length > 0 && <Button type="button" variant="outline" size="sm" onClick={clearConversation}
+              className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-soft-ink hover:bg-mist md:hidden">Clear</Button>}
             {!isPage && <Button
               type="button"
               size="icon"
@@ -573,11 +607,11 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 <Button type="button" variant="outline" size="sm" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleMyEntries}>
                     My entries
                   </Button>
-                <Button type="button" variant="outline" size="sm" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleMyGaps}>
+                  {!targetsHidden && <Button type="button" variant="outline" size="sm" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleMyGaps}>
                     My gaps
-                  </Button>
-                <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleProgressCoach}>
-                    My progress coach
+                  </Button>}
+                  <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleProgressCoach}>
+                    {targetsHidden ? "My progress" : "My progress coach"}
                   </Button>
                 <Button type="button" variant="outline" size="sm" data-tour="arogya-due" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleWhatsDue}>
                     What's due?
@@ -617,7 +651,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           </section>
 
           {isPhonePage && !hasMessages && (
-            <section className="fp-mochi-prompts" aria-label="Suggested prompts">
+            <section className={`fp-mochi-prompts ${compact ? "grid-flow-col grid-cols-none auto-cols-[minmax(8rem,1fr)] overflow-x-auto" : ""}`} aria-label="Suggested prompts">
               {promptItems.map((prompt) => (
                 <button key={prompt.label} type="button" data-tour={prompt.dataTour} onClick={prompt.onClick} className="fp-mochi-prompt fp-tile">
                   <span className="fp-mochi-prompt-art">
@@ -631,7 +665,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
 
           <div role="log" aria-label="Mochi conversation" aria-live="polite" data-tour="arogya-messages" className="flex min-h-0 flex-1 flex-col gap-3">
             {messages.length === 0 ? (
-              <div className={`my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl border border-card-edge bg-card px-5 py-5 text-center shadow-sm ${isPage && isMobile ? "max-md:hidden" : ""}`}>
+              <div className={`my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl px-5 py-5 text-center ${compact ? "max-md:border-0 max-md:bg-transparent md:border md:border-card-edge md:bg-card md:shadow-sm" : "border border-card-edge bg-card shadow-sm"} ${isPhonePage ? "max-md:hidden" : ""}`}>
                 <ArogyaCharacter state={characterState} size={54} />
                 <p className="mt-2 text-sm font-semibold text-ink">What can I help with?</p>
                 <p className="mt-1 max-w-[18rem] text-xs leading-relaxed text-helper">Choose a sample prompt above or write your own below.</p>
@@ -698,16 +732,11 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           </div>
         </div>
 
-        <footer ref={isPhonePage ? composerRef : undefined} className={`shrink-0 border-t border-line-soft bg-white px-4 pb-3 pt-3.5 ${isPhonePage ? "mochi-page-composer" : ""}`}>
+        <footer ref={isPhonePage ? composerRef : undefined} className={`shrink-0 border-t border-line-soft bg-white px-4 pb-3 ${compact ? "pt-2.5 md:pt-3.5" : "pt-3.5"} ${isPhonePage ? "mochi-page-composer" : ""}`}>
           {isPage && isMobile && messages.length > 0 && <div aria-label="Sample prompts" className="mochi-prompt-chips mb-3 flex gap-2 overflow-x-auto pb-1">
             {promptItems.map((prompt) => <Button key={prompt.label} type="button" variant="outline" data-tour={prompt.dataTour} onClick={prompt.onClick} className="fp-chip shrink-0 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest">{prompt.label}</Button>)}
           </div>}
-          {messages.length > 0 && <div className="mb-2 flex justify-end"><button type="button" onClick={() => {
-            requestSequence.current++;
-            setMessages([]);
-            setQuestion("");
-            setCharacterState("idle");
-          }} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">Clear conversation</button></div>}
+          {messages.length > 0 && <div className={`mb-2 flex justify-end ${compact && !isPhonePage ? "max-md:hidden" : ""}`}><button type="button" onClick={clearConversation} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">{compact && isPhonePage ? "Clear" : "Clear conversation"}</button></div>}
           <form
             onSubmit={(e) => {
               if (dictation.isListening) {
@@ -797,7 +826,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 )}
               </div>
             )}
-            <p className={`mt-1 text-center text-xs text-helper ${isPage && isMobile ? "mochi-powered-note" : ""}`}>Powered by Gothos Labs</p>
+            <p className={`mt-1 text-center text-xs text-helper ${isPage && isMobile ? "mochi-powered-note" : ""} ${compact ? "max-md:hidden" : ""}`}>Powered by Gothos Labs</p>
           </form>
         </footer>
       </>

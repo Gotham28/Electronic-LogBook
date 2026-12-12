@@ -7,6 +7,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { sendOtpEmail, sendPasswordResetEmail } from "../lib/mailer.js";
 import { requireAuth } from "../middlewares/auth.js";
+import { testRoles, testRoster, type TestLogin } from "../lib/test-role-session.js";
 import { DRAFT_KEY_SECRET, JWT_SECRET } from "../lib/env.js";
 import { IMPERSONATION_ABSOLUTE_CAP_SECONDS, IMPERSONATION_TOKEN_LIFETIME, SESSION_ABSOLUTE_CAP_SECONDS,
   SESSION_COOKIE_MAX_AGE_MS, SESSION_TOKEN_LIFETIME } from "../lib/session-tokens.js";
@@ -47,7 +48,8 @@ router.post("/refresh", requireAuth, async (req, res) => {
   if (age > SESSION_ABSOLUTE_CAP_SECONDS) {
     res.status(401).json({ message: "Session limit reached. Please sign in again." }); return;
   }
-  const token = jwt.sign({ id: user.id, sessionVersion: user.sessionVersion, origIat }, JWT_SECRET, { algorithm: "HS256", expiresIn: SESSION_TOKEN_LIFETIME });
+  const token = jwt.sign({ id: user.id, sessionVersion: user.sessionVersion, origIat, testLogin: claims.testLogin },
+    JWT_SECRET, { algorithm: "HS256", expiresIn: SESSION_TOKEN_LIFETIME });
   res.cookie("token", token, { ...cookieOptions, maxAge: SESSION_COOKIE_MAX_AGE_MS });
   res.json({ token });
 });
@@ -235,18 +237,61 @@ router.post("/login", validate(z.object({ username: z.string().trim().min(1).max
   if (["student", "professor", "hod"].includes(user.role) && !user.departmentId) {
     res.status(403).json({ message: "Your account needs a department assignment" }); return;
   }
-  const token = jwt.sign({ id: user.id, sessionVersion: user.sessionVersion, origIat: Math.floor(Date.now() / 1000) },
+  const roster = user.role === "hod" && user.departmentId ? await testRoster(user.departmentId) : null;
+  const testLogin: TestLogin | undefined = roster && roster.members.hod.id === user.id &&
+    roster.members.hod.sessionVersion === user.sessionVersion
+    ? { hodId: user.id, hodVersion: user.sessionVersion, mirrorId: user.departmentId!, sourceId: roster.sourceId, role: "hod" }
+    : undefined;
+  const token = jwt.sign({ id: user.id, sessionVersion: user.sessionVersion, testLogin, origIat: Math.floor(Date.now() / 1000) },
     JWT_SECRET, { expiresIn: SESSION_TOKEN_LIFETIME });
   res.cookie("token", token, { ...cookieOptions, maxAge: SESSION_COOKIE_MAX_AGE_MS });
-  res.json({ ...await sessionProfile(user.id), token });
+  res.json({ ...await sessionProfile(user.id), token, testRoles: testLogin && roster?.available });
 });
 
 router.get("/me", requireAuth, async (req, res) => {
-  res.json({ ...await sessionProfile(req.user!.id), impersonated: req.tokenClaims?.impersonatedBy !== undefined });
+  res.json({ ...await sessionProfile(req.user!.id), impersonated: req.tokenClaims?.impersonatedBy !== undefined,
+    testRoles: req.testRoster?.available });
+});
+
+router.post("/test-role", requireAuth, validate(z.object({ role: z.enum(testRoles) }).strict()), async (req, res) => {
+  const claims = req.tokenClaims;
+  const roster = req.testRoster;
+  if (!claims?.testLogin || !roster) {
+    res.status(403).json({ message: "Sign in with the default Test HOD account to switch roles." });
+    return;
+  }
+  const role = req.body.role as TestLogin["role"];
+  const account = roster.members[role];
+  if (!account) {
+    res.status(404).json({ message: "This default test account is missing." });
+    return;
+  }
+  if (!roster.available.includes(role)) {
+    res.status(403).json({ message: "This test role is inactive or incomplete." });
+    return;
+  }
+  const profile = await sessionProfile(account.id);
+  if (!profile || profile.departmentId !== claims.testLogin.mirrorId || profile.role !== role ||
+      profile.studentProfileId !== account.studentProfileId) {
+    res.status(403).json({ message: "The test roster changed. Please sign in again." });
+    return;
+  }
+  // Switching is not a renewal. Keep the current expiry and the first login time.
+  const origIat = claims.origIat ?? claims.iat;
+  const exp = Math.min(claims.exp, origIat + SESSION_ABSOLUTE_CAP_SECONDS);
+  const remaining = exp * 1000 - Date.now();
+  if (remaining <= 0) {
+    res.status(401).json({ message: "Session limit reached. Please sign in again." });
+    return;
+  }
+  const token = jwt.sign({ id: account.id, sessionVersion: account.sessionVersion, origIat, exp,
+    testLogin: { ...claims.testLogin, role } }, JWT_SECRET, { algorithm: "HS256" });
+  res.cookie("token", token, { ...cookieOptions, maxAge: remaining });
+  res.json({ ...profile, token, testRoles: roster.available });
 });
 
 router.get("/draft-key", requireAuth, (req, res) => {
-  if (req.user!.role !== "student" || req.tokenClaims?.impersonatedBy !== undefined) {
+  if (req.user!.role !== "student" || req.tokenClaims?.impersonatedBy !== undefined || req.testRoster) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -260,7 +305,9 @@ router.get("/draft-key", requireAuth, (req, res) => {
 // account.sessionVersion check (middlewares/auth.ts:51) rather than staying valid for the
 // rest of its 1-day expiry.
 router.post("/logout", requireAuth, async (req, res) => {
-  await db.update(usersTable).set({ sessionVersion: sql`${usersTable.sessionVersion} + 1` }).where(eq(usersTable.id, req.user!.id));
+  // Revoke all views granted by this HOD login without logging out independent test students.
+  const loginId = req.tokenClaims?.testLogin?.hodId ?? req.user!.id;
+  await db.update(usersTable).set({ sessionVersion: sql`${usersTable.sessionVersion} + 1` }).where(eq(usersTable.id, loginId));
   res.clearCookie("token", cookieOptions);
   res.json({ message: "Logged out" });
 });

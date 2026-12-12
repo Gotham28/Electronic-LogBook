@@ -51,6 +51,7 @@ export function HodHome({
   onRetryStudents,
   queue,
   onRetryQueue,
+  hideTargets = false,
 }: {
   departmentName: string;
   userName: string | undefined;
@@ -61,6 +62,8 @@ export function HodHome({
   onRetryStudents: () => void;
   queue: ReviewQueueState;
   onRetryQueue: () => void;
+  // hideTrainingTargets: no "behind" list and no average progress, to avoid comparing residents.
+  hideTargets?: boolean;
 }) {
   const isMobile = useIsMobile();
   const behind = queue.status === "ready" ? residentsNeedingAttention(queue.mentees) : [];
@@ -158,7 +161,7 @@ export function HodHome({
               <p className="text-lg font-black text-mint"><DemoCount value={analyticsData.totalStudents} /></p>
               <p className="text-[10px] text-white font-semibold uppercase">Residents</p>
             </div>
-            {analyticsData.totalStudents > 0 && (
+            {analyticsData.totalStudents > 0 && !hideTargets && (
               <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
                 <p className="text-lg font-black text-white"><DemoCount value={analyticsData.avgCompletion} />%</p>
                 <p className="text-[10px] text-white font-semibold uppercase">Average progress</p>
@@ -173,7 +176,7 @@ export function HodHome({
           <section className="fp-feature fp-hod-feature fp-hod-home-feature" aria-labelledby="fp-hod-progress-title">
             <div>
               <h3 id="fp-hod-progress-title" className="fp-hod-feature-title">Department progress</h3>
-              {analyticsData && analyticsData.totalStudents > 0 && (
+              {analyticsData && analyticsData.totalStudents > 0 && !hideTargets && (
                 <div className="fp-hod-average">
                   <span className="fp-hod-average-ring">
                     <ProgressRing value={Math.max(0, Math.min(analyticsData.avgCompletion, 100))} strokeWidth={11} strokeClassName="fp-hod-ring-fill" />
@@ -191,11 +194,11 @@ export function HodHome({
               </Link>
             )}
           </section>
-          {attentionCard}
+          {!hideTargets && attentionCard}
           {waitingCard}
         </>
       ) : (
-        <>{waitingCard}{attentionCard}</>
+        <>{waitingCard}{!hideTargets && attentionCard}</>
       )}
 
       <WeeklyDigest />

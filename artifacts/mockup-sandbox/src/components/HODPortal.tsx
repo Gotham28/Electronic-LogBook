@@ -244,6 +244,7 @@ export function HODPortal() {
           onRetryStudents={fetchData}
           queue={queue}
           onRetryQueue={fetchQueue}
+          hideTargets={Boolean(config?.enabledFeatures?.hideTrainingTargets)}
         />
       )}
 
@@ -251,7 +252,7 @@ export function HODPortal() {
         <HodReview
           segment={view.segment}
           attendanceEnabled={Boolean(config?.enabledFeatures?.dailyAttendance || config?.enabledFeatures?.yearlyAttendance)}
-          psychiatryEnabled={Boolean(config?.enabledFeatures?.psychiatryWorkspace)}
+          hideAttendanceWhenOff={Boolean(config?.enabledFeatures?.simplifiedStaffMenus)}
         />
       )}
 

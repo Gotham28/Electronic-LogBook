@@ -1,4 +1,4 @@
-import { capabilitySignature, knowledgeVersion, publicWorkflow, retrieveWorkflows, roleWorkflows, workflowActions } from "./knowledge/index.js";
+import { capabilitySignature, knowledgeVersion, publicWorkflow, retrieveWorkflows, roleWorkflows, workflowActions, workflowIds } from "./knowledge/index.js";
 import type { ArogyaAction, ArogyaRole, RetrievedWorkflow } from "./knowledge/types.js";
 import { containsSensitiveClinicalInput, scrubAccountNames } from "./input-privacy.js";
 import { checkAppraisalPeriod, getDepartmentSummary, getLogState, getProgressSummary, getReviewSummary, type ArogyaLogType } from "./facts.js";
@@ -65,6 +65,13 @@ interface ToolEvidence {
 
 const NO_ARGS_SCHEMA = { type: "object", properties: {}, required: [], additionalProperties: false };
 const WORKFLOW_IDS = ["dashboard", "cases", "procedures", "academics", "clinical-work", "conferences", "postings", "assessments", "milestones", "thesis", "certifications", "awards", "print-logbook", "account", "evaluation-queue", "student-progress", "quarterly-appraisal", "faculty-session", "department-dashboard", "review-queue", "department-report", "student-approval", "faculty-management", "requirements", "hod-session", "record-status", "assistant-scope"];
+// Psychiatry workspace page ids are offered to the model only in departments with that workspace on.
+const PSYCHIATRY_WORKFLOW_IDS = workflowIds.filter((id) => id.startsWith("psychiatry-"));
+const workflowHelpTool = (ids: readonly string[]) => ({ type: "function", function: { name: "get_workflow_help", description: "Retrieve one role- and department-applicable ELogbook workflow. Choose an ID from the supplied workflow list.", strict: true, parameters: { type: "object", properties: { workflowId: { type: "string", enum: ids } }, required: ["workflowId"], additionalProperties: false } } });
+/** The model's tools; the page list includes Psychiatry pages only where that workspace is on. */
+function toolsFor(features: Record<string, boolean>) {
+  return features.psychiatryWorkspace === true ? [workflowHelpTool([...WORKFLOW_IDS, ...PSYCHIATRY_WORKFLOW_IDS]), ...tools.slice(1)] : tools;
+}
 const tools = [
   { type: "function", function: { name: "get_workflow_help", description: "Retrieve one role- and department-applicable ELogbook workflow. Choose an ID from the supplied workflow list.", strict: true, parameters: { type: "object", properties: { workflowId: { type: "string", enum: WORKFLOW_IDS } }, required: ["workflowId"], additionalProperties: false } } },
   { type: "function", function: { name: "get_progress_summary", description: "Read verified, pending and rejected counts and configured progress targets for the already selected authorized resident. No clinical text is returned.", strict: true, parameters: NO_ARGS_SCHEMA } },
@@ -141,6 +148,8 @@ async function editToolAnswer(name: EditToolName, argsText: string, input: Arogy
 function fact(id: string, label: string, value: string | number | null): AssistantFact { return { id, label, value }; }
 
 function factsForTool(name: ToolName, data: any): AssistantFact[] {
+  if (name === "get_progress_summary" && data?.targetsHidden) return data.categories.map((category: any) =>
+    fact(`progress-${category.id}`, category.label, `${category.verified} verified; ${category.pending} pending verification; ${category.rejected} returned`));
   if (name === "get_progress_summary") return data?.needsStudent ? [] : [
     ...data.categories.map((category: any) => fact(`progress-${category.id}`, category.label,
       `${category.verified} verified; ${category.pending} pending; ${category.rejected} rejected; target ${category.target ?? "not configured"}`)),
@@ -224,6 +233,13 @@ async function executeTool(name: ToolName, input: ArogyaTurnInput): Promise<Tool
   return { data, facts: factsForTool(name, data), checkedAt };
 }
 
+// A message that is only a greeting or thanks, e.g. "hey", "hi mochi", "good morning", "thanks!".
+const SMALL_TALK = /^\W*(?:hi+|hey+|hello+|hai|hlo|yo|namaste|good (?:morning|afternoon|evening)|thanks|thank you|thank u|thx|ok|okay|great|cool)(?:\s+(?:there|mochi))?\W*$/i;
+// Psychiatry residents' starting points when Mochi greets them or cannot place a question.
+const PSYCHIATRY_STARTERS = ["psychiatry-logbook", "psychiatry-dashboard", "psychiatry-summary"];
+
+const NAVIGATION_INTENT =/\b(?:take me|go to|goto|open|navigate|bring me|show me|show my|find my|link to|where (?:is|are|can i find|do i find|do i add|can i add))\b/i;
+
 function diagnosticToolFor(question: string, input: ArogyaTurnInput): ToolName | undefined {
   const lower = question.toLocaleLowerCase();
   const asksAboutState = /\b(?:why|unable|can't|cannot|won't|doesn't work|not working|duplicate|already|missing|blocked|failed|error|status|how many|behind|progress|pending review|review queue|department summary|department report)\b/.test(lower);
@@ -241,7 +257,7 @@ function toolSchema(name: ToolName, argsText: string): Record<string, unknown> {
   try { args = JSON.parse(argsText); } catch { throw new ArogyaProviderError("AROGYA_INVALID_OUTPUT"); }
   if (!args || Array.isArray(args) || typeof args !== "object") throw new ArogyaProviderError("AROGYA_INVALID_OUTPUT");
   if (name === "get_workflow_help") {
-    if (Object.keys(args).length !== 1 || typeof args.workflowId !== "string" || !WORKFLOW_IDS.includes(args.workflowId)) throw new ArogyaProviderError("AROGYA_INVALID_OUTPUT");
+    if (Object.keys(args).length !== 1 || typeof args.workflowId !== "string" || !WORKFLOW_IDS.includes(args.workflowId) && !PSYCHIATRY_WORKFLOW_IDS.includes(args.workflowId)) throw new ArogyaProviderError("AROGYA_INVALID_OUTPUT");
     return args;
   }
   if (Object.keys(args).length !== 0) throw new ArogyaProviderError("AROGYA_INVALID_OUTPUT");
@@ -325,6 +341,17 @@ function progressSummaryAnswer(
   signature: string,
 ): AssistantResult {
   const data = evidence.data as Awaited<ReturnType<typeof getProgressSummary>>;
+  if (data.targetsHidden) {
+    // Departments that hide training targets get plain counts, with no target wording.
+    const lines = data.categories.map((c) => `${c.label}: ${c.verified} verified, ${c.pending} pending verification, ${c.rejected} returned.`);
+    return {
+      reply: `Your entries so far. ${lines.join(" ")}`,
+      kind: "diagnostic", steps: [], sources,
+      facts: evidence.displayFacts ?? evidence.facts,
+      grounding: { scope: "resident_logs", logCount: data.categories.reduce((s, c) => s + c.verified + c.pending + c.rejected, 0) },
+      actions, checkedAt: evidence.checkedAt, knowledgeVersion, capabilitySignature: signature,
+    };
+  }
   const completionText = data.completionPercent !== null
     ? `Overall target completion: ${data.completionPercent}%.`
     : "No department completion targets are currently tracked.";
@@ -413,10 +440,30 @@ export async function answerArogya(input: ArogyaTurnInput, accountNames: readonl
   const editsOn = input.actor.role === "hod" && hodEditsEnabled() && Number.isSafeInteger(input.actor.departmentId) && input.actor.departmentId! > 0;
   const editIntent = editsOn && looksLikeEditRequest(safeQuestion);
 
+  // Psychiatry workspace: a greeting or thanks gets a friendly reply and a few places to start,
+  // and a question that matches no page gets examples instead of a bare "couldn't match".
+  const psychiatryStarters = () => input.actor.role === "student"
+    ? workflowActions(PSYCHIATRY_STARTERS.flatMap((id) => roleWorkflows("student", input.features).filter((entry) => entry.id === id)))
+    : [];
+  const psychiatryExamples = input.actor.role === "student"
+    ? "Try \"Open my OPD log\", \"Tell me my progress\" or \"How do I add a long case?\""
+    : "Try \"What is in my review queue?\" or \"How do I verify an entry?\"";
+  if (input.features.psychiatryWorkspace === true && SMALL_TALK.test(safeQuestion.trim())) {
+    const thanks = /^\W*(?:thanks|thank you|thank u|thx|ok|okay|great|cool)\b/i.test(safeQuestion.trim());
+    return {
+      reply: thanks ? "You're welcome! Ask me any time." : `Hi! I can open any page of your logbook, tell you your progress, or explain how to add an entry. ${psychiatryExamples}.`,
+      kind: "help", steps: [], sources: [], facts: [], actions: thanks ? [] : psychiatryStarters(), knowledgeVersion, capabilitySignature: signature,
+    };
+  }
+
   if (retrieval.ambiguous) return {
     reply: "Which part of ELogbook do you mean? Choose a workflow and I can give the steps for your role.",
     kind: "clarification", steps: [], sources: [], facts: [], actions: [],
     clarification: { type: "workflow", choices: retrieval.choices }, knowledgeVersion, capabilitySignature: signature,
+  };
+  if (!selected.length && !editIntent && input.features.psychiatryWorkspace === true) return {
+    reply: `I'm not sure which part of your logbook you mean. ${psychiatryExamples}.`,
+    kind: "unsupported", steps: [], sources: [], facts: [], actions: psychiatryStarters(), knowledgeVersion, capabilitySignature: signature,
   };
   if (!selected.length && !editIntent) return {
     reply: "I couldn't match that to a supported ELogbook workflow. Which page or task do you mean?",
@@ -453,7 +500,7 @@ export async function answerArogya(input: ArogyaTurnInput, accountNames: readonl
     editIntent ? EDIT_INSTRUCTIONS : "",
   ].filter(Boolean).join("\n\n");
   // If the edit tools cannot be built (a read failed), the question is answered as an ordinary one.
-  const toolList = editIntent ? [...tools, ...await editToolDefinitions(input.actor.departmentId!).catch(() => [])] : tools;
+  const toolList = editIntent ? [...toolsFor(input.features), ...await editToolDefinitions(input.actor.departmentId!).catch(() => [])] : toolsFor(input.features);
 
   const diagnosticName = diagnosticToolFor(safeQuestion, input);
   if (diagnosticName === "check_appraisal_period" && (!input.studentId || !input.context.appraisalPeriod)) return {
@@ -466,6 +513,19 @@ export async function answerArogya(input: ArogyaTurnInput, accountNames: readonl
     kind: "clarification", steps: [], sources, facts: [], actions, clarification: { type: "log" },
     knowledgeVersion, capabilitySignature: signature,
   };
+
+  // Psychiatry workspace: "take me to my OPD log" or "my details" gets the page's button straight
+  // away; the model is not needed to point at one page.
+  const top = selected[0];
+  if (input.features.psychiatryWorkspace === true && !diagnosticName && !clarificationIntent && !editIntent &&
+    top?.available && top.href && top.id.startsWith("psychiatry-") &&
+    (top.id === "psychiatry-profile" || NAVIGATION_INTENT.test(safeQuestion))) {
+    return {
+      reply: `Here is ${top.title}.`,
+      kind: "help", steps: [...top.steps], sources: [{ id: top.id, title: top.title }], facts: [],
+      actions: workflowActions([top]), knowledgeVersion, capabilitySignature: signature,
+    };
+  }
 
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: instructions },

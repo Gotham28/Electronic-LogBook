@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { BookOpen } from "lucide-react";
 import { isDemoMode } from "@/lib/session";
 import { renderShortfallBadge } from "./badges";
+import { useDepartment } from "@/lib/department-context";
 
 export function ResidentProgressRing({ value }: { value: number }) {
   const fill = Math.min(100, Math.max(0, value));
@@ -38,6 +39,8 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
   mentees: any[];
   setSelectedMentee: (mentee: any) => void;
 }) {
+  // hideTrainingTargets: list residents without progress percentages or behind/at-risk badges.
+  const hideTargets = Boolean(useDepartment().config?.enabledFeatures?.hideTrainingTargets);
   return (
     <>
       <Card className="fp-residents-notice border-line-soft bg-mist">
@@ -54,7 +57,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
       </Card>
       <Card data-tour="faculty-progress-list" className="fp-residents-list border border-line-soft shadow-xs bg-white">
         <CardHeader className="pb-3 border-b border-line-soft">
-          <CardTitle className="text-base font-bold text-ink">All PG Students Progress</CardTitle>
+          <CardTitle className="text-base font-bold text-ink">{hideTargets ? "All PG Students" : "All PG Students Progress"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="space-y-3 p-3 md:hidden">
@@ -71,12 +74,13 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     <p className="fp-resident-registration">{m.registrationNumber}</p>
                     {renderShortfallBadge(m.shortfallStatus)}
                   </div>
-                  {typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
+                  {!hideTargets && typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
                     <ResidentProgressRing value={m.overallCompletion} />
                   )}
+                  {!hideTargets && <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>}
                 </div>
-                {m.overallCompletion == null && (
-                  <p className="fp-resident-registration">Requirement progress is not configured</p>
+                {!hideTargets && m.overallCompletion == null && (
+                  <p className="fp-resident-registration">Requirement Progress: Not configured</p>
                 )}
                 <Button
                   data-tour={index === 0 ? "faculty-view-logbook" : undefined}
@@ -97,8 +101,8 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
             <TableHeader className="bg-mist">
               <TableRow>
                 <TableHead className="text-xs font-semibold">Resident Name</TableHead>
-                <TableHead className="text-xs font-semibold">Requirement Progress</TableHead>
-                <TableHead className="text-xs font-semibold">Shortfall Status</TableHead>
+                {!hideTargets && <TableHead className="text-xs font-semibold">Requirement Progress</TableHead>}
+                {!hideTargets && <TableHead className="text-xs font-semibold">Shortfall Status</TableHead>}
                 <TableHead className="text-xs font-semibold text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
@@ -109,7 +113,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     {m.name}
                     <p className="text-[11px] text-helper font-normal">{m.registrationNumber}</p>
                   </TableCell>
-                  <TableCell className="text-xs w-48">
+                  {!hideTargets && <TableCell className="text-xs w-48">
                     {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
                       <>
                         <div className="flex items-center justify-between text-[11px] mb-1">
@@ -120,8 +124,8 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                     ) : (
                       <span className="text-helper">Not configured</span>
                     )}
-                  </TableCell>
-                  <TableCell>{renderShortfallBadge(m.shortfallStatus)}</TableCell>
+                  </TableCell>}
+                  {!hideTargets && <TableCell>{renderShortfallBadge(m.shortfallStatus)}</TableCell>}
                   <TableCell className="text-right">
                     <Button
                       data-tour={index === 0 ? "faculty-view-logbook" : undefined}

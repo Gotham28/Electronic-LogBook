@@ -2,6 +2,7 @@ import * as React from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useDepartment } from "@/lib/department-context";
 import { appraisalScoreBand, quarterlyAppraisalCategories, type QuarterlyAppraisal } from "@/lib/quarterly-appraisal";
 
 export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAppraisal }) {
@@ -34,6 +35,8 @@ export function QuarterlyAppraisalRecord({ appraisal }: { appraisal: QuarterlyAp
 }
 
 export function QuarterlyAppraisalBody({ appraisal, action }: { appraisal: QuarterlyAppraisal; action?: React.ReactNode }) {
+  // appraisalScoreSlider: plain numbers, without "Not satisfactory"-style band wording.
+  const hideScoreBands = Boolean(useDepartment().config?.enabledFeatures?.appraisalScoreSlider);
   const scorePairs = quarterlyAppraisalCategories.map(({ key, label }) => ({ label, score: appraisal[key] }));
   const hasDetailedScores = scorePairs.every(({ score }) => typeof score === "number");
 
@@ -69,7 +72,7 @@ export function QuarterlyAppraisalBody({ appraisal, action }: { appraisal: Quart
                 {scorePairs.map(({ label, score }) => (
                   <tr key={label}>
                     <th scope="row" className="px-4 py-3 font-medium text-ink">{label}</th>
-                    <td className="px-4 py-3 font-semibold text-ink">{score ?? "Missing"} {typeof score === "number" && <span className="font-normal text-soft-ink">· {appraisalScoreBand(score)}</span>}</td>
+                    <td className="px-4 py-3 font-semibold text-ink">{score ?? "Missing"} {typeof score === "number" && !hideScoreBands && <span className="font-normal text-soft-ink">· {appraisalScoreBand(score)}</span>}</td>
                   </tr>
                 ))}
               </tbody>

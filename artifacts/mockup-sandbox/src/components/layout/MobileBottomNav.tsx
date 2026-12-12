@@ -15,6 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { RecentRelogList } from "@/components/RecentRelogList";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
   Drawer,
@@ -35,8 +36,8 @@ import {
   type NavigationTab,
   type NavigationTabId,
 } from "@/lib/navigation-contract";
-import { type LogCreateActionId } from "@/lib/log-create-navigation";
-import { clearRelog } from "@/lib/quick-relog";
+import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
+import { clearRelog, queueRelog } from "@/lib/quick-relog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { nextIdleDelayMs, pickIdleAction, type MochiIdleAction } from "@/lib/mochi-idle";
 
@@ -48,6 +49,10 @@ export type MobileAddLogOption = {
   action: LogCreateActionId;
   icon: NavIcon;
   hint?: string;
+  /** A heading the (+) sheet groups this option under (the Psychiatry workspace sets one). */
+  group?: string;
+  /** A shorter name for the option's tile. */
+  shortLabel?: string;
 };
 
 const TAB_ICONS: Record<NavigationTabId, NavIcon> = {
@@ -284,7 +289,48 @@ export function MobileBottomNav({
             </DrawerClose>
           </DrawerHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
-            <div className={role === "Student" ? "fp-add-grid" : "space-y-2"}>
+            {role === "Student" && (
+              <RecentRelogList
+                options={addLogOptions}
+                onSelect={(option, type, values) => {
+                  setAddOpen(false);
+                  queueRelog(type, values, getCurrentLogCreateScope());
+                  onAddLogSelect?.(option);
+                }}
+              />
+            )}
+            {role === "Student" && addLogOptions.some((option) => option.group) ? (
+              // Log types that come in groups (the Psychiatry workspace) show as small tiles under
+              // their group's heading, instead of one long list.
+              <div className="space-y-5 pb-2">
+                {[...new Set(addLogOptions.map((option) => option.group ?? ""))].map((group) => (
+                  <section key={group} aria-label={group || "Other"}>
+                    {group && <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-[0.08em] text-helper">{group}</h3>}
+                    <div className="fp-add-grid">
+                      {addLogOptions.filter((option) => (option.group ?? "") === group).map((option) => (
+                        <button
+                          type="button"
+                          key={option.id}
+                          aria-label={option.label}
+                          onClick={() => {
+                            setAddOpen(false);
+                            clearRelog();
+                            onAddLogSelect?.(option);
+                          }}
+                          className="fp-add-tile flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-line-soft bg-white px-1.5 py-3 text-center transition-all hover:border-forest/40 hover:bg-mist/50 active:scale-[0.97]"
+                        >
+                          <span className="fp-add-icon grid h-9 w-9 place-items-center rounded-xl bg-mist text-forest">
+                            <option.icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                          </span>
+                          <span className="line-clamp-2 text-xs font-semibold leading-tight text-ink">{option.shortLabel ?? option.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className={role === "Student" ? "fp-add-grid" : "space-y-2"}>
               {role === "Student"
                 ? addLogOptions.map((option, index) => (
                     <motion.button
@@ -349,6 +395,7 @@ export function MobileBottomNav({
                     );
                   })}
             </div>
+            )}
           </div>
         </DrawerContent>
       </Drawer>

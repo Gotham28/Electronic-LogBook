@@ -284,7 +284,11 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
   const data = useDepartment();
   const isMobile = useIsMobile();
   const features = data.config?.enabledFeatures ?? {};
-  const hasPsychiatrySettings = features.psychiatryWorkspace === true;
+  // simplifiedStaffMenus: the HOD never sees the switch that turns the Psychiatry workspace off for the
+  // whole department. It stays a Superadmin setting.
+  const hasPsychiatrySettings = features.psychiatryWorkspace === true && features.simplifiedStaffMenus !== true;
+  // hideTrainingTargets: no completion targets, totals or completion policy on this page.
+  const hideTargets = features.hideTrainingTargets === true;
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
   const [mobileSection, setMobileSection] = React.useState<HodDepartmentSectionId | null>(null);
   const sectionHeadingRef = React.useRef<HTMLHeadingElement>(null);
@@ -338,15 +342,16 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
   }).length : undefined;
   const mobileSections = hodDepartmentSections({
     editors: sections,
-    minimumGroups,
+    minimumGroups: hideTargets ? [] : minimumGroups,
     residentCount,
     logTypeCount,
     academicSections: data.academicLogbook?.sections,
   });
-  const selectedMobileSection = isMobile ? mobileSections.find(({ id }) => id === mobileSection) : undefined;
+  const visibleMobileSections = hideTargets ? mobileSections.filter(({ id }) => id !== "minimums") : mobileSections;
+  const selectedMobileSection = isMobile ? visibleMobileSections.find(({ id }) => id === mobileSection) : undefined;
   const editorSections = isMobile ? sections.filter(({ id }) => selectedMobileSection?.editorIds.includes(id)) : sections;
 
-  const [activeSectionId, setActiveSectionId] = React.useState(sections[0].id);
+  const [activeSectionId, setActiveSectionId] = React.useState(hideTargets && hasPsychiatrySettings ? "psychiatry" : sections[0].id);
   React.useEffect(() => {
     if (!sections.find(s => s.id === activeSectionId)) {
       setActiveSectionId(sections[0].id);
@@ -608,7 +613,7 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
             <p className="fp-hod-subtitle">{data.department.name}</p>
           </header>
           <ul className="fp-hod-section-list">
-            {mobileSections.map((section) => {
+            {visibleMobileSections.map((section) => {
               const Icon = sectionIcons[section.id];
               return (
                 <li key={section.id}>
@@ -650,12 +655,12 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
 
       {!isMobile && (
         <div className="flex flex-col gap-1 border-b border-line-soft pb-4">
-          <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">Training requirements</h2>
+          <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">{hideTargets ? "Department settings" : "Training requirements"}</h2>
           <p className="text-sm text-helper">Department of {data.department.name}</p>
         </div>
       )}
 
-      {isMobile && (
+      {isMobile && !hideTargets && (
         <div hidden={selectedMobileSection?.id !== "minimums"}>
           <TrainingMinimums groups={minimumGroups} onAddType={openProcedureAdder}
             illustration={<HodFeatureIcon src={`${import.meta.env.BASE_URL}fresh/icon-minimums.png`}><ClipboardCheck /></HodFeatureIcon>}
@@ -663,7 +668,7 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
         </div>
       )}
 
-      {(!isMobile || selectedMobileSection?.id === "minimums") && (
+      {!hideTargets && (!isMobile || selectedMobileSection?.id === "minimums") && (
         <>
           {!isDemoMode() && <CompletionPolicyEditor />}
 

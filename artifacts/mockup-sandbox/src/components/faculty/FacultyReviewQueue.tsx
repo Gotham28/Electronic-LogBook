@@ -46,6 +46,8 @@ import { useDepartment } from "@/lib/department-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
 import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/batch-verify";
+import { ReviewRatingFields } from "@/components/ReviewRatingFields";
+import type { PsychiatryReviewRating } from "@workspace/api-zod";
 import { CanopyExtension } from "@/components/layout/CanopyHeader";
 
 const reviewTypeIcons = new Map([
@@ -90,6 +92,8 @@ export function FacultyReviewQueue({
   isSubmitting,
   onReview,
   onBatchVerified,
+  reviewRating = "met",
+  setReviewRating,
 }: {
   reviews: any[];
   currentIndex: number;
@@ -114,8 +118,12 @@ export function FacultyReviewQueue({
   onReview: (status: "verified" | "rejected") => void;
   // Called after a batch verify so the parent can reload the queue.
   onBatchVerified?: () => void | Promise<void>;
+  // Psychiatry short cases take a rating (queue items with takesRating).
+  reviewRating?: PsychiatryReviewRating;
+  setReviewRating?: (rating: PsychiatryReviewRating) => void;
 }) {
   const { config, caseLogFields, label } = useDepartment();
+  const psychiatryWorkspace = Boolean(config?.enabledFeatures?.psychiatryWorkspace);
   const isMobile = useIsMobile();
   const mobileEntryRef = React.useRef<HTMLDivElement>(null);
   const currentItem = reviews[currentIndex];
@@ -341,6 +349,10 @@ export function FacultyReviewQueue({
         </div>
       )}
 
+      {psychiatryWorkspace ? (
+        <ReviewRatingFields takesRating={currentItem.takesRating === true} rating={reviewRating}
+          onRatingChange={(value) => setReviewRating?.(value)} remark={remarks} onRemarkChange={setRemarks} disabled={isSubmitting} />
+      ) : (
       <div className="space-y-2">
         <label className="text-xs font-semibold text-ink">Faculty Remarks</label>
         <Textarea
@@ -351,6 +363,7 @@ export function FacultyReviewQueue({
           className="text-xs"
         />
       </div>
+      )}
     </>
   );
 
@@ -423,7 +436,7 @@ export function FacultyReviewQueue({
           <div className="fp-review-submission">{submissionDetails}</div>
           {savedStatus}
 
-          <div data-tour="review-fast-evaluation" className="fp-card fp-review-evaluation space-y-4">
+          <div data-tour="review-fast-evaluation" className={`fp-card fp-review-evaluation space-y-4 ${psychiatryWorkspace ? "scroll-mb-28 [&_textarea]:scroll-mb-28" : ""}`}>
             {evaluationFields}
           </div>
         </div>

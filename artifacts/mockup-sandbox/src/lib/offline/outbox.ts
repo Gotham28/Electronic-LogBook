@@ -71,7 +71,7 @@ const FLUSH_INTERVAL_MS = 60_000;
 function getEnabledStudentUser(): UserSession | null {
   if (typeof window === "undefined") return null;
   const user = getCurrentUser();
-  if (!user || user.role !== "student" || user.isDemoMode || user.impersonated) {
+  if (!user || user.role !== "student" || user.isDemoMode || user.impersonated || user.testRoles) {
     return null;
   }
   return user;
@@ -635,7 +635,7 @@ export async function wipeAllDrafts(): Promise<void> {
 
 /** Deletes drafts owned by other users whenever any real (non-demo, non-impersonated) account is active. */
 export async function wipeDraftsOfOtherUsers(user: UserSession | null): Promise<void> {
-  if (!user || user.isDemoMode || user.impersonated) {
+  if (!user || user.isDemoMode || user.impersonated || user.testRoles) {
     return;
   }
   try {

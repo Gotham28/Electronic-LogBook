@@ -81,6 +81,38 @@ const sessionColumns: Array<[string, string]> = [["date", "Date"], ["topic", "To
 const casePresentationColumns: Array<[string, string]> = sessionColumns.map(([key, label]) => key === "topic" ? [key, "Diagnosis"] : [key, label]);
 const internColumns: Array<[string, string]> = sessionColumns.map(([key, label]) => key === "reviewerName" ? [key, "Reviewer"] : [key, label]);
 
+// Faculty and HOD rate some verified entries. "met" is the default choice. Entries verified before
+// ratings existed keep a null rating and show none.
+export const PSYCHIATRY_REVIEW_RATINGS = ["below", "met", "exceeds"] as const;
+export type PsychiatryReviewRating = typeof PSYCHIATRY_REVIEW_RATINGS[number];
+export const psychiatryReviewRatingSchema = z.enum(PSYCHIATRY_REVIEW_RATINGS);
+export const PSYCHIATRY_REVIEW_RATING_LABELS: Record<PsychiatryReviewRating, string> = {
+  below: "Below expectations", met: "Met expectations", exceeds: "Exceeds expectations",
+};
+export const PSYCHIATRY_REVIEW_REMARK_REQUIRED_ERROR = "Please add a remark so the resident knows what to improve.";
+export const PSYCHIATRY_SESSION_TYPES = ["Seminar", "Lecture"] as const;
+const ratedSections = new Set(["a_cp", "a_sem", "a_jc", "emer", "long", "a_ug"]);
+
+/** A seminar entry saved before the Type choice existed counts as a Seminar. */
+export function psychiatrySessionType(values: Record<string, unknown> | null | undefined): typeof PSYCHIATRY_SESSION_TYPES[number] {
+  return values?.sessionType === "Lecture" ? "Lecture" : "Seminar";
+}
+
+/** Whether verifying this workspace entry takes a rating. Lectures get a remark but no rating. */
+export function psychiatryEntryTakesRating(section: string, values?: Record<string, unknown> | null) {
+  if (!ratedSections.has(section)) return false;
+  return section !== "a_sem" || psychiatrySessionType(values) === "Seminar";
+}
+
+/** The rating and remark rules shared by every verification screen and by the API. */
+export function psychiatryReviewIssue(input: { status: "verified" | "rejected"; rating?: PsychiatryReviewRating | null; remark?: string | null; takesRating: boolean }) {
+  if (input.status !== "verified") return undefined;
+  if (!input.takesRating) return input.rating ? "This entry does not take a rating." : undefined;
+  if (!input.rating) return "Choose a rating before verifying.";
+  if (input.rating === "below" && !input.remark?.trim()) return PSYCHIATRY_REVIEW_REMARK_REQUIRED_ERROR;
+  return undefined;
+}
+
 function monthly(title: string, add: string, mode: "counts" | "tally" | "referrals", rowDetails = false): PsychiatryPage {
   const modeColumns: Array<[string, string]> = mode === "counts"
     ? [["visit", "Fresh / Review"], ["location", "Location"], ["tags", "Tags"]]
@@ -96,7 +128,8 @@ function monthly(title: string, add: string, mode: "counts" | "tally" | "referra
     monthly: mode, review: true,
     ...(mode !== "referrals" ? { unitChief: true } : {}),
     ...(rowDetails ? { rowDetails: true } : {}),
-    columns: [["diagnosis", "Psychiatric diagnosis"], ["medical", "Medical diagnosis"], ["count", "No."], ...modeColumns, ...detailColumns],
+    // OPD and Ward logs no longer show a medical diagnosis; stored values are kept, just not shown.
+    columns: [["diagnosis", "Psychiatric diagnosis"], ...(mode === "referrals" ? [["medical", "Medical diagnosis"] as [string, string]] : []), ["count", "No."], ...modeColumns, ...detailColumns],
   };
 }
 
@@ -118,11 +151,12 @@ export const psychiatryPages: Record<string, PsychiatryPage> = {
   emer: monthly("Psychiatric emergencies", "Add emergencies month", "referrals", true),
   "psy-intervention": { title: "Interventions", add: "Add intervention", fields: [month, field("name", "Name of intervention"), field("role", "Your role", "radio", { choices: ["Observed", "Performed"] })], columns: [["period", "Month"], ["name", "Name of intervention"], ["role", "Observed / Performed"]] },
   "psy-assessment": { title: "Assessments", add: "Add assessment", fields: [month, field("name", "Name of assessment"), field("role", "Your role", "radio", { choices: ["Observed", "Performed"] })], columns: [["period", "Month"], ["name", "Name of assessment"], ["role", "Observed / Performed"]] },
-  "psy-month": { title: "Clinical psychology monthly sign-off", add: "Submit month for sign-off", fields: [month, { ...consultant, label: "Verifier (faculty)" }], monthly: "signoff", review: true, noComment: true, columns: [["period", "Month"], ["reviewerName", "Verifier"], ["status", "Status"]] },
+  "psy-month": { title: "Clinical psychology monthly sign-off", add: "Submit month for sign-off", fields: [month, { ...consultant, label: "Verifier (faculty)" }], monthly: "signoff", review: true, columns: [["period", "Month"], ["reviewerName", "Verifier"], ["status", "Status"]] },
   comm: { title: "Community outreach programmes", add: "Add outreach programme", fields: [date, field("activity", "Activity"), field("location", "Location"), { ...attendees, label: "Attended by (PGs)" }], columns: [["date", "Date"], ["activity", "Activity"], ["location", "Location"], ["attendeeNames", "Attended by"]] },
   proc: { title: "Procedures", add: "Add procedure", fields: [field("name", "Procedure"), month, field("role", "Your role", "radio", { choices: PSYCHIATRY_PROCEDURE_ROLES, legacyOptional: true })], columns: [["name", "Procedure"], ["month", "Month"], ["role", "Role"]] },
   a_cp: { title: "Case presentations", add: "Add session", fields: [date, field("diagnosis", "Diagnosis", "diagnosis"), ...longCaseAdditionalDiagnosisFields, coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: casePresentationColumns, shared: true, review: true },
-  a_sem: { title: "Lecture / Seminar", add: "Add session", fields: [date, topic, coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
+  a_sem: { title: "Lecture / Seminar", add: "Add session", fields: [date, field("sessionType", "Type", "radio", { choices: PSYCHIATRY_SESSION_TYPES, optional: true }), topic, coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points],
+    columns: [["date", "Date"], ["sessionType", "Type"], ...sessionColumns.slice(1)], shared: true, review: true },
   a_jc: { title: "Journal clubs", add: "Add session", fields: [date, field("topic", "Article title"), field("journal", "Journal and year"), coPresenters, facultyCoPresenters, chair, facultyAttendees, pgAttendees, points], columns: sessionColumns, shared: true, review: true },
   a_ug: { title: "UG teaching", add: "Add UG class", fields: [date, topic, coPresenters, facultyCoPresenters, { ...chair, label: "Consultant / moderator (verifies)" }, facultyAttendees, pgAttendees, { ...points, label: "Comments" }], columns: sessionColumns, shared: true, review: true },
   a_intern: { title: "Intern training", add: "Add session", fields: [date, topic, facultyAttendees, pgAttendees], columns: internColumns, shared: true, review: true, reviewer: "hod" },
