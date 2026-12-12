@@ -9,29 +9,48 @@ import {
 import { Button } from "@/components/ui/button";
 import { formSectionScrollTop, getFormSectionProgress, type FormSection } from "@/lib/form-sections";
 
-interface FreshFormShellProps {
+interface FreshFormContentProps {
   mobile: boolean;
+  sections: readonly FormSection[];
+  beforeSections?: ReactNode;
+  children: ReactNode;
+  onSubmit: FormEventHandler<HTMLFormElement>;
+  formClassName: string;
+}
+
+type FreshFormShellProps = FreshFormContentProps & ({
+  page?: never;
   title: string;
   titleIcon?: ReactNode;
   description: string;
   voice: ReactNode;
-  sections: readonly FormSection[];
-  beforeSections?: ReactNode;
-  children: ReactNode;
   primary: ReactNode;
   secondaryLabel: string;
   submitting: boolean;
-  onSubmit: FormEventHandler<HTMLFormElement>;
-  formClassName: string;
   formTour?: string;
   footerTour?: string;
-}
+} | {
+  page: { heading: ReactNode; notice?: ReactNode; footer: ReactNode };
+});
 
-export function FreshFormShell({
-  mobile, title, titleIcon, description, voice, sections, beforeSections,
-  children, primary, secondaryLabel, submitting, onSubmit, formClassName,
-  formTour, footerTour,
-}: FreshFormShellProps) {
+export function FreshFormShell(props: FreshFormShellProps) {
+  const { mobile, sections, beforeSections, children, onSubmit, formClassName } = props;
+  if (props.page) {
+    return (
+      <>
+        {props.page.heading}
+        {props.page.notice}
+        <form onSubmit={onSubmit} className={formClassName}>
+          {beforeSections}
+          {mobile && <FormSectionNavigation sections={sections} scrollPage />}
+          {children}
+          {props.page.footer}
+        </form>
+      </>
+    );
+  }
+
+  const { title, titleIcon, description, voice, primary, secondaryLabel, submitting, formTour, footerTour } = props;
   return (
     <>
       <ResponsiveModalHeader>
@@ -82,35 +101,39 @@ export function FreshFormNavigation({ mobile, sections }: {
   return mobile ? <FormSectionNavigation sections={sections} /> : null;
 }
 
-function FormSectionNavigation({ sections }: { sections: readonly FormSection[] }) {
+function FormSectionNavigation({ sections, scrollPage = false }: { sections: readonly FormSection[]; scrollPage?: boolean }) {
   const navRef = useRef<HTMLElement>(null);
   const [progress, setProgress] = useState({ activeIndex: 0, percent: 0 });
 
   useEffect(() => {
-    const form = navRef.current?.closest("form");
-    if (!form) return;
+    const nav = navRef.current;
+    const form = nav?.closest("form");
+    if (!nav || !form) return;
+    const scroller = scrollPage ? getPageScroller(form) : form;
+    const scrollTarget = scroller === document.scrollingElement ? document : scroller;
 
     const update = () => {
-      const topInset = getScrollInset(form);
+      const topInset = getScrollInset(scroller, scrollPage ? nav : undefined);
       const sectionTops = sections.map(({ id }) => {
         const heading = form.ownerDocument.getElementById(id);
-        return heading ? getSectionTop(form, heading) : form.scrollHeight;
+        return heading ? getSectionTop(scroller, heading) : scroller.scrollHeight;
       });
-      const next = getFormSectionProgress(sectionTops, form.scrollTop, form.scrollHeight - form.clientHeight, topInset);
+      const next = getFormSectionProgress(sectionTops, scroller.scrollTop, scroller.scrollHeight - scroller.clientHeight, topInset);
       setProgress((previous) =>
         previous.percent === next.percent && previous.activeIndex === next.activeIndex ? previous : next,
       );
     };
     const observer = new ResizeObserver(update);
     observer.observe(form);
+    if (scroller !== form) observer.observe(scroller);
     for (const child of form.children) observer.observe(child);
-    form.addEventListener("scroll", update, { passive: true });
+    scrollTarget.addEventListener("scroll", update, { passive: true });
     update();
     return () => {
       observer.disconnect();
-      form.removeEventListener("scroll", update);
+      scrollTarget.removeEventListener("scroll", update);
     };
-  }, [sections]);
+  }, [sections, scrollPage]);
 
   return (
     <nav ref={navRef} className="fp-form-nav" aria-label="Form sections">
@@ -133,10 +156,11 @@ function FormSectionNavigation({ sections }: { sections: readonly FormSection[] 
                 if (!form || !heading) return;
                 event.preventDefault();
                 heading.focus({ preventScroll: true });
-                form.scrollTop = formSectionScrollTop(
-                  getSectionTop(form, heading),
-                  getScrollInset(form),
-                  form.scrollHeight - form.clientHeight,
+                const scroller = scrollPage ? getPageScroller(form) : form;
+                scroller.scrollTop = formSectionScrollTop(
+                  getSectionTop(scroller, heading),
+                  getScrollInset(scroller, scrollPage ? navRef.current ?? undefined : undefined),
+                  scroller.scrollHeight - scroller.clientHeight,
                 );
               }}
             >
@@ -149,10 +173,22 @@ function FormSectionNavigation({ sections }: { sections: readonly FormSection[] 
   );
 }
 
-function getSectionTop(form: HTMLFormElement, heading: HTMLElement) {
-  return heading.getBoundingClientRect().top - form.getBoundingClientRect().top + form.scrollTop;
+function getPageScroller(form: HTMLFormElement): Element {
+  let parent = form.parentElement;
+  while (parent && parent !== document.body) {
+    if (/^(auto|scroll|overlay)$/.test(getComputedStyle(parent).overflowY)) return parent;
+    parent = parent.parentElement;
+  }
+  return document.scrollingElement ?? document.documentElement;
 }
 
-function getScrollInset(form: HTMLFormElement) {
-  return Number.parseFloat(getComputedStyle(form).scrollPaddingTop) || 0;
+function getSectionTop(scroller: Element, heading: HTMLElement) {
+  const viewportTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
+  return heading.getBoundingClientRect().top - viewportTop + scroller.scrollTop;
+}
+
+function getScrollInset(scroller: Element, pageNav?: HTMLElement) {
+  if (!pageNav) return Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+  const style = getComputedStyle(pageNav);
+  return style.position === "sticky" ? (Number.parseFloat(style.top) || 0) + pageNav.offsetHeight + 8 : 8;
 }

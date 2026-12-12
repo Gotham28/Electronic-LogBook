@@ -16,6 +16,8 @@ import { localDateValue } from "@/lib/quarterly-appraisal";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { cn } from "@/lib/utils";
 import { statusBadgeClasses } from "@/lib/status-styles";
+import { FreshFormSection, FreshFormShell } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -51,6 +53,10 @@ const endpoint = "/api/psychiatry";
 const box = "rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]";
 const selectStyle = "h-10 w-full rounded-xl border border-line-soft bg-white px-3 text-base text-ink focus:border-forest focus:outline-none focus:ring-2 focus:ring-ring/20 sm:text-sm";
 const inputStyle = "rounded-xl border-line-soft bg-white focus-visible:border-forest";
+const entryFieldsSection = { id: "psychiatry-entry-fields", label: "Entry details" };
+const diagnosisRowsSection = { id: "psychiatry-entry-diagnoses", label: "Diagnoses" };
+const entrySections = [entryFieldsSection];
+const monthlyEntrySections = [entryFieldsSection, diagnosisRowsSection];
 const compactFieldKeys = new Set(["age", "sex", "date", "month", "unit", "reviewerId"]);
 const entryLink = (section: string) => `${PSYCHIATRY_BASE}/${section}`;
 const parentSection = (section: string) => section.startsWith("psy-") ? "psy" : section;
@@ -71,10 +77,15 @@ function Heading({ title, help, action }: { title: string; help?: string; action
   </div>{action}</div>;
 }
 
-function Flag({ status, monthly, shared }: { status: Entry["status"]; monthly?: boolean; shared?: boolean }) {
+const reviewChipTones = {
+  draft: "fp-chip--draft", pending: "fp-chip--pending", verified: "fp-chip--verified",
+  rejected: "fp-chip--returned", recorded: "fp-chip--verified",
+};
+
+function Flag({ status, monthly, shared, fresh = false }: { status: Entry["status"]; monthly?: boolean; shared?: boolean; fresh?: boolean }) {
   const name = status === "verified" ? monthly ? "Signed" : shared ? "Chair verified" : "Verified" : reviewLabels[status];
   const toneKey = status === "recorded" ? "verified" : status === "draft" ? "pending" : status;
-  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", statusBadgeClasses(toneKey))}>{name}</span>;
+  return <span className={cn("inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", statusBadgeClasses(toneKey), fresh && "fp-chip", fresh && reviewChipTones[status])}>{name}</span>;
 }
 
 function display(value: unknown): ReactNode {
@@ -243,7 +254,7 @@ function Chips({ label, options, selected, set, allowOther = false }: { label: s
   }
   return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend><div className="flex flex-wrap gap-2">
     {[...options, ...customOptions].map(({ key, text }) => <button type="button" aria-pressed={selected.includes(key)} key={key} onClick={() => set(selected.includes(key) ? selected.filter((item) => item !== key) : [...selected, key])}
-      className="rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">{text}</button>)}
+      className="fp-chip rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">{text}</button>)}
   </div>
   {allowOther && <div className="space-y-1 pt-1">
     <div className="flex gap-2">
@@ -267,7 +278,7 @@ function FormField({ field, value, set, roster, section, currentUserId }: { fiel
   const radioName = useId();
   if (field.kind === "diagnosis") return <Chapter06DiagnosisPicker code={typeof value === "string" ? value : ""} onSelect={set} />;
   if (field.kind === "radio") return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{field.label}</legend>
-    <div className="flex flex-wrap gap-2">{field.choices?.map((choice) => <label key={choice} className="cursor-pointer rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist has-checked:border-forest has-checked:bg-forest has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-ring/30">
+    <div className="flex flex-wrap gap-2">{field.choices?.map((choice) => <label key={choice} className="fp-chip cursor-pointer rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist has-checked:border-forest has-checked:bg-forest has-checked:text-white has-focus-visible:ring-2 has-focus-visible:ring-ring/30">
       <input className="sr-only" type="radio" name={radioName} value={choice} checked={value === choice} onChange={() => set(choice)} />{choice}
     </label>)}</div></fieldset>;
   if (field.kind === "chips" || field.kind === "attendees") {
@@ -440,6 +451,7 @@ function initialValues(page: PsychiatryPage, entry?: Entry): PsychiatryValues {
 
 function EntryForm({ section, page, entry, existing = [], onSaved }: { section: string; page: PsychiatryPage; entry?: Entry; existing?: Entry[]; onSaved: () => void }) {
   const user = useCurrentUser();
+  const isMobile = useIsMobile();
   const [values, setValues] = useState(() => initialValues(page, entry));
   const [shownDiagnosisFields, setShownDiagnosisFields] = useState(() => longCaseAdditionalDiagnosisFields
     .filter(({ key }) => values[key]).map(({ key }) => key));
@@ -542,9 +554,26 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
     }
   }
 
-  return <><Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={<Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>} />
-    {entry?.status === "verified" && <p role="status" className="mb-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>}
-    <form className={cn(box, "max-w-3xl space-y-5 sm:p-6")} onSubmit={save}>
+  const cancel = <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>;
+  const hasDiagnosisRows = page.monthly && page.monthly !== "signoff";
+
+  return <FreshFormShell
+    mobile={isMobile}
+    sections={hasDiagnosisRows ? monthlyEntrySections : entrySections}
+    formClassName={cn(box, "fp-psychiatry-form max-w-3xl space-y-5 sm:p-6")}
+    onSubmit={save}
+    page={{
+      heading: <Heading title={entry ? `Edit ${page.add.replace(/^Add /, "")}` : page.add} help="New entry" action={isMobile ? undefined : cancel} />,
+      notice: entry?.status === "verified" && <p role="status" className="mb-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>,
+      footer: (
+        <div className="fp-psychiatry-form-actions flex flex-wrap gap-2 border-t border-line-soft pt-4">
+          {isMobile && cancel}
+          {page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
+          <Button type="submit" className="fp-btn bg-forest text-white hover:bg-deep" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button>
+        </div>
+      ),
+    }}
+  >
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{needsRoster && !roster && <Button type="button" variant="outline" size="sm" onClick={() => void loadRoster()}>Retry</Button>}</div>}
       {existingMonth && <p role="status" className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">A log already exists for this month. <Link className="font-semibold text-forest underline" href={monthlyEntryLink(existingMonth)}>{existingMonth.status === "verified" ? (canEditEntry(existingMonth, page) ? "Edit signed month" : "View signed month") : "Open existing month"}</Link></p>}
       {entry?.reviewNote && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">{entry.reviewNote}</p>}
@@ -564,6 +593,7 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
           <div><dt className="text-[11px] font-bold uppercase tracking-wide text-helper">Date</dt><dd className="mt-0.5 text-sm text-ink">{display(entry.values.date)}</dd></div>
         </dl>
       )}
+    <FreshFormSection mobile={isMobile} section={entryFieldsSection}>
       <div className="grid gap-4 sm:grid-cols-2">
         {page.fields.filter((field) => psychiatryFieldVisible(field, values)).map((field) => {
           const additional = field.kind === "diagnosis" && field.optional;
@@ -583,7 +613,10 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
           </div>;
         })}
       </div>
-      {page.monthly && page.monthly !== "signoff" && <div className="space-y-4 border-t border-line-soft pt-5">
+    </FreshFormSection>
+    {hasDiagnosisRows && (
+    <FreshFormSection mobile={isMobile} section={diagnosisRowsSection}>
+      <div className="fp-psychiatry-section-content space-y-4 border-t border-line-soft pt-5">
         {rows.map((item, index) => (
           <MonthlyDiagnosis
             key={item.key}
@@ -596,11 +629,10 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
           />
         ))}
         <Button type="button" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={rows.length >= 50} onClick={() => { const key = nextRow.current++; setRows((current) => [...current, { key, value: blankMonthlyRow(page), fresh: 1, review: 0 }]); }}>Add another diagnosis</Button>
-      </div>}
-      <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">{page.draft && entry?.status !== "verified" && <Button type="submit" value="draft" variant="outline" className="border-line-soft text-forest hover:bg-mist" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>Save draft</Button>}
-        <Button type="submit" className="bg-forest text-white hover:bg-deep" disabled={busy || Boolean(existingMonth) || (needsRoster && !roster)}>{busy ? "Saving…" : "Save"}</Button></div>
-    </form>
-  </>;
+      </div>
+    </FreshFormSection>
+    )}
+  </FreshFormShell>;
 }
 
 function hodReviewerLabel(entry: Pick<Entry, "status" | "reviewerRole">) {
@@ -1466,10 +1498,10 @@ export function PsychiatryReviewPage() {
     setComment("");
     setSelected(row);
   };
-  return <div className="space-y-5" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" help="Faculty & HOD review" />
+  return <div className="fp-faculty-review fp-psychiatry-review space-y-5" ref={queue} tabIndex={-1}><Heading title="Psychiatry reviews" help="Faculty & HOD review" />
     {user?.role === "hod" && <UnitChiefsPanel />}
     {error && !selected && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{!rows && <Button type="button" variant="outline" size="sm" onClick={() => void loadReviews()}>Retry</Button>}</div>}
-    <div className="inline-flex rounded-xl border border-line-soft bg-white p-1">
+    <div className="fp-psychiatry-review-switch inline-flex rounded-xl border border-line-soft bg-white p-1">
       {([[false, "Pending"], [true, "History"]] as const).map(([view, title]) => (
         <button
           key={String(view)}
@@ -1483,36 +1515,36 @@ export function PsychiatryReviewPage() {
       ))}
     </div>
     {!rows && !error && <p role="status" className="text-sm text-helper">Loading reviews…</p>}
-    {rows?.length === 0 && <p className={cn(box, "text-sm text-helper")}>{history ? "No review history yet." : "No pending reviews."}</p>}
-    {rows && rows.length > 0 && <ul className="space-y-3">{rows.map((row) => {
+    {rows?.length === 0 && <p className={cn(box, "fp-card text-sm text-helper")}>{history ? "No review history yet." : "No pending reviews."}</p>}
+    {rows && rows.length > 0 && <ul className="fp-review-list space-y-3">{rows.map((row) => {
       const page = psychiatryPages[row.section];
-      return <li key={row.id} className={cn(box, "flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5")}>
-        <div className="min-w-0 space-y-1 break-words">
+      return <li key={row.id} className={cn(box, "fp-card fp-review-list-item flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5")}>
+        <div className="fp-review-list-copy min-w-0 space-y-1 break-words">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display text-base font-semibold text-ink">{page?.title}</h2>
           </div>
-          <p className="text-sm text-helper">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
+          <p className="fp-review-date text-sm text-helper">{row.residentName} · {display(row.month ?? row.values.month ?? row.values.date ?? row.values.admittedAt)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Flag status={row.status} monthly={Boolean(page?.monthly)} shared={page?.shared} />
-          <Button className="min-h-10 border-line-soft text-forest hover:bg-mist" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
+          <Flag fresh status={row.status} monthly={Boolean(page?.monthly)} shared={page?.shared} />
+          <Button className="fp-btn fp-btn--ghost min-h-10 border-line-soft text-forest hover:bg-mist" variant="outline" disabled={busy} onClick={(event) => openReview(row, event.currentTarget)}>{history ? "Open" : "Review"}</Button>
         </div>
       </li>;
     })}</ul>}
     <Dialog open={Boolean(selected && reviewPage)} onOpenChange={(open) => { if (!open && !busy) setSelected(null); }}>
-      <DialogContent className="max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border-line-soft bg-white" onCloseAutoFocus={(event) => {
+      <DialogContent className="fp-psychiatry-review-sheet max-w-3xl grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden border-line-soft bg-white" onCloseAutoFocus={(event) => {
         event.preventDefault();
         (reviewTrigger.current?.isConnected ? reviewTrigger.current : queue.current)?.focus();
       }}>
         <DialogTitle className="font-display text-xl text-ink">{history ? "Review history" : "Review Psychiatry entry"}</DialogTitle>
         <DialogDescription className="text-sm text-helper">{selected?.residentName}{reviewPage && ` · ${reviewPage.title}`}</DialogDescription>
-        {selected && reviewPage && <div className="min-w-0 overflow-y-auto pr-1"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
-        {reviewPage && (history ? <div className="border-t border-line-soft pt-3"><Button variant="outline" className="border-line-soft text-forest hover:bg-mist" onClick={() => setSelected(null)}>Close</Button></div> : <div className="space-y-3 border-t border-line-soft pt-4">
+        {selected && reviewPage && <div className="fp-review-submission min-w-0 overflow-y-auto pr-1"><EntryDetails entry={selected} page={reviewPage} inReview /></div>}
+        {reviewPage && (history ? <div className="fp-psychiatry-review-footer border-t border-line-soft pt-3"><Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" onClick={() => setSelected(null)}>Close</Button></div> : <div className="fp-psychiatry-review-footer space-y-3 border-t border-line-soft pt-4">
           {error && <p role="alert" className="text-sm text-terracotta">{error}</p>}
-          {!reviewPage.noComment && <label className="block space-y-1.5 text-sm font-medium text-ink"><span>Review comments</span><Textarea className={inputStyle} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
-          <div className="psychiatry-review-actions flex flex-wrap gap-2">
-            <Button className="bg-forest text-white hover:bg-deep" disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
-            <Button disabled={busy} variant="outline" className="border-terracotta-border text-terracotta hover:bg-terracotta-soft" onClick={() => void review("rejected")}>Return</Button>
+          {!reviewPage.noComment && <label className="fp-review-evaluation block space-y-1.5 text-sm font-medium text-ink"><span>Review comments</span><Textarea className={inputStyle} maxLength={2000} value={comment} onChange={(event) => setComment(event.target.value)} /></label>}
+          <div className="fp-review-actions psychiatry-review-actions flex flex-wrap gap-2">
+            <Button className="fp-btn bg-forest text-white hover:bg-deep" disabled={busy} onClick={() => void review("verified")}>{reviewPage.monthly ? "Sign month" : "Verify"}</Button>
+            <Button disabled={busy} variant="outline" className="fp-btn fp-btn--ghost border-terracotta-border text-terracotta hover:bg-terracotta-soft" onClick={() => void review("rejected")}>Return</Button>
           </div>
         </div>)}
       </DialogContent>
