@@ -24,6 +24,7 @@ export interface VoiceLogRecorderProps {
   onOverwriteEdited?: () => void;
   missingRequiredLabels?: string[];
   resetKey?: number | string;
+  freshForm?: boolean;
 }
 
 type RecorderState = "idle" | "recording" | "processing" | "success" | "error";
@@ -149,6 +150,7 @@ export function VoiceLogRecorder({
   onOverwriteEdited,
   missingRequiredLabels = [],
   resetKey,
+  freshForm = false,
 }: VoiceLogRecorderProps) {
   const [state, setState] = React.useState<RecorderState>("idle");
   const [duration, setDuration] = React.useState(0);
@@ -638,17 +640,17 @@ export function VoiceLogRecorder({
   }
 
   return (
-    <div className={`rounded-[20px] border border-line-soft p-4 mb-4 shadow-xs transition-colors md:rounded-lg md:border-slate-200 md:bg-slate-50 md:p-3 md:shadow-none ${state === "recording" ? "bg-deep text-white md:bg-slate-50 md:text-foreground" : "bg-sage"}`}>
+    <div data-fp-voice-state={freshForm ? state : undefined} className={`rounded-[20px] border border-line-soft p-4 mb-4 shadow-xs transition-colors md:rounded-lg md:border-slate-200 md:bg-slate-50 md:p-3 md:shadow-none ${state === "recording" ? "bg-deep text-white md:bg-slate-50 md:text-foreground" : "bg-sage"}`}>
       {/* 1. IDLE STATE */}
       {state === "idle" && (
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <img src={`${import.meta.env.BASE_URL}hoot-body.png`} alt="" className="h-12 w-12 shrink-0 object-contain" />
+            <MochiWriteImage freshPose={freshForm ? "clipboard" : undefined} />
             <div>
-                <div className="text-sm font-semibold text-ink md:text-foreground">
+              <div className="fp-voice-title text-sm font-semibold text-ink md:text-foreground">
                 Mochi write
               </div>
-              <p className="text-xs text-helper">
+              <p className="fp-voice-hint text-xs text-helper">
                 Tap to speak and fill fields below
               </p>
             </div>
@@ -671,9 +673,9 @@ export function VoiceLogRecorder({
       {state === "recording" && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <img src={`${import.meta.env.BASE_URL}hoot-body.png`} alt="" className="h-12 w-12 shrink-0 object-contain" />
+            <MochiWriteImage freshPose={freshForm ? "thinking" : undefined} />
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-white md:text-foreground">Mochi write</div>
+              <div className="fp-voice-title text-sm font-semibold text-white md:text-foreground">Mochi write</div>
               <div className="font-mono text-xs font-medium text-white/90 md:text-muted-foreground">
                 Listening · {formatTimer(duration)} / 02:00
               </div>
@@ -863,5 +865,18 @@ export function VoiceLogRecorder({
         </div>
       )}
     </div>
+  );
+}
+
+function MochiWriteImage({ freshPose }: { freshPose?: "clipboard" | "thinking" }) {
+  const [fallback, setFallback] = React.useState(false);
+  const base = import.meta.env.BASE_URL;
+  return (
+    <img
+      src={freshPose && !fallback ? `${base}mochi/${freshPose}.png` : `${base}hoot-body.png`}
+      alt=""
+      className="fp-voice-image h-12 w-12 shrink-0 object-contain"
+      onError={freshPose && !fallback ? () => setFallback(true) : undefined}
+    />
   );
 }
