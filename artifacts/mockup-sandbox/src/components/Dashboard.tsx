@@ -30,6 +30,7 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { apiGet, apiPost } from "@/lib/apiClient";
 import { isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useDepartment } from "@/lib/department-context";
 import { openArogya } from "@/lib/arogya-context";
 import { MOBILE_ADD_LOG_EVENT, MOBILE_EDIT_DRAFT_EVENT } from "@/lib/mobile-ui";
@@ -52,6 +53,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const deptConfig = departmentConfig;
   const features = deptConfig?.enabledFeatures ?? {};
   const showPsychiatryHome = mobileView === "home" && features.psychiatryWorkspace === true;
+  const showFreshPsychiatryHome = useIsMobile() && showPsychiatryHome;
   const user = useCurrentUser();
   const [logs, setLogs] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -98,14 +100,21 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     return () => { active = false; };
   }, [user?.id, progressRetry, departmentConfig]);
 
-  function renderDashboard(content?: React.ReactNode, hero?: React.ReactNode) {
+  const psychiatryHero = showFreshPsychiatryHome ? (
+    <HomeHero name={user?.name} hideCases hideProcedures showClinicalWork={false} showWeeklyCounts={false} />
+  ) : undefined;
+
+  function renderDashboard(content?: React.ReactNode, hero = psychiatryHero, renderMobileSummary?: (entries: SummaryEntry[]) => React.ReactNode) {
     return (
       <div className={`mobile-dashboard mobile-dashboard-${mobileView} section-spacing pb-12`}>
         {heading}
         {hero && <CanopyExtension>{hero}</CanopyExtension>}
         {showPsychiatryHome && (
-          <React.Suspense fallback={<p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>}>
-            <PsychiatryHomeSection />
+          <React.Suspense fallback={<>
+            {renderMobileSummary?.([])}
+            <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>
+          </>}>
+            <PsychiatryHomeSection mobile={showFreshPsychiatryHome} renderMobileSummary={renderMobileSummary} />
           </React.Suspense>
         )}
         {content}
@@ -114,7 +123,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   }
 
   const heading = (
-      <div className={`mobile-dashboard-heading md:hidden print:hidden ${mobileView === "home" && logs && !showPsychiatryHome ? "hidden" : ""}`}>
+      <div className={`mobile-dashboard-heading md:hidden print:hidden ${showFreshPsychiatryHome || (mobileView === "home" && logs && !showPsychiatryHome) ? "hidden" : ""}`}>
         <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
         <div className="mt-1 flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
@@ -236,20 +245,23 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
       hideProcedures={!!features.hideProcedureLogs}
       showClinicalWork={!!features.clinicalWorks}
     />
-  ) : undefined;
+  ) : psychiatryHero;
+
+  const renderHomeSummary = (sectionEntries: SummaryEntry[] = []) => (
+    <HomeSummary
+      completion={showFreshPsychiatryHome ? null : completion}
+      targets={configured}
+      entries={summaryEntries}
+      sectionEntries={sectionEntries}
+      rejectedCount={rejectedCount}
+      gaps={!displayedProgressGaps ? null : "error" in displayedProgressGaps ? displayedProgressGaps : { gaps: allGaps }}
+      onRetryGaps={() => setProgressRetry((v) => v + 1)}
+    />
+  );
 
   return renderDashboard(
     <>
-      {mobileView === "home" && (
-        <HomeSummary
-          completion={completion}
-          targets={configured}
-          entries={summaryEntries}
-          rejectedCount={rejectedCount}
-          gaps={!displayedProgressGaps ? null : "error" in displayedProgressGaps ? displayedProgressGaps : { gaps: allGaps }}
-          onRetryGaps={() => setProgressRetry((v) => v + 1)}
-        />
-      )}
+      {mobileView === "home" && !showFreshPsychiatryHome && renderHomeSummary()}
       {rejectedCount > 0 && (
         <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up ${mobileView === "home" ? "max-md:hidden" : ""}`}>
           <div className="flex items-center gap-3">
@@ -270,7 +282,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </Button>
         </div>
       )}
-      {!configured.length && <p className="rounded-xl bg-mist p-4 text-sm text-forest">Your HOD has not configured completion targets yet.</p>}
+      {!configured.length && !showFreshPsychiatryHome && <p className="rounded-xl bg-mist p-4 text-sm text-forest">Your HOD has not configured completion targets yet.</p>}
       <Card data-mobile-section="identity" className="max-md:hidden overflow-hidden border-card-edge bg-card layer-2 animate-float-up">
         <div className="h-1.5 hero-rule" />
         <CardContent className="p-4 sm:p-6 md:p-8">
@@ -618,10 +630,11 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
       )}
     </>,
     homeHero,
+    showFreshPsychiatryHome ? renderHomeSummary : undefined,
   );
 }
 
-type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number; supervisorName?: string; href: string };
+export type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number; supervisorName?: string; href: string };
 type SummaryTarget = { label: string; logged: number; verified: number; required: number; href: string };
 
 const homeEntryIcons: Record<string, { asset?: string; fallback: typeof FileText }> = {
@@ -641,20 +654,25 @@ function HomeRowIcon({ asset, fallback: Icon }: { asset?: string; fallback: type
   );
 }
 
-function HomeSummary({ completion, targets, entries, rejectedCount, gaps, onRetryGaps }: {
+function HomeSummary({ completion, targets, entries, sectionEntries, rejectedCount, gaps, onRetryGaps }: {
   completion: number | null;
   targets: SummaryTarget[];
   entries: SummaryEntry[];
+  sectionEntries: SummaryEntry[];
   rejectedCount: number;
   gaps: { gaps: ProgressGap[] } | { error: string } | null;
   onRetryGaps: () => void;
 }) {
   const outbox = useOutbox();
-  const returnedEntries = entries.filter((entry) => entry.status === "rejected");
+  const shortCaseIds = new Set(sectionEntries.filter((entry) => entry.type === "Short case").map((entry) => entry.number));
+  const queueEntries = entries.filter((entry) => entry.type !== "Case" || !shortCaseIds.has(entry.number));
+  const returnedEntries = queueEntries.filter((entry) => entry.status === "rejected");
   const returned = returnedEntries.slice(0, 3);
   const drafts = outbox.enabled ? outbox.records : [];
   const fixesCount = returnedEntries.length + drafts.length;
-  const pending = entries.filter((entry) => entry.status === "pending");
+  const sectionReturned = sectionEntries.filter((entry) => entry.status === "rejected");
+  const sectionPending = sectionEntries.filter((entry) => entry.status === "pending");
+  const pending = queueEntries.filter((entry) => entry.status === "pending");
   const latest = entries.slice(0, 5);
   const row = "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2 hover:bg-mist max-md:rounded-[20px] max-md:bg-white max-md:shadow-sm";
   const entryRow = (entry: SummaryEntry, href: string, className?: string) => (
@@ -672,16 +690,16 @@ function HomeSummary({ completion, targets, entries, rejectedCount, gaps, onRetr
   return (
     <section aria-label="Summary" className="flex flex-col gap-4">
       <div className="max-md:order-0 md:hidden"><MochiCoachCard completion={completion} gaps={gaps} onRetry={onRetryGaps} /></div>
-      {fixesCount > 0 && <div className="fp-home-group md:hidden">
+      {fixesCount + sectionReturned.length > 0 && <div className="fp-home-group md:hidden">
         <div className="fp-home-group-heading">
           <h2 className="fp-section-title">Fix these first</h2>
-          <span className="fp-home-count">{fixesCount}</span>
+          <span className="fp-home-count">{fixesCount + sectionReturned.length}</span>
         </div>
         <ul className="fp-card fp-home-list">
-          {returned.map((entry) => <li key={`returned-${entry.type}-${entry.number}`}>
+          {[...sectionReturned, ...returned].map((entry) => <li key={`returned-${entry.href}-${entry.type}-${entry.number}`}>
             <Link href={entry.href} className="fp-home-row">
               <HomeRowIcon asset="icon-returned" fallback={FilePenLine} />
-              <span className="fp-home-row-copy"><span className="fp-home-row-title">{entry.title}</span><span className="fp-home-row-detail">{entry.type} · {formatLogbookDate(entry.date)}</span></span>
+              <span className="fp-home-row-copy"><span className="fp-home-row-title">{entry.title}</span><span className="fp-home-row-detail">{entry.type}{entry.date && ` · ${formatLogbookDate(entry.date)}`}</span></span>
               <span className="fp-home-row-status fp-chip--returned">Revision</span>
             </Link>
           </li>)}
@@ -700,15 +718,15 @@ function HomeSummary({ completion, targets, entries, rejectedCount, gaps, onRetr
         </ul>
         {returnedEntries.length > 3 && <Link href="/logbook?status=rejected" className="fp-home-link">View all {returnedEntries.length} returned</Link>}
       </div>}
-      {pending.length > 0 && <div className="fp-home-group md:hidden">
+      {pending.length + sectionPending.length > 0 && <div className="fp-home-group md:hidden">
         <div className="fp-home-group-heading">
           <h2 className="fp-section-title">Waiting on faculty</h2>
-          <span className="fp-home-count">{pending.length}</span>
+          <span className="fp-home-count">{pending.length + sectionPending.length}</span>
         </div>
         <ul className="fp-card fp-home-list">
-          {pending.slice(0, 3).map((entry) => {
+          {[...sectionPending, ...pending.slice(0, 3)].map((entry) => {
             const date = parseEntryDate(entry.date);
-            return <li key={`pending-${entry.type}-${entry.number}`}>
+            return <li key={`pending-${entry.href}-${entry.type}-${entry.number}`}>
               <Link href={entry.href} className="fp-home-row">
                 <HomeRowIcon {...(homeEntryIcons[entry.type] ?? { fallback: FileText })} />
                 <span className="fp-home-row-copy">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link, Redirect, useLocation } from "wouter";
 import { ArrowRight, ChevronRight, ClipboardList, Printer, RotateCcw } from "lucide-react";
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -17,6 +17,7 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { cn } from "@/lib/utils";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { FreshFormSection, FreshFormShell } from "@/components/forms/FreshFormShell";
+import type { SummaryEntry } from "@/components/Dashboard";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
@@ -70,10 +71,10 @@ const canEditEntry = (row: Entry, page = psychiatryPages[row.section]) =>
   Boolean(row.own && (row.status !== "verified" || page?.review));
 const monthlyEntryLink = (row: Entry) => `${entryLink(row.section)}/${row.id}${canEditEntry(row) ? "/edit" : ""}`;
 
-function Heading({ title, help, action }: { title: string; help?: string; action?: ReactNode }) {
+function Heading({ title, help, action, fresh }: { title: string; help?: string; action?: ReactNode; fresh?: boolean }) {
   return <div className="mb-6 flex flex-wrap items-start justify-between gap-3"><div className="min-w-0">
     {help && <p className="page-eyebrow mb-1">{help}</p>}
-    <h1 className="page-title font-display font-bold tracking-tight">{title}</h1>
+    <h1 className={cn("page-title font-display font-bold tracking-tight", fresh && "fp-psychiatry-title")}>{title}</h1>
   </div>{action}</div>;
 }
 
@@ -116,8 +117,8 @@ function tableCell(key: string, row: Record<string, unknown>) {
   return display(row[key]);
 }
 
-function Table({ columns, rows, actions }: { columns: PsychiatryPage["columns"]; rows: Array<{ id?: number; [key: string]: unknown }>; actions?: (id: number) => ReactNode }) {
-  return <div className="overflow-x-auto rounded-2xl border border-line-soft bg-white shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)]">
+function Table({ columns, rows, actions, replacedOnPhone }: { columns: PsychiatryPage["columns"]; rows: Array<{ id?: number; [key: string]: unknown }>; actions?: (id: number) => ReactNode; replacedOnPhone?: boolean }) {
+  return <div className={cn("overflow-x-auto rounded-2xl border border-line-soft bg-white shadow-[0_8px_24px_color-mix(in_srgb,var(--gothos-forest)_4%,transparent)]", replacedOnPhone && "fp-psychiatry-legacy-list")}>
     <div className="space-y-3 p-3 md:hidden print:hidden">{!rows.length ? <p className="p-3 text-sm text-helper">Nothing here yet.</p> : rows.map((row, index) => <article key={row.id ?? index} className="rounded-xl border border-line-soft bg-mist/25 p-4"><dl className="space-y-2.5">{columns.map(([key, title]) => <div key={key} className="min-w-0"><dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-helper">{title}</dt><dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-ink">{tableCell(key, row)}</dd></div>)}</dl>{actions && row.id !== undefined && <div className="mt-4 border-t border-line-soft pt-3">{actions(row.id)}</div>}</article>)}</div>
     <table className="hidden w-full text-left text-sm md:table print:table"><thead className="bg-mist/80 text-[11px] font-bold uppercase tracking-[0.1em] text-forest"><tr>
       {columns.map(([key, title]) => <th className="px-4 py-3" key={key} scope="col">{title}</th>)}{actions && <th scope="col" className="sr-only">Actions</th>}
@@ -142,6 +143,42 @@ function entryRow(entry: Entry, page: PsychiatryPage) {
   };
 }
 
+function entryTitle(entry: Entry, page: PsychiatryPage) {
+  const { name, activity } = entry.values;
+  return psychiatrySessionTitle(entry.values)
+    || (typeof name === "string" && name)
+    || (typeof activity === "string" && activity)
+    || page.title;
+}
+
+function entryDate(entry: Entry) {
+  const date = entry.values.date ?? entry.values.admittedAt;
+  return typeof date === "string" ? date : "";
+}
+
+function FreshEntryCards({ records, page }: { records: Entry[]; page?: PsychiatryPage }) {
+  if (!records.length) return <p role="status" className="hidden fp-psychiatry-entry-empty fp-card fp-logbook-notice">Nothing here yet.</p>;
+  return <ul className="hidden fp-psychiatry-entry-list" role="list">
+    {records.map((entry) => {
+      const entryPage = page ?? psychiatryPages[entry.section];
+      if (!entryPage) return null;
+      const month = entry.month ?? entry.values.month;
+      const day = entryDate(entry);
+      const date = typeof month === "string" && month ? monthLabel(month) : day && formatLogbookDate(day);
+      return <li key={entry.id} className="fp-card">
+        <Link href={`${entryLink(entry.section)}/${entry.id}`} className="fp-logbook-entry">
+          <span className="fp-logbook-entry-copy">
+            <strong>{entryTitle(entry, entryPage)}</strong>
+            {date && <span>{date}</span>}
+            <Flag fresh status={entry.status} monthly={Boolean(entryPage.monthly)} shared={entryPage.shared} />
+          </span>
+          <ChevronRight size={16} aria-hidden="true" />
+        </Link>
+      </li>;
+    })}
+  </ul>;
+}
+
 function WorkList({ section, page, records }: { section: string; page: PsychiatryPage; records: Entry[] }) {
   const [monthFilter, setMonthFilter] = useState("");
   const [departmentWide, setDepartmentWide] = useState(false);
@@ -157,10 +194,11 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   }, [departmentWide, page.shared, section]);
 
   const hasMonthlyRows = Boolean(page.monthly) && page.monthly !== "signoff";
-  const monthCards = hasMonthlyRows ? records.filter((entry) => !monthFilter || monthFilter === entry.month).map((entry) => {
+  const filteredMonths = hasMonthlyRows ? records.filter((entry) => !monthFilter || monthFilter === entry.month) : [];
+  const monthCards = hasMonthlyRows ? filteredMonths.map((entry) => {
     const rows = entry.diagnosisRows;
     const sum = (visit?: string) => rows.filter((row) => !visit || row.visit === visit).reduce((total, row) => total + (row.count ?? 0), 0);
-    return <article className={`${box} space-y-4`} key={entry.id}>
+    return <article className={`${box} fp-psychiatry-legacy-list space-y-4`} key={entry.id}>
       <header className="flex flex-wrap items-center justify-between gap-2"><div>
         <h2 className="font-display text-lg font-semibold text-ink">{entry.month && monthLabel(entry.month)}</h2>
         <p className="text-sm text-helper">{page.monthly === "counts" ? `Fresh ${sum("Fresh")} · Review ${sum("Review")}` : page.monthly === "tally" ? `${sum()} cases` : `${sum()} ${section === "cl" ? "referrals" : "emergencies"}`}</p>
@@ -177,8 +215,8 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
   const attended = section === "a_cme"
     ? activeRecords.length - presented
     : activeRecords.filter((entry) => !entry.own && !entry.coPresenter).length;
-  return <div className="space-y-4">
-    <Heading title={page.title} help={hasMonthlyRows ? page.title : undefined} action={<Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
+  return <div className="fp-psychiatry-list space-y-4">
+    <Heading fresh title={page.title} help={hasMonthlyRows ? page.title : undefined} action={<Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(section)}/new`}>{page.add}</Link></Button>} />
     {(hasMonthlyRows && records.length > 0) || page.shared ? (
       <div className="flex flex-wrap items-end justify-between gap-3">
         {hasMonthlyRows && records.length > 0 && (
@@ -220,13 +258,19 @@ function WorkList({ section, page, records }: { section: string; page: Psychiatr
         )}
       </div>
     ) : null}
-    {hasMonthlyRows ? (monthCards?.length ? monthCards : <p className={cn(box, "text-sm text-helper")}>Nothing here yet.</p>) : departmentWide && error ? <p role="alert" className="rounded-xl border border-terracotta-border bg-terracotta-soft p-3 text-sm text-terracotta">{error}</p> : departmentWide && !departmentRecords ?
-      <p role="status" className="text-sm text-helper">Loading department sessions…</p> : <Table columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
+    {hasMonthlyRows ? <>
+      <FreshEntryCards records={filteredMonths} page={page} />
+      {monthCards?.length ? monthCards : <p className={cn(box, "fp-psychiatry-legacy-list text-sm text-helper")}>Nothing here yet.</p>}
+    </> : departmentWide && error ? <p role="alert" className="rounded-xl border border-terracotta-border bg-terracotta-soft p-3 text-sm text-terracotta">{error}</p> : departmentWide && !departmentRecords ?
+      <p role="status" className="text-sm text-helper">Loading department sessions…</p> : <>
+      <FreshEntryCards records={tableRows} page={page} />
+      <Table replacedOnPhone columns={page.columns} rows={tableRows.map((entry) => entryRow(entry, page))}
         actions={(id) => {
           const row = page.shared ? records.find((entry) => entry.id === id) : undefined;
           const label = row?.coPresenter ? "Open co-presented session" : row && !row.own ? "Open attended session" : "Open";
           return <Link className="font-semibold text-forest underline-offset-4 hover:underline" href={`${entryLink(section)}/${id}`}>{label}</Link>;
-        }} />}
+        }} />
+    </>}
   </div>;
 }
 
@@ -657,13 +701,13 @@ function EntryDetails({ entry, page, inReview = false }: { entry: Entry; page: P
       ? new Date(entry.previousVerifiedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
       : undefined,
   ].filter(Boolean).join(" · ");
-  return <><Heading title={psychiatrySessionTitle(entry.values) ?? page.title}
+  return <><Heading fresh={!inReview} title={psychiatrySessionTitle(entry.values) ?? page.title}
     action={inReview ? undefined : <div className="flex gap-2"><Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(entry.section))}>Back</Link></Button>
       {canEdit && <Button className="bg-forest text-white hover:bg-deep" asChild><Link href={`${entryLink(entry.section)}/${entry.id}/edit`}>{entry.status === "rejected" ? "Revise" : "Edit"}</Link></Button>}</div>} />
-    <article className={cn(box, "max-w-3xl space-y-5 sm:p-6")}>
+    <article className={cn(box, !inReview && "fp-card fp-psychiatry-detail", "max-w-3xl space-y-5 sm:p-6")}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-3">
         {entry.residentName ? <p className="font-display text-base font-semibold text-ink">{entry.coPresenter ? `Presented by ${entry.residentName}` : entry.residentName}</p> : <span />}
-        <Flag status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
+        <Flag fresh={!inReview} status={entry.status} monthly={Boolean(page.monthly)} shared={page.shared} />
       </div>
       <dl className="grid gap-3 rounded-xl border border-line-soft bg-mist/50 p-4 sm:grid-cols-2">
         {page.fields.map(({ key, label }) => {
@@ -893,7 +937,7 @@ function summarizeResidentProgress(records: Entry[], shortCases: ResidentData["c
   };
 }
 
-function HomePage({ data, records, embedded }: { data: ResidentData; records: Entry[]; embedded?: boolean }) {
+function HomePage({ data, records, embedded, mobile }: { data: ResidentData; records: Entry[]; embedded?: boolean; mobile?: boolean }) {
   const user = useCurrentUser();
   const { config, department } = useDepartment();
   const short = data.caseLogs.filter(isPsychiatryShortCase);
@@ -911,6 +955,45 @@ function HomePage({ data, records, embedded }: { data: ResidentData; records: En
   const returnedHref = returned.length ? `${entryLink(returned[0].section)}/${returned[0].id}` : returnedShort.length ? `${SHORT_CASES_PATH}/${returnedShort[0].id}/edit` : SHORT_CASES_PATH;
   const academics = records.filter((row) => ["recorded", "verified"].includes(row.status) && psychiatryPresentedByMe(row));
   const added = records.filter((row) => !row.own && !row.coPresenter && row.section.startsWith("a_"));
+  if (mobile) {
+    const targets = [
+      { label: "Short cases", count: short.filter((row) => row.status !== "rejected").length, target: config?.requiredCases },
+      { label: "Academics presented", count: academics.length, target: config?.requiredAcademic },
+    ];
+    return <div className="fp-psychiatry-home space-y-4">
+      <section className="fp-feature fp-psychiatry-progress">
+        <h2>Psychiatry progress</h2>
+        <p>{progress.totals.verified} of {progress.totals.total} entries verified, signed or recorded</p>
+        {targets.map(({ label, count, target }) => typeof target === "number" && target > 0 ? <div key={label} className="fp-logbook-tile-details">
+          <strong>{label}</strong>
+          <span>{count} of {target}</span>
+          <span className="fp-progress" aria-hidden="true" style={{ "--fp-progress": `${Math.min(100, count / target * 100)}%` } as CSSProperties} />
+        </div> : null)}
+      </section>
+      <section className="space-y-2">
+        <h2 className="fp-section-title">Everything you have logged</h2>
+        <ul className="fp-logbook-tiles" role="list">
+          {progress.sections.map((row) => <li key={row.key} className="fp-card">
+            <Link href={row.href} className="fp-logbook-tile fp-psychiatry-progress-link">
+              <span className="fp-logbook-tile-details">
+                <strong>{row.label}</strong>
+                <span>{row.total} logged{row.volumeNote && ` · ${row.volumeNote}`}</span>
+                {row.total > 0 && <>
+                  <span>{row.verified} verified or recorded · {row.pending} pending · {row.draft} drafts · {row.returned} returned</span>
+                  <span className="fp-progress" aria-hidden="true" style={{ "--fp-progress": `${row.verified / row.total * 100}%` } as CSSProperties} />
+                </>}
+              </span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          </li>)}
+        </ul>
+      </section>
+      <section className="space-y-2">
+        <h2 className="fp-section-title">Added to your logbook by others</h2>
+        <FreshEntryCards records={added} />
+      </section>
+    </div>;
+  }
   return <div className="space-y-6">
     {returnedCount > 0 && (
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm sm:flex-row sm:items-center">
@@ -1252,12 +1335,12 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
     { title: "Academics & teaching", items: [lines[4], lines[5], lines[6], lines[7], lines[11], lines[12], lines[15]] },
     { title: "Research, outreach & milestones", items: [lines[14], lines[16], lines[17], lines[18]], span: true },
   ];
-  return <><Heading title="Summary · Clinical works" help="Resident logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
+  return <><Heading fresh title="Summary · Clinical works" help="Resident logbook report" action={<Button className="bg-forest text-white hover:bg-deep print:hidden" disabled={!postingRows || thesisState !== "loaded"} onClick={() => window.print()}><Printer className="size-4" />Print PDF</Button>} />
     <p className="mb-5 text-sm font-medium text-soft-ink">{user?.name} · {department.name}{data.profile?.collegeName && <> · {data.profile.collegeName}</>}</p>
     <div className="grid gap-4 md:grid-cols-2">
       {metricGroups.map((group) => (
-        <section key={group.title} className={cn(box, "space-y-3", group.span && "md:col-span-2")}>
-          <h2 className="font-display text-base font-semibold text-ink">{group.title}</h2>
+        <section key={group.title} className={cn(box, "fp-card fp-psychiatry-report-card space-y-3", group.span && "md:col-span-2")}>
+          <h2 className="fp-section-title font-display text-base font-semibold text-ink">{group.title}</h2>
           <dl className={cn("divide-y divide-line-soft/60", group.span && "md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0")}>
             {group.items.map(([label, value]) => (
               <div key={label} className={cn("flex items-baseline justify-between gap-3 py-2.5 text-sm", group.span && "md:border-b md:border-line-soft/60")}>
@@ -1289,9 +1372,9 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
       ))}
     </div>
     <div className="mt-6 space-y-6">
-      <section aria-label="Short case details" className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "short-cases" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Short case details</h2>
-        {shortCases.length === 0 && <p className="text-sm text-helper">No short cases to print.</p>}
-        {shortCases.map((row) => <article className={`${box} break-inside-avoid space-y-2`} key={row.id}>
+      <section aria-label="Short case details" className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "short-cases" && "hidden print:block")}><h2 className="fp-section-title font-display text-xl font-semibold text-ink">Short case details</h2>
+        {shortCases.length === 0 && <p className="fp-card fp-logbook-notice text-sm text-helper">No short cases to print.</p>}
+        {shortCases.map((row) => <article className={`${box} fp-card fp-psychiatry-report-card break-inside-avoid space-y-2`} key={row.id}>
           <h3 className="font-semibold text-ink">{row.diagnosisFinal}</h3><p className="text-xs font-medium text-helper">{row.date} · {row.status}</p>
           <ReportFields fields={[["Age", row.patientAge], ["Sex", row.patientGender], ["Unit", row.customFields?.psychiatryUnit], ["Consultant", row.customFields?.psychiatryConsultantName ?? row.supervisorName],
             ["Seen in", row.customFields?.psychiatrySeenIn], ["Tags", formatShortCaseChips(row.customFields?.psychiatryTags)], ["Activities", formatShortCaseChips(row.customFields?.psychiatryActivities)],
@@ -1303,8 +1386,8 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
           const entries = valid.filter((row) => row.section === section);
           if (!entries.length) return null;
           const title = section.startsWith("psy-") ? `Clinical psychology · ${page.title}` : page.title;
-          return <section key={section} aria-label={title} className="space-y-3"><h2 className="font-display text-xl font-semibold text-ink">{title}</h2>
-            {entries.map((row) => <article key={row.id} className={`${box} space-y-2`}>
+          return <section key={section} aria-label={title} className="space-y-3"><h2 className="fp-section-title font-display text-xl font-semibold text-ink">{title}</h2>
+            {entries.map((row) => <article key={row.id} className={`${box} fp-card fp-psychiatry-report-card space-y-2`}>
               <p className="font-semibold text-ink">{row.month && monthLabel(row.month)}{row.month && " · "}{reviewLabels[row.status]}</p>
               {page.shared && <p className="text-sm font-medium text-forest">{display(entryRow(row, page).role)}</p>}
               {row.coPresenter && row.residentName && <p className="text-sm text-ink">Presented by {row.residentName}</p>}
@@ -1316,10 +1399,10 @@ function Summary({ data, records, studentId }: { data: ResidentData; records: En
           </section>;
         })}
       </div>
-      <section className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "postings" && "hidden print:block")}><h2 className="font-display text-xl font-semibold text-ink">Postings</h2>
+      <section className={cn("space-y-3", summaryTab !== "all" && summaryTab !== "postings" && "hidden print:block")}><h2 className="fp-section-title font-display text-xl font-semibold text-ink">Postings</h2>
         {postingError ? <p role="alert" className="text-sm text-terracotta">Unable to load postings. Reload before printing.</p> : !postingRows ? <p role="status" className="text-sm text-helper">Loading postings…</p> :
-          <div className="space-y-3">{postingRows.length === 0 && <p className="text-sm text-helper">No postings to print.</p>}
-            {postingRows.map((row) => <article key={row.id} className={`${box} break-inside-avoid`}>
+          <div className="space-y-3">{postingRows.length === 0 && <p className="fp-card fp-logbook-notice text-sm text-helper">No postings to print.</p>}
+            {postingRows.map((row) => <article key={row.id} className={`${box} fp-card fp-psychiatry-report-card break-inside-avoid`}>
               <h3 className="font-semibold text-ink">{postings.find(({ value }) => value === row.ward)?.name ?? row.ward}</h3>
               <ReportFields fields={[["Start date", row.startDate], ["End date", row.endDate], ["Consultant", row.supervisorName], ["Status", row.status]]} />
             </article>)}
@@ -1425,7 +1508,7 @@ export function PsychiatryStudentPages() {
 }
 
 /** The Psychiatry part of the standard student Dashboard. */
-export function PsychiatryHomeSection() {
+export function PsychiatryHomeSection({ mobile, renderMobileSummary }: { mobile?: boolean; renderMobileSummary?: (entries: SummaryEntry[]) => ReactNode }) {
   const user = useCurrentUser();
   const studentId = user?.studentProfileId;
   const [bundle, setBundle] = useState<{ records: Entry[]; data: ResidentData } | null>(null);
@@ -1447,9 +1530,31 @@ export function PsychiatryHomeSection() {
   }, [studentId, attempt]);
 
   if (!studentId) return null;
-  if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button></div>;
-  if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
-  return <section aria-label="Psychiatry logbook" className="space-y-6"><HomePage data={bundle.data} records={bundle.records} embedded /></section>;
+  if (error) return <>{renderMobileSummary?.([])}<div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => setAttempt((value) => value + 1)}>Try again</Button></div></>;
+  if (!bundle) return <>{renderMobileSummary?.([])}<p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p></>;
+  return <>
+    {renderMobileSummary?.(psychHomeQueueEntries(bundle))}
+    <section aria-label="Psychiatry logbook" className="space-y-6"><HomePage data={bundle.data} records={bundle.records} embedded mobile={mobile} /></section>
+  </>;
+}
+
+function psychHomeQueueEntries({ records, data }: { records: Entry[]; data: ResidentData }): SummaryEntry[] {
+  const isActionable = (status: string) => status === "pending" || status === "rejected";
+  const entries = records.filter((row) => row.own && isActionable(row.status)).map((row) => {
+    const page = psychiatryPages[row.section];
+    const date = entryDate(row) || (row.month ? `${row.month}-01` : "");
+    return {
+      number: row.id, date, type: page.title, title: entryTitle(row, page), status: row.status,
+      timestamp: Date.parse(date), supervisorName: row.consultantName ?? row.reviewerName,
+      href: page.monthly && page.monthly !== "signoff" ? monthlyEntryLink(row) : `${entryLink(row.section)}/${row.id}`,
+    };
+  });
+  const shortCases = data.caseLogs.filter((row) => isPsychiatryShortCase(row) && isActionable(row.status)).map((row) => ({
+    number: row.id, date: row.date, type: "Short case", title: row.diagnosisFinal || "Short case", status: row.status,
+    timestamp: Date.parse(row.date), supervisorName: row.supervisorName,
+    href: row.status === "rejected" ? `${SHORT_CASES_PATH}/${row.id}/edit` : SHORT_CASES_PATH,
+  }));
+  return [...entries, ...shortCases].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
 export function PsychiatryReviewPage() {

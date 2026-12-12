@@ -4,7 +4,7 @@ import { ProgressArc } from "@/components/home/ProgressArc";
 
 type DatedLog = { date?: unknown; status?: string };
 
-export function HomeHero({ name, completion, caseLogs, procedureLogs, academicLogs, clinicalWorkLogs, hideCases, hideProcedures, showClinicalWork }: {
+export function HomeHero({ name, completion, caseLogs, procedureLogs, academicLogs, clinicalWorkLogs, hideCases, hideProcedures, showClinicalWork, showWeeklyCounts = true }: {
   name?: string;
   completion?: number | null;
   caseLogs?: unknown;
@@ -14,6 +14,7 @@ export function HomeHero({ name, completion, caseLogs, procedureLogs, academicLo
   hideCases: boolean;
   hideProcedures: boolean;
   showClinicalWork: boolean;
+  showWeeklyCounts?: boolean;
 }) {
   const now = new Date();
   const countFor = (rows: unknown) => {
@@ -40,9 +41,9 @@ export function HomeHero({ name, completion, caseLogs, procedureLogs, academicLo
     <CanopyExtension ownsTitle>{null}</CanopyExtension>
     <section className="fp-home-hero" aria-label="Resident home">
       <h1 className="fp-greeting">Hey, {firstName}!</h1>
-      <p className="fp-subtle">
+      {showWeeklyCounts && <p className="fp-subtle">
         {unavailable ? "This week's entries are unavailable." : !hasEntries ? "No entries yet this week" : <>{counts.filter(([count]) => count !== null).map(([count, label]) => label === "cases" ? pluralize(count, "case", "cases") : label === "procedures" ? pluralize(count, "procedure", "procedures") : label === "clinical work" ? pluralize(count, "clinical work", "clinical work") : `${count} ${label}`).join(" · ")} this week</>}
-      </p>
+      </p>}
       {typeof completion === "number" && (
         <div className="fp-home-arc">
           <ProgressArc value={completion} label="overall completion" ariaLabel={`Overall completion ${Math.round(completion)} percent`} />
