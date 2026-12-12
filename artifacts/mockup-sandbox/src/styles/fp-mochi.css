@@ -12,7 +12,7 @@
     /* The bottom bar has a 4rem row, a top border, and the safe-area inset. */
     --fp-mochi-bar: calc(4rem + 1px + env(safe-area-inset-bottom));
     --fp-mochi-footer-offset: max(var(--fp-mochi-bar), var(--fp-mochi-viewport-gap, 0px));
-    padding-bottom: calc(var(--fp-mochi-footer-offset) + var(--fp-mochi-composer-height, 10rem));
+    padding-bottom: calc(var(--fp-mochi-footer-offset) + var(--fp-mochi-composer-height, 10rem) + 0.5rem);
     color: var(--fp-ink);
     font-family: var(--fp-font);
   }
@@ -73,6 +73,17 @@
     height: 100%;
     object-fit: contain;
     object-position: center bottom;
+  }
+
+  .fp-mochi-wave-on-open {
+    transform-origin: 50% 90%;
+    animation: fp-mochi-wave 1.2s ease-in-out 1 both;
+  }
+
+  @keyframes fp-mochi-wave {
+    0%, 100% { transform: rotate(0deg); }
+    20%, 60% { transform: rotate(-8deg); }
+    40%, 80% { transform: rotate(8deg); }
   }
 
   .fp-mochi-welcome h1 {
@@ -190,7 +201,7 @@
   }
 
   .fp-mochi .mochi-page-composer {
-    bottom: var(--fp-mochi-footer-offset);
+    bottom: calc(var(--fp-mochi-footer-offset) + 0.5rem);
     border-color: var(--fp-lime-pill);
     background: var(--fp-mint-bottom);
     padding: 0.125rem 1rem 0.375rem;
@@ -260,6 +271,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .fp-mochi-wave-on-open { animation: none; }
     .fp-mochi :is(button, a[href]) {
       transition: none;
     }

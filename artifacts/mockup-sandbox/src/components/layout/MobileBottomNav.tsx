@@ -94,7 +94,7 @@ function TabIcon({ icon: Icon, active = false }: { icon: NavIcon; active?: boole
 function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction }) {
   const base = import.meta.env.BASE_URL;
   const [imageFailed, setImageFailed] = React.useState(false);
-  const asset = action === "blink" ? "mochi-blink.png" : action === "yawn" ? "mochi-yawn.png" : "mochi-risen.png";
+  const asset = action === "blink" ? "mochi-head-blink.png" : action === "yawn" ? "mochi-head-yawn.png" : "mochi-head-risen.png";
   return (
     <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""}`}>
       <img

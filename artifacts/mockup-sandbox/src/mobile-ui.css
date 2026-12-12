@@ -577,16 +577,14 @@
   .mobile-nav-mochi .mochi-nav-image {
     position: static;
     display: block;
-    width: auto;
-    height: 32px;
-    max-width: none;
+    width: 30px;
+    height: 30px;
+    max-width: 30px;
     object-fit: contain;
     transform: none;
     pointer-events: none;
   }
   .mobile-nav-mochi .mochi-nav-image-active {
-    transform: translateY(-2px);
-    border-radius: 50%;
-    background: var(--gothos-mint);
+    transform: scale(1.08);
   }
 }

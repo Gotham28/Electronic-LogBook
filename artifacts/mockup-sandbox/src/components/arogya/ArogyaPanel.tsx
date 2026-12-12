@@ -46,11 +46,11 @@ interface ArogyaPanelProps {
   presentation?: "bubble" | "page";
 }
 
-function FreshMochiArt({ asset, fallback }: { asset: string; fallback: React.ReactNode }) {
+function FreshMochiArt({ asset, fallback, className }: { asset: string; fallback: React.ReactNode; className?: string }) {
   const [missing, setMissing] = React.useState(false);
 
   return missing ? fallback : (
-    <img src={`${import.meta.env.BASE_URL}fresh/${asset}.png`} alt="" onError={() => setMissing(true)} />
+    <img src={`${import.meta.env.BASE_URL}fresh/${asset}.png`} alt="" className={className} onError={() => setMissing(true)} />
   );
 }
 
@@ -498,15 +498,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   ];
   const firstName = currentUser?.name?.trim().split(/\s+/)[0];
   const hasMessages = messages.length > 0;
-  const phoneSupportButton = isPhonePage && (
-    <button type="button" className="fp-mochi-support" onClick={(event) => {
-      dictation.abortCapture();
-      openSupportWidget({ trigger: event.currentTarget });
-    }}>
-      Inform the devs
-    </button>
-  );
-
   // One conversation surface, shared by the bubble popover and the student page.
   const conversation = (
       <>
@@ -516,7 +507,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               <FreshMochiArt asset="mochi-peep" fallback={<img src={`${import.meta.env.BASE_URL}mochi/risen.png`} alt="" />} />
             </span>
             <h1 className="fp-section-title">Mochi</h1>
-            {phoneSupportButton}
           </header>
         )}
         <header className={`flex shrink-0 items-center justify-between border-b border-line-soft bg-white px-4 py-3 ${isPhonePage ? "max-md:hidden" : ""}`}>
@@ -570,7 +560,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           {isPhonePage && !hasMessages && (
             <div className="fp-mochi-welcome">
               <div className="fp-mochi-scene">
-                <FreshMochiArt asset="mochi-wave" fallback={<img src={`${import.meta.env.BASE_URL}mochi/wave.png`} alt="" />} />
+                <FreshMochiArt asset="mochi-wave" className="fp-mochi-wave-on-open" fallback={<img src={`${import.meta.env.BASE_URL}mochi/wave.png`} alt="" className="fp-mochi-wave-on-open" />} />
               </div>
               <h1 className="fp-greeting">Hi{firstName ? ` ${firstName}` : ""}! What are we checking or logging today?</h1>
             </div>
@@ -712,7 +702,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           {isPage && isMobile && messages.length > 0 && <div aria-label="Sample prompts" className="mochi-prompt-chips mb-3 flex gap-2 overflow-x-auto pb-1">
             {promptItems.map((prompt) => <Button key={prompt.label} type="button" variant="outline" data-tour={prompt.dataTour} onClick={prompt.onClick} className="fp-chip shrink-0 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest">{prompt.label}</Button>)}
           </div>}
-          {isPhonePage && !hasMessages && phoneSupportButton}
           {messages.length > 0 && <div className="mb-2 flex justify-end"><button type="button" onClick={() => {
             requestSequence.current++;
             setMessages([]);
