@@ -10,6 +10,7 @@ import { useMochiDictation } from "@/hooks/use-mochi-dictation";
 import { isDemoMode } from "@/lib/session";
 import { AROGYA_CONTEXT_EVENT, AROGYA_OPEN_EVENT, type ArogyaSelectedContext } from "@/lib/arogya-context";
 import { useDepartment } from "@/lib/department-context";
+import { isPsychiatryShortCase } from "@workspace/api-zod";
 import { AssistantAnswer, type MochiEditHandlers } from "./AssistantAnswer";
 import { displayAssistantError } from "./assistantCopy";
 import { playDemoSound } from "@/lib/demoSounds";
@@ -67,6 +68,8 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const requestSequence = React.useRef(0);
   const wasOpen = React.useRef(false);
   const { refresh: refreshDepartment, config } = useDepartment();
+  // Departments that hide training targets get no "My gaps" button and a plain progress prompt.
+  const targetsHidden = config?.enabledFeatures?.hideTrainingTargets === true;
   // The Psychiatry workspace's Mochi tab uses a phone-first layout: one swipeable row of prompts, a
   // slim header and input, and the conversation filling the rest of the screen. Desktop is unchanged.
   const compact = isPage && config?.enabledFeatures?.psychiatryWorkspace === true;
@@ -244,6 +247,25 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     if (!studentProfileId || !config) throw new Error("Your record is not ready yet");
     const logs = await apiGet<Record<string, unknown>>(`/api/students/${studentProfileId}/logs`);
     const features = config.enabledFeatures ?? {};
+    if (features.psychiatryWorkspace === true) {
+      // The Psychiatry Logbook's own entries plus short cases; "recorded" counts as verified there.
+      const entries = await apiGet<Array<{ status?: string; own?: boolean }>>("/api/psychiatry/entries");
+      const caseLogs = logs?.caseLogs;
+      if (!Array.isArray(entries) || !Array.isArray(caseLogs)) throw new Error("Invalid logbook response");
+      const statuses = [
+        ...entries.filter((entry) => entry.own !== false).map((entry) => entry.status === "recorded" ? "verified" : entry.status),
+        ...(caseLogs as Array<{ status?: string; category?: string | null; customFields?: Record<string, string> | null }>)
+          .filter(isPsychiatryShortCase).map((entry) => entry.status),
+      ];
+      return {
+        heading: "Entries in your Logbook:",
+        links: ([["verified", "Verified"], ["pending", "Pending verification"], ["rejected", "Returned"]] as const).map(([status, name]) => ({
+          id: status,
+          text: `${name}: ${statuses.filter((value) => value === status).length}`,
+          href: `/logbook?status=${status}`,
+        })),
+      };
+    }
     // The same entry types the Logbook page lists.
     const keys = [
       ...(features.hideCaseLogs ? [] : ["caseLogs"]),
@@ -334,7 +356,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const handleProgressCoach = async () => {
     if (characterState === "thinking") return;
     if (assistantContext?.mode === "v2") {
-      handleAskRef.current(new Event("submit"), "How is my progress against the configured targets?");
+      handleAskRef.current(new Event("submit"), targetsHidden ? "Tell me my progress" : "How is my progress against the configured targets?");
       return;
     }
     
@@ -467,11 +489,11 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                   <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyEntries}>
                     My entries
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyGaps}>
+                  {!targetsHidden && <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyGaps}>
                     My gaps
-                  </Button>
+                  </Button>}
                   <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleProgressCoach}>
-                    My progress coach
+                    {targetsHidden ? "My progress" : "My progress coach"}
                   </Button>
                   <Button type="button" variant="outline" size="sm" data-tour="arogya-due" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleWhatsDue}>
                     What's due?

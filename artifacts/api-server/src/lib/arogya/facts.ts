@@ -1,9 +1,10 @@
-import { and, count, eq, isNull, or } from "drizzle-orm";
+import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import {
   appraisalsTable, academicLogsTable, caseLogsTable, clinicalWorkLogsTable,
   conferencesTable, db, departmentConfigsTable, departmentCatalogTable,
-  procedureLogsTable, studentsTable, usersTable,
+  procedureLogsTable, psychiatryEntriesTable, studentsTable, usersTable,
 } from "@workspace/db";
+import { psychiatryNavigation, SHORT_CASE_CATEGORY, SHORT_CASE_RECORD_VERSION } from "@workspace/api-zod";
 import { resolveConfigDepartmentId } from "../department-config-source.js";
 import { clinicalWorkTarget } from "../clinical-work-progress.js";
 import { completionPercent } from "../validation.js";
@@ -24,6 +25,7 @@ export async function getProgressSummary(actor: ArogyaActor, studentId?: number)
     enabledFeatures: departmentConfigsTable.enabledFeatures })
     .from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, configSourceId)).limit(1);
   const features = (config?.enabledFeatures ?? {}) as Record<string, boolean>;
+  if (features.psychiatryWorkspace === true) return psychiatryProgress(student.id, actor.departmentId!, features);
   type CountRow = { status: string | null; amount: number };
   const caseQuery = features.hideCaseLogs ? Promise.resolve([] as CountRow[]) : db.select({ status: caseLogsTable.status, amount: count() }).from(caseLogsTable)
     .where(and(eq(caseLogsTable.studentId, student.id), isNull(caseLogsTable.deletedAt))).groupBy(caseLogsTable.status);
@@ -60,6 +62,7 @@ export async function getProgressSummary(actor: ArogyaActor, studentId?: number)
     [academics.verified, targets.academics], [clinicalWork.verified, targets.clinicalWork],
   ]);
   return {
+    targetsHidden: features.hideTrainingTargets === true,
     categories: [
       ...(!features.hideCaseLogs ? [{ id: "cases", label: "Cases", ...cases, target: targets.cases }] : []),
       ...(!features.hideProcedureLogs ? [{ id: "procedures", label: "Procedures", ...procedures, target: targets.procedures }] : []),
@@ -69,6 +72,47 @@ export async function getProgressSummary(actor: ArogyaActor, studentId?: number)
     completionPercent: completion,
     untrackedCategories: [...(!features.hideCaseLogs ? ["cases"] : []), ...(!features.hideProcedureLogs ? ["procedures"] : []), "academics", ...(features.clinicalWorks ? ["clinicalWork"] : [])]
       .filter((key) => targets[key as keyof typeof targets] === null),
+  };
+}
+
+/**
+ * Psychiatry workspace progress: the resident's own saved entries (drafts left out) and short
+ * cases, counted by sidebar group. Only section and status are read; no entry text.
+ * "Recorded" entries need no verification and count as verified, as on the Logbook page.
+ */
+async function psychiatryProgress(studentId: number, departmentId: number, features: Record<string, boolean>) {
+  const [entryRows, shortCaseRows] = await Promise.all([
+    db.select({ section: psychiatryEntriesTable.section, status: psychiatryEntriesTable.status, amount: count() })
+      .from(psychiatryEntriesTable)
+      .where(and(eq(psychiatryEntriesTable.studentId, studentId), eq(psychiatryEntriesTable.departmentId, departmentId),
+        ne(psychiatryEntriesTable.status, "draft")))
+      .groupBy(psychiatryEntriesTable.section, psychiatryEntriesTable.status),
+    db.select({ status: caseLogsTable.status, amount: count() }).from(caseLogsTable)
+      .where(and(eq(caseLogsTable.studentId, studentId), isNull(caseLogsTable.deletedAt),
+        eq(caseLogsTable.category, SHORT_CASE_CATEGORY),
+        sql`${caseLogsTable.customFields}->>'_psychiatryShortCase' = ${SHORT_CASE_RECORD_VERSION}`))
+      .groupBy(caseLogsTable.status),
+  ]);
+  const groups = psychiatryNavigation.map((group) => ({
+    id: `psychiatry-${group.label.toLowerCase().replace(/[^a-z]+/g, "-")}`, label: group.label,
+    keys: new Set<string>(group.links.map(([key]) => key)), verified: 0, pending: 0, rejected: 0,
+  }));
+  const add = (group: (typeof groups)[number] | undefined, status: string | null, amount: number) => {
+    if (!group) return;
+    if (status === "verified" || status === "recorded") group.verified += amount;
+    else if (status === "pending" || status === null) group.pending += amount;
+    else if (status === "rejected") group.rejected += amount;
+  };
+  for (const row of entryRows) {
+    const key = row.section.startsWith("psy-") ? "psy" : row.section;
+    add(groups.find((group) => group.keys.has(key)) ?? groups[groups.length - 1], row.status, Number(row.amount));
+  }
+  for (const row of shortCaseRows) add(groups.find((group) => group.keys.has("short-cases")), row.status, Number(row.amount));
+  return {
+    targetsHidden: features.hideTrainingTargets === true,
+    categories: groups.map(({ id, label, verified, pending, rejected }) => ({ id, label, verified, pending, rejected, target: null as number | null })),
+    completionPercent: null as number | null,
+    untrackedCategories: [] as string[],
   };
 }
 
@@ -156,6 +200,20 @@ async function groupedCount(table: any, departmentId: number, reviewerId?: numbe
   return rows.reduce((sum, row) => sum + Number(row.amount), 0);
 }
 
+/**
+ * Pending Psychiatry workspace entries in the same scope as the Psychiatry review list: a
+ * professor's own assignments, or every pending entry of the HOD's department.
+ */
+async function pendingPsychiatryCount(departmentId: number, reviewerId?: number) {
+  const [row] = await db.select({ amount: count() }).from(psychiatryEntriesTable)
+    .innerJoin(studentsTable, eq(psychiatryEntriesTable.studentId, studentsTable.id))
+    .innerJoin(usersTable, eq(studentsTable.userId, usersTable.id))
+    .where(and(eq(psychiatryEntriesTable.departmentId, departmentId), eq(usersTable.departmentId, departmentId),
+      eq(usersTable.role, "student"), eq(usersTable.status, "approved"), eq(psychiatryEntriesTable.status, "pending"),
+      reviewerId !== undefined ? eq(psychiatryEntriesTable.reviewerId, reviewerId) : undefined));
+  return Number(row?.amount ?? 0);
+}
+
 export async function getReviewSummary(actor: ArogyaActor) {
   if (!Number.isSafeInteger(actor.departmentId) || actor.departmentId! <= 0) throw new ArogyaScopeError(403);
   if (actor.role !== "professor" && actor.role !== "hod") throw new ArogyaScopeError(403);
@@ -166,14 +224,18 @@ export async function getReviewSummary(actor: ArogyaActor) {
   const emptyCount = Promise.resolve(0);
   const reviewerId = actor.role === "professor" ? actor.id : undefined;
   const hodQueueUserId = actor.role === "hod" ? actor.id : undefined;
-  const [cases, procedures, academics, clinicalWork, conferences] = await Promise.all([
+  const [cases, procedures, academics, clinicalWork, conferences, psychiatry] = await Promise.all([
     features.hideCaseLogs ? emptyCount : groupedCount(caseLogsTable, actor.departmentId!, reviewerId, hodQueueUserId),
     features.hideProcedureLogs ? emptyCount : groupedCount(procedureLogsTable, actor.departmentId!, reviewerId, hodQueueUserId),
     groupedCount(academicLogsTable, actor.departmentId!, reviewerId, hodQueueUserId),
     features.clinicalWorks ? groupedCount(clinicalWorkLogsTable, actor.departmentId!, reviewerId, hodQueueUserId) : emptyCount,
     features.attendedConferences ? groupedCount(conferencesTable, actor.departmentId!, reviewerId, hodQueueUserId) : emptyCount,
+    features.psychiatryWorkspace === true ? pendingPsychiatryCount(actor.departmentId!, reviewerId) : emptyCount,
   ]);
-  return { pendingByType: { cases, procedures, academics, clinicalWork, conferences }, total: cases + procedures + academics + clinicalWork + conferences };
+  return {
+    pendingByType: { cases, procedures, academics, clinicalWork, conferences, ...(features.psychiatryWorkspace === true ? { psychiatry } : {}) },
+    total: cases + procedures + academics + clinicalWork + conferences + psychiatry,
+  };
 }
 
 export async function getDepartmentSummary(actor: ArogyaActor) {

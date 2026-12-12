@@ -1334,7 +1334,11 @@ export function PsychiatryLogbookPage() {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [group, setGroup] = useState<LogbookGroup>("all");
-  const [status, setStatus] = useState<LogbookStatus>("all");
+  // Mochi's "My entries" links open the Logbook on one status (?status=pending).
+  const [status, setStatus] = useState<LogbookStatus>(() => {
+    const requested = new URLSearchParams(window.location.search).get("status");
+    return requested === "pending" || requested === "rejected" || requested === "verified" ? requested : "all";
+  });
   useEffect(() => {
     if (!studentId) return;
     const controller = new AbortController();

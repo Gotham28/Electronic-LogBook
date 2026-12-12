@@ -1,4 +1,5 @@
 import * as React from "react";
+import { psychiatryAssistantRoutes } from "@workspace/api-zod";
 import type { ArogyaAnswer, MochiActionResult, MochiProposal, MochiRefusal } from "@/lib/apiClient";
 
 const safeRoutes: Record<string, string> = {
@@ -12,6 +13,8 @@ const safeRoutes: Record<string, string> = {
   requirements: "/requirements",
   // Department Settings is the requirements page; the HOD-only refusal links here.
   "department-settings": "/requirements",
+  // Psychiatry workspace pages; the server offers these only when that workspace is on.
+  ...psychiatryAssistantRoutes,
 };
 
 function displayWorkflowTitle(id: string, title: string) {
