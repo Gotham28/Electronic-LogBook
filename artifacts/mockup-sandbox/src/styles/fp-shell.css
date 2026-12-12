@@ -34,17 +34,17 @@
       linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 6px / 20px 2px no-repeat,
       linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 12px / 20px 2px no-repeat;
   }
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar,
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar .mobile-shell-title,
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar .mobile-shell-title + p,
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar .canopy-eyebrow,
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar [data-slot="sidebar-trigger"],
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar [data-demo-sidebar-trigger],
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar [data-tour-id="notifications"],
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar [data-tour-id="print-logbook"] {
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .mobile-shell-title,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .mobile-shell-title + p,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .canopy-eyebrow,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-slot="sidebar-trigger"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-demo-sidebar-trigger],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-tour-id="notifications"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-tour-id="print-logbook"] {
     color: var(--gothos-bg);
   }
-  html body [data-slot="sidebar-inset"]:has(.fp-home-hero) > header.canopy-bar [data-demo-sidebar-trigger]::before {
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-demo-sidebar-trigger]::before {
     background: linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 0 / 20px 2px no-repeat,
       linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 6px / 20px 2px no-repeat,
       linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 12px / 20px 2px no-repeat;
