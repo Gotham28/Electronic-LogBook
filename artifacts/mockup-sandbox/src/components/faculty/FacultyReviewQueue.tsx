@@ -33,7 +33,10 @@ import {
   XCircle,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  BookOpen,
   FileCheck,
+  Stethoscope,
 } from "lucide-react";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
@@ -44,6 +47,25 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
 import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/batch-verify";
 import { CanopyExtension } from "@/components/layout/CanopyHeader";
+
+const reviewTypeIcons = new Map([
+  ["case", { src: "/fresh/icon-case.png", Icon: ClipboardList }],
+  ["procedure", { src: "/fresh/icon-procedure.png", Icon: Stethoscope }],
+  ["academic", { src: "/fresh/icon-academic.png", Icon: BookOpen }],
+]);
+
+function ReviewTypeIcon({ logType }: { logType: string }) {
+  const asset = reviewTypeIcons.get(logType);
+  const Icon = asset?.Icon ?? ClipboardList;
+  return (
+    <span className="fp-review-type-icon" aria-hidden="true">
+      {asset && (
+        <img key={asset.src} src={asset.src} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
+      )}
+      <Icon />
+    </span>
+  );
+}
 
 export function FacultyReviewQueue({
   reviews,
@@ -95,6 +117,7 @@ export function FacultyReviewQueue({
 }) {
   const { config, caseLogFields, label } = useDepartment();
   const isMobile = useIsMobile();
+  const mobileEntryRef = React.useRef<HTMLDivElement>(null);
   const currentItem = reviews[currentIndex];
   const recognizedReviewFlags = Array.isArray(currentItem?.reviewFlags)
     ? [...new Set((currentItem.reviewFlags as unknown[]).filter((flag): flag is string =>
@@ -139,13 +162,13 @@ export function FacultyReviewQueue({
   };
   const batchVerifyBar = routineItems.length > 0 && (
     <>
-      <div className="flex justify-end">
+      <div className="fp-review-bulk flex justify-end">
         <Button
           type="button"
           variant="outline"
           disabled={batchBusy || isSubmitting}
           onClick={() => setConfirmOpen(true)}
-          className="min-h-[44px] border-line text-forest text-xs font-semibold gap-1"
+          className="fp-btn min-h-[44px] border-line text-forest text-xs font-semibold gap-1"
         >
           <CheckCircle2 className="h-4 w-4" /> Verify all routine ({routineItems.length})
         </Button>
@@ -184,7 +207,7 @@ export function FacultyReviewQueue({
     return (
       <>
       {pendingExtension}
-      <Card className="p-8 text-center bg-white border border-line-soft">
+      <Card className="fp-faculty-review fp-card p-8 text-center bg-white border border-line-soft">
         <CheckCircle2 className="h-12 w-12 text-status-foreground mx-auto mb-3" />
         <h3 className="text-base font-bold text-ink">Review Queue Clear!</h3>
         <p className="text-xs text-helper">All submitted student logs have been reviewed and verified.</p>
@@ -331,62 +354,86 @@ export function FacultyReviewQueue({
     </>
   );
 
-  // Phone: one card for one entry, with Return / Verify pinned above the bottom bar.
-  // The bar is a sibling of the card so it stays in view while the whole entry scrolls.
   if (isMobile) {
     return (
-      <div className="space-y-3">
+      <div className="fp-faculty-review fp-review-content">
         {pendingExtension}
         {batchVerifyBar}
-        <Card className="rounded-[24px] border border-line-soft bg-white shadow-md" data-tour="review-first-item">
-          <CardContent className="space-y-4 p-4">
-            <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
-              <Button
-                variant="outline"
-                disabled={currentIndex === 0}
-                onClick={() => setCurrentIndex(currentIndex - 1)}
-                className="min-h-[44px] min-w-[44px] text-xs"
+        <ul className="fp-review-list" role="list" aria-label="Pending review queue">
+          {reviews.map((item, index) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="fp-card fp-review-list-item"
+                aria-current={index === currentIndex || undefined}
+                onClick={() => {
+                  setCurrentIndex(index);
+                  mobileEntryRef.current?.focus({ preventScroll: true });
+                  mobileEntryRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
+                }}
               >
-                <ChevronLeft className="h-4 w-4" /> Previous
-              </Button>
-              <p className="text-xs font-semibold text-forest">{currentIndex + 1} of {reviews.length}</p>
-              <Button
-                variant="outline"
-                disabled={currentIndex === reviews.length - 1}
-                onClick={() => setCurrentIndex(currentIndex + 1)}
-                className="min-h-[44px] min-w-[44px] text-xs"
-              >
-                Next <ChevronRight className="h-4 w-4" />
-              </Button>
+                <ReviewTypeIcon logType={item.logType} />
+                <span className="fp-review-list-copy">
+                  <strong>{item.studentName}</strong>
+                  <span className="sr-only">{item.type}</span>
+                  <span>{item.title}</span>
+                  <span className="fp-review-date">{formatLogbookDate(item.date)}</span>
+                </span>
+                <span className="fp-chip fp-chip--pending">Pending</span>
+                <ChevronRight className="fp-review-chevron" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="fp-review-entry" data-tour="review-first-item" role="region" aria-label="Review entry" ref={mobileEntryRef} tabIndex={-1}>
+          <div className="fp-review-pagination">
+            <Button
+              variant="outline"
+              disabled={currentIndex === 0}
+              onClick={() => setCurrentIndex(currentIndex - 1)}
+              className="min-h-[44px] min-w-[44px] text-xs"
+            >
+              <ChevronLeft className="h-4 w-4" /> Previous
+            </Button>
+            <p className="text-xs font-semibold text-forest">{currentIndex + 1} of {reviews.length}</p>
+            <Button
+              variant="outline"
+              disabled={currentIndex === reviews.length - 1}
+              onClick={() => setCurrentIndex(currentIndex + 1)}
+              className="min-h-[44px] min-w-[44px] text-xs"
+            >
+              Next <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="fp-feature fp-review-entry-heading">
+            <ReviewTypeIcon logType={currentItem.logType} />
+            <div className="fp-review-entry-copy">
+              <p>{currentItem.studentName}</p>
+              <h3>{currentItem.title}</h3>
+              <p className="fp-review-entry-meta">
+                <span>{currentItem.type}</span>
+                <span>{formatLogbookDate(currentItem.date)}</span>
+              </p>
             </div>
+          </div>
 
-            <div className="space-y-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs text-helper"><strong className="text-ink">{currentItem.studentName}</strong></p>
-                  <h3 className="text-lg font-bold text-ink break-words">{currentItem.title}</h3>
-                </div>
-                <Badge className="shrink-0 rounded-full bg-mint text-forest text-xs">{currentItem.type}</Badge>
-              </div>
-              <span className="text-xs text-helper font-mono">{formatLogbookDate(currentItem.date)}</span>
-            </div>
+          {reviewFlags}
+          <div className="fp-review-submission">{submissionDetails}</div>
+          {savedStatus}
 
-            {reviewFlags}
-            {submissionDetails}
-            {savedStatus}
+          <div data-tour="review-fast-evaluation" className="fp-card fp-review-evaluation space-y-4">
+            {evaluationFields}
+          </div>
+        </div>
 
-            <div data-tour="review-fast-evaluation" className="space-y-4 border-t border-line-soft pt-4">
-              {evaluationFields}
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 mr-[4.75rem] grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur">
+        <div className="fp-review-actions">
           <Button
             onClick={handleReject}
             disabled={isSubmitting}
             variant="outline"
-            className="min-h-[44px] rounded-full border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
+            className="fp-btn fp-btn--ghost gap-1"
           >
             <XCircle className="h-4 w-4" /> Return
           </Button>
@@ -394,7 +441,7 @@ export function FacultyReviewQueue({
             onClick={handleApprove}
             disabled={isSubmitting}
             data-tour="review-approve"
-            className="min-h-[44px] rounded-full bg-deep hover:bg-forest text-white text-xs font-semibold gap-1"
+            className="fp-btn gap-1"
           >
             <CheckCircle2 className="h-4 w-4" /> Verify
           </Button>

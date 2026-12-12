@@ -348,9 +348,6 @@
   .mobile-stats-grid p {
     overflow-wrap: anywhere;
   }
-  .mobile-review-actions {
-    box-shadow: 0 -4px 16px rgb(15 50 40 / 5%);
-  }
   .mobile-record-filters {
     border-radius: 1rem 1rem 0 0;
   }
@@ -451,8 +448,7 @@
   body:has([role="dialog"][data-state="open"])
     button[data-tour="arogya-launcher"],
   body:has([role="dialog"][data-state="open"]) .mobile-bottom-nav,
-  html[data-mobile-keyboard] .mobile-bottom-nav,
-  html[data-mobile-keyboard] .mobile-review-actions {
+  html[data-mobile-keyboard] .mobile-bottom-nav {
     visibility: hidden;
     pointer-events: none;
   }
@@ -503,9 +499,6 @@
   .mobile-psychiatry article,
   .mobile-psychiatry dd {
     overflow-wrap: anywhere;
-  }
-  body:has(.mobile-review-actions) button[data-tour="arogya-launcher"] {
-    bottom: calc(136px + env(safe-area-inset-bottom));
   }
 
   /* Leave room for the bottom navigation and its border above the viewport edge. */
