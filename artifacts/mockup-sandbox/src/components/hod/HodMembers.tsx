@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useLocation } from "wouter";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { CheckCircle2, Copy, GraduationCap, Search, UserPlus, Users, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ProgressRing } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { HodFeatureIcon } from "@/components/DepartmentSettings";
 import { ProfessorPortal } from "@/components/ProfessorPortal";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { useDemoAnimatedValue } from "@/components/DemoMotion";
@@ -156,7 +158,7 @@ function ResidentAccounts({ roster, rosterLoading, rosterError, onRetryRoster, p
                 {filteredStudents.map((s, index) => (
                   <div
                     key={s.id}
-                    className={`rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5 ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                    className={`fp-card fp-hod-person-card rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5 ${isDemoMode() ? "demo-stagger-item" : ""}`}
                     style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -254,9 +256,10 @@ function FacultyList({ roster, rosterLoading, rosterError, onRetryRoster, onDeac
           <>
             <ul className="space-y-3 p-3 md:hidden" aria-label="Department faculty">
               {roster.professors.map((faculty) => (
-                <li key={faculty.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 break-words">
+                <li key={faculty.id} className="fp-card fp-hod-person-card rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <span className="fp-hod-avatar" aria-hidden="true"><GraduationCap className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1 break-words">
                       <p className="font-semibold text-ink">{faculty.fullName}</p>
                       <p className="text-xs text-helper">{faculty.email}</p>
                     </div>
@@ -468,8 +471,11 @@ export function HodMembers({
   onCreateProfessor: (e: React.FormEvent) => void;
 }) {
   const [, setLocation] = useLocation();
+  const isMobile = useIsMobile();
   const [residentsView, setResidentsView] = React.useState<"progress" | "accounts">("progress");
   const [addResidentOpen, setAddResidentOpen] = React.useState(false);
+  const [addFacultyOpen, setAddFacultyOpen] = React.useState(false);
+  const { department } = useDepartment();
   const facultyNameRef = React.useRef<HTMLInputElement>(null);
   // False for the outgoing page during a route transition, which must not take the focus request.
   const openedOnFaculty = React.useRef(segment === "faculty");
@@ -483,6 +489,10 @@ export function HodMembers({
     facultyNameRef.current?.focus();
   }, [pageSettled]);
 
+  React.useEffect(() => {
+    if (addFacultyOpen) facultyNameRef.current?.focus();
+  }, [addFacultyOpen]);
+
   const addFaculty = () => {
     setAddResidentOpen(false);
     if (segment === "faculty") {
@@ -493,11 +503,22 @@ export function HodMembers({
     setLocation("/professors");
   };
 
+  const readyRoster = rosterLoading || rosterError ? null : roster;
+  const residentCount = readyRoster?.students.length;
+  const facultyCount = readyRoster?.professors.length;
+  const completions = readyRoster?.students.flatMap(({ completion }) =>
+    typeof completion === "number" && Number.isFinite(completion) ? [completion] : []);
+  const residentAverage = completions?.length
+    ? Math.round(completions.reduce((total, completion) => total + completion, 0) / completions.length)
+    : undefined;
+
   return (
-    <div className="space-y-4">
+    <div className="fp-hod-members space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold text-ink">Members</h2>
-        <div className="flex flex-wrap gap-2">
+        <h2 className="fp-greeting md:hidden">Members</h2>
+        <h2 className="hidden text-xl font-semibold text-ink md:block">Members</h2>
+        <p className="fp-hod-subtitle w-full md:hidden">{department.name}</p>
+        <div className="hidden flex-wrap gap-2 md:flex">
           <Button type="button" className="min-h-11" aria-expanded={addResidentOpen} aria-controls="hod-add-resident" onClick={() => setAddResidentOpen((open) => !open)}>
             <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" /> Add resident
           </Button>
@@ -509,7 +530,7 @@ export function HodMembers({
         </div>
       </div>
 
-      {addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
+      {!isMobile && addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
 
       <RouteSegments
         label="Member sections"
@@ -520,6 +541,41 @@ export function HodMembers({
           { id: "pending", label: pendingCount === null ? "Pending sign-ups" : `Pending sign-ups (${pendingCount})`, href: "/student-access" },
         ]}
       />
+
+      {segment !== "pending" && (
+        <section className="fp-feature fp-hod-feature md:hidden" aria-label={segment === "residents" ? "Residents" : "Faculty"}>
+          <div>
+            <h3 className="fp-hod-feature-title">
+              {segment === "residents"
+                ? residentCount === undefined ? "Residents" : residentCount === 1 ? "1 resident" : residentCount + " residents"
+                : facultyCount === undefined ? "Faculty" : facultyCount + " faculty"}
+            </h3>
+            {segment === "residents" ? (
+              <button type="button" className="fp-btn fp-hod-primary mt-3 gap-2 px-4"
+                aria-expanded={addResidentOpen} aria-controls={addResidentOpen ? "hod-add-resident" : undefined}
+                onClick={() => setAddResidentOpen((open) => !open)}>
+                <UserPlus className="h-4 w-4" aria-hidden="true" /> Add resident
+              </button>
+            ) : canCreateFacultyAccount && (
+              <button type="button" className="fp-btn fp-hod-primary mt-3 gap-2 px-4"
+                aria-expanded={addFacultyOpen} aria-controls="hod-add-faculty"
+                onClick={() => setAddFacultyOpen((open) => !open)}>
+                <UserPlus className="h-4 w-4" aria-hidden="true" /> Add faculty
+              </button>
+            )}
+          </div>
+          <HodFeatureIcon src={segment === "residents" ? "/fresh/icon-residents.png" : "/mochi/clipboard.png"}><Users /></HodFeatureIcon>
+          {segment === "residents" && residentAverage !== undefined && (
+            <div className="fp-hod-members-average">
+              <span>Average progress</span>
+              <div className="fp-progress" style={{ "--fp-progress": residentAverage + "%" } as React.CSSProperties} aria-hidden="true" />
+              <strong>{residentAverage}%</strong>
+            </div>
+          )}
+        </section>
+      )}
+
+      {isMobile && segment === "residents" && addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
 
       {segment === "residents" && (
         <>
@@ -560,7 +616,7 @@ export function HodMembers({
       {segment === "faculty" && (
         <div className="space-y-4">
           {canCreateFacultyAccount && (
-            <Card data-tour="hod-add-faculty" className="min-w-0">
+            <Card id="hod-add-faculty" data-tour="hod-add-faculty" className={addFacultyOpen ? "min-w-0" : "hidden min-w-0 md:block"}>
               <CardHeader className="border-b border-line-soft">
                 <CardTitle className="text-xl">Add Faculty</CardTitle>
               </CardHeader>

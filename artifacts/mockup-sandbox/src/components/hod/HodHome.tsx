@@ -1,13 +1,15 @@
 import * as React from "react";
 import { Link } from "wouter";
-import { ChevronRight, FileCheck, UserPlus } from "lucide-react";
+import { ChevronRight, ClipboardCheck, FileCheck, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { DemoCount } from "@/components/DemoMotion";
 import { WeeklyDigest } from "@/components/hod/WeeklyDigest";
 import { CanopyExtension } from "@/components/layout/CanopyHeader";
-import { ProgressArc } from "@/components/home/ProgressArc";
+import { ProgressRing } from "@/components/ui/progress";
+import { HodFeatureIcon } from "@/components/DepartmentSettings";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   residentsNeedingAttention,
   type AnalyticsData,
@@ -60,51 +62,12 @@ export function HodHome({
   queue: ReviewQueueState;
   onRetryQueue: () => void;
 }) {
+  const isMobile = useIsMobile();
   const behind = queue.status === "ready" ? residentsNeedingAttention(queue.mentees) : [];
   const targetsMissing = queue.status === "ready" && queue.mentees.length > 0 &&
     queue.mentees.every((mentee) => mentee.shortfallStatus === "not_tracked");
 
-  return (
-    <>
-      <CanopyExtension ownsTitle>
-        <div className="space-y-3">
-          <h2 className="text-xl font-semibold text-white!">{departmentName}</h2>
-          <p className="text-xs text-white/80">{userName} · Department overview</p>
-          {analyticsData && analyticsData.totalStudents > 0 && (
-            <div className="mx-auto flex w-[200px] flex-col items-center">
-              <ProgressArc value={analyticsData.avgCompletion} label="average progress" ariaLabel={`Average progress ${analyticsData.avgCompletion}%`} />
-            </div>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {analyticsData && <span className="rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white">{analyticsData.totalStudents} residents</span>}
-            {queue.status === "ready" && <span className="rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white">{queue.pendingCount} in your queue</span>}
-          </div>
-        </div>
-      </CanopyExtension>
-      <div data-tour="hod-overview" className="mobile-portal-banner max-md:hidden! rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
-            Head of Department Dashboard
-          </Badge>
-          <h2 className="text-2xl font-black">{departmentName}</h2>
-          <p className="text-xs text-white mt-1">{userName} · Department overview</p>
-        </div>
-        {analyticsData && (
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
-              <p className="text-lg font-black text-mint"><DemoCount value={analyticsData.totalStudents} /></p>
-              <p className="text-[10px] text-white font-semibold uppercase">Residents</p>
-            </div>
-            {analyticsData.totalStudents > 0 && (
-              <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
-                <p className="text-lg font-black text-white"><DemoCount value={analyticsData.avgCompletion} />%</p>
-                <p className="text-[10px] text-white font-semibold uppercase">Average progress</p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
+  const waitingCard = (
       <Card className="max-md:rounded-[24px] border-line-soft bg-white shadow-sm max-md:shadow-md">
         <CardHeader className="border-b border-line-soft p-4">
           <CardTitle className="text-base">Waiting for you</CardTitle>
@@ -130,8 +93,9 @@ export function HodHome({
           )}
         </CardContent>
       </Card>
-
-      <Card className="max-md:rounded-[24px] max-md:border-l-4 max-md:border-l-canopy-terracotta border-line-soft bg-white shadow-sm max-md:shadow-md">
+  );
+  const attentionCard = (
+      <Card className="fp-hod-attention max-md:rounded-[24px] border-line-soft bg-white shadow-sm max-md:shadow-md">
         <CardHeader className="border-b border-line-soft p-4">
           <CardTitle className="text-base"><span className="md:hidden">Needs attention</span><span className="hidden md:inline">Residents behind</span></CardTitle>
         </CardHeader>
@@ -170,6 +134,69 @@ export function HodHome({
           )}
         </CardContent>
       </Card>
+  );
+
+  return (
+    <>
+      <CanopyExtension ownsTitle>
+        <div className="fp-hod-canopy">
+          <h2 className="fp-greeting">{userName || departmentName}</h2>
+          {userName && <p className="fp-hod-subtitle">{departmentName}</p>}
+        </div>
+      </CanopyExtension>
+      <div data-tour="hod-overview" className="mobile-portal-banner max-md:hidden! rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
+            Head of Department Dashboard
+          </Badge>
+          <h2 className="text-2xl font-black">{departmentName}</h2>
+          <p className="text-xs text-white mt-1">{userName} · Department overview</p>
+        </div>
+        {analyticsData && (
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
+              <p className="text-lg font-black text-mint"><DemoCount value={analyticsData.totalStudents} /></p>
+              <p className="text-[10px] text-white font-semibold uppercase">Residents</p>
+            </div>
+            {analyticsData.totalStudents > 0 && (
+              <div className="bg-deep/80 border border-forest p-3 rounded-xl text-center">
+                <p className="text-lg font-black text-white"><DemoCount value={analyticsData.avgCompletion} />%</p>
+                <p className="text-[10px] text-white font-semibold uppercase">Average progress</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {isMobile ? (
+        <>
+          <section className="fp-feature fp-hod-feature fp-hod-home-feature" aria-labelledby="fp-hod-progress-title">
+            <div>
+              <h3 id="fp-hod-progress-title" className="fp-hod-feature-title">Department progress</h3>
+              {analyticsData && analyticsData.totalStudents > 0 && (
+                <div className="fp-hod-average">
+                  <span className="fp-hod-average-ring">
+                    <ProgressRing value={Math.max(0, Math.min(analyticsData.avgCompletion, 100))} strokeWidth={11} strokeClassName="fp-hod-ring-fill" />
+                    <strong>{analyticsData.avgCompletion}%</strong>
+                  </span>
+                  <span>Average progress</span>
+                </div>
+              )}
+              {analyticsData && <p className="mt-3">{analyticsData.totalStudents} {analyticsData.totalStudents === 1 ? "resident" : "residents"}</p>}
+            </div>
+            <HodFeatureIcon src="/mochi/clipboard.png"><ClipboardCheck /></HodFeatureIcon>
+            {queue.status === "ready" && (
+              <Link href="/review-queue" className="fp-btn fp-btn--ghost fp-hod-queue px-5">
+                View queue <span className="tabular-nums">({queue.pendingCount})</span>
+              </Link>
+            )}
+          </section>
+          {attentionCard}
+          {waitingCard}
+        </>
+      ) : (
+        <>{waitingCard}{attentionCard}</>
+      )}
 
       <WeeklyDigest />
     </>
