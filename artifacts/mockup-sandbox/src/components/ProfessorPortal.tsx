@@ -252,7 +252,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
     <div className="mobile-portal space-y-6 pb-12">
       {/* Top Banner: Professor Profile — hidden when embedded in HOD portal */}
       {!embedded && (
-        <div className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className={`mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4 ${currentTab !== "dashboard" ? "max-md:hidden" : ""}`}>
           <div>
             <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
               Faculty &amp; Evaluator Portal

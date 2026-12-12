@@ -12,7 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { LogbookSectionSettings } from "./LogbookSectionSettings";
 import { NavOrderSettings } from "./NavOrderSettings";
 import { PsychiatrySettings } from "./PsychiatrySettings";
+import { TrainingMinimums, type MinimumGroup } from "./hod/TrainingMinimums";
 import { CaseLogFieldsCard } from "./CaseLogFieldsCard";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   DepartmentProcedureFieldsCard,
   DynamicProcedureFieldChecklist,
@@ -247,9 +249,16 @@ function PostingOtherOptionSetting() {
 
 export function DepartmentSettings() {
   const data = useDepartment();
+  const isMobile = useIsMobile();
   const features = data.config?.enabledFeatures ?? {};
   const hasPsychiatrySettings = features.psychiatryWorkspace === true;
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
+  const minimumGroups: MinimumGroup[] = [
+    ...(procedureTypesEnabled ? [{ id: "procedures", title: "Procedures", kind: "procedure" as const, items: data.procedures }] : []),
+    ...(features.clinicalWorks ? [{ id: "clinical", title: "Clinical work", kind: "catalog" as const, items: data.clinicalWorkCategories }] : []),
+    { id: "academic", title: "Academic", kind: "catalog" as const, items: isMobile ? data.academics : data.academics.filter((item) => !data.academicLogbook?.sections.some((section) => section.value === item.value)) },
+    ...(!features.hideCaseLogs ? [{ id: "cases", title: "Clinical cases", kind: "catalog" as const, items: data.caseCategories }] : []),
+  ].filter((group) => group.items.length > 0);
   
   const sections = React.useMemo(() => {
     const list = [];
@@ -406,6 +415,16 @@ export function DepartmentSettings() {
   const [draftProcedureFields, setDraftProcedureFields] = React.useState<ProcedureFieldDefinition[]>(activeDepartmentFields);
   const [entryLogFields, setEntryLogFields] = React.useState<string[]>(defaultEntryLogFields);
   const addFieldEditorRef = React.useRef<DynamicFieldEditorHandle>(null);
+  const addProcedureFormRef = React.useRef<HTMLDivElement>(null);
+  const shouldScrollToProcedureAdderRef = React.useRef(false);
+  const openProcedureAdder = () => {
+    shouldScrollToProcedureAdderRef.current = true;
+    if (activeSectionId !== "procedures") {
+      setActiveSectionId("procedures");
+    } else {
+      setIsAdding(true);
+    }
+  };
 
   const resetAddForm = () => {
     setDraftProcedureFields(activeDepartmentFields);
@@ -436,6 +455,18 @@ export function DepartmentSettings() {
       setEntryLogFields(defaultEntryLogFields);
     }
   }, [isAdding, departmentFieldsSignature]);
+
+  React.useEffect(() => {
+    if (!shouldScrollToProcedureAdderRef.current) return;
+    if (!isAdding) {
+      setIsAdding(true);
+      return;
+    }
+    const form = addProcedureFormRef.current;
+    if (!form) return;
+    form.scrollIntoView({ behavior: "smooth", block: "center" });
+    shouldScrollToProcedureAdderRef.current = false;
+  }, [isAdding, activeSectionId]);
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -493,6 +524,8 @@ export function DepartmentSettings() {
         <p className="text-sm text-helper">Department of {data.department.name}</p>
       </div>
 
+      {isMobile && <TrainingMinimums groups={minimumGroups} onAddType={openProcedureAdder} />}
+
       {!isDemoMode() && <CompletionPolicyEditor />}
 
       <div className="flex flex-wrap gap-3">
@@ -507,7 +540,7 @@ export function DepartmentSettings() {
             ) : (
               <div className="mt-2 flex flex-col gap-0.5">
                 <span className="text-sm font-semibold text-ink">No minimum set yet</span>
-                <span className="text-[11px] leading-4 text-helper">Residents can still log these. Set a required count on any item below and this total will add them up.</span>
+                <span className="text-[11px] leading-4 text-helper"><span className="md:hidden">Residents can still log these. Set a required count under Training minimums and this total will add them up.</span><span className="hidden md:inline">Residents can still log these. Set a required count on any item below and this total will add them up.</span></span>
               </div>
             )}
           </div>
@@ -571,7 +604,7 @@ export function DepartmentSettings() {
           {activeSection.kind === "posting" && !isDemoMode() && <PostingOtherOptionSetting />}
 
           {isAdding && (
-            <div data-tour="hod-requirements-add-form" className="rounded-xl border border-line-soft bg-mist p-4 mb-2">
+            <div ref={activeSection.kind === "procedure" ? addProcedureFormRef : undefined} data-tour="hod-requirements-add-form" className="rounded-xl border border-line-soft bg-mist p-4 mb-2">
               <form onSubmit={handleAddSubmit} className="flex flex-wrap items-end gap-4">
                 <div className="space-y-2 flex-1 min-w-[200px]">
                   <Label htmlFor="add-name">Name</Label>
@@ -761,7 +794,7 @@ export function DepartmentSettings() {
                                   activeSection.kind === "case_category" ? "Case target updated" :
                                   "Conference level target updated"
                                 );
-                              }} className="flex items-center gap-2">
+                              }} className={`flex items-center gap-2 ${activeSection.kind === "conference_level" ? "" : "max-md:hidden"}`}>
                                 <Label htmlFor={`target-${item.id}`} className="text-xs text-helper">
                                   Minimum
                                 </Label>
@@ -986,7 +1019,7 @@ function ProcedureGroupBlock({ group, types, forceExpand, getDraft, setDraft, is
                 <form onSubmit={(e) => {
                   e.preventDefault();
                   patchItem(p.id, "procedure", p.required, undefined, "Procedure target updated");
-                }} className="flex items-center gap-2">
+                }} className="flex items-center gap-2 max-md:hidden">
                   <Label htmlFor={`target-proc-${p.id}`} className="text-xs text-helper">Minimum</Label>
                   <Input 
                     id={`target-proc-${p.id}`}
@@ -1060,7 +1093,7 @@ function ClinicalWorkRow({
           <form onSubmit={(e) => {
             e.preventDefault();
             patchItem(category.id, "clinical_work_category", category.required, category.period, "Clinical work minimum updated");
-          }} className="flex items-center gap-2">
+          }} className="flex items-center gap-2 max-md:hidden">
             <Label htmlFor={`target-${category.id}`} className="text-xs text-helper">Minimum</Label>
             <Input 
               id={`target-${category.id}`}

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Link, useLocation } from "wouter";
-import { ChevronRight, CopyPlus, Loader2, Plus } from "lucide-react";
+import { ChevronRight, CopyPlus, Loader2, Plus, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -17,6 +17,13 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { isDemoMode } from "@/lib/session";
 import { statusBadgeClasses } from "@/lib/status-styles";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
+import { DemoCount } from "@/components/DemoMotion";
+import { LogbookMinimums } from "@/components/LogbookMinimums";
+import { PeriodSwitch } from "@/components/PeriodSwitch";
+import { isInPeriod, parseEntryDate, weekGroup, type LogPeriod } from "@/lib/log-periods";
+import { countByDay, entryGroupLabel, monthWeeks, periodRangeLabel, weekDays } from "@/lib/log-periods";
+import { Drawer, DrawerClose, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 
 type EntryType = "case" | "procedure" | "clinical-work" | "conference" | "academic";
 type StatusFilter = "all" | "pending" | "verified" | "rejected";
@@ -79,6 +86,8 @@ export function LogbookPage() {
   const [logs, setLogs] = React.useState<any>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [period, setPeriod] = React.useState<LogPeriod>(() => readFilter("status") || readFilter("type") ? "all" : "week");
+  const [filterOpen, setFilterOpen] = React.useState(false);
   const [typeFilter, setTypeFilter] = React.useState<EntryType | "all">(() => {
     const value = readFilter("type");
     return value && isEntryType(value) ? value : "all";
@@ -87,6 +96,7 @@ export function LogbookPage() {
     const value = readFilter("status");
     return STATUS_FILTERS.find((item) => item.value === value)?.value ?? "all";
   });
+  const clearFilters = () => { setTypeFilter("all"); setStatusFilter("all"); };
 
   const load = React.useCallback(async () => {
     if (!user?.studentProfileId) {
@@ -191,6 +201,8 @@ export function LogbookPage() {
 
   const visible = entries.filter((entry) =>
     (typeFilter === "all" || entry.type === typeFilter) && (statusFilter === "all" || entry.status === statusFilter));
+  const mobileVisible = entries.filter((entry) => isInPeriod(parseEntryDate(entry.row.date), period, new Date()) &&
+    (typeFilter === "all" || entry.type === typeFilter) && (statusFilter === "all" || entry.status === statusFilter));
   // Open the entry's own page. An academic entry opens its category page when the department has one.
   const hrefFor = (entry: Entry) => {
     if (entry.type === "academic") {
@@ -216,28 +228,82 @@ export function LogbookPage() {
   };
   const otherRecords = logTypes.filter((item, index) =>
     !isEntryType(item.action) && logTypes.findIndex((other) => other.href === item.href) === index);
+  const now = new Date();
+  const counts = entries.reduce<Record<string, number>>((acc, entry) => {
+    const entryDate = parseEntryDate(entry.row.date);
+    if (entry.status === "rejected" || !entryDate || !isInPeriod(entryDate, period, now)) return acc;
+    acc[entry.type] = (acc[entry.type] ?? 0) + 1;
+    return acc;
+  }, {});
+  const countLabels: Record<EntryType, { singular: string; plural: string }> = {
+    case: { singular: "case", plural: "cases" },
+    procedure: { singular: "procedure", plural: "procedures" },
+    "clinical-work": { singular: "clinical work", plural: "clinical work" },
+    conference: { singular: "conference", plural: "conferences" },
+    academic: { singular: "academic", plural: "academic" },
+  };
+  const summary = [...typeChips.keys(), ...entries.map((entry) => entry.type).filter((type) => !typeChips.has(type))]
+    .filter((type, index, all) => all.indexOf(type) === index && counts[type])
+    .map((type) => <React.Fragment key={type}><DemoCount value={counts[type]} /> {counts[type] === 1 ? countLabels[type].singular : countLabels[type].plural}</React.Fragment>);
+  const datedEntries = entries.filter((entry) => entry.status !== "rejected").map((entry) => parseEntryDate(entry.row.date));
+  const thisWeekDays = weekDays(now);
+  const weeklyCounts = countByDay(datedEntries, thisWeekDays);
+  const monthlyWeeks = monthWeeks(now);
+  const monthlyCounts = monthlyWeeks.map(({ days }) => countByDay(datedEntries, days));
+  const activeFilterCount = Number(typeFilter !== "all") + Number(statusFilter !== "all");
+  const noEntriesPeriod = period === "week" ? "this week" : period === "month" ? "this month" : "this year";
+  const renderFilterChips = () => <>
+    <div role="group" aria-label="Filter by type" className="flex gap-2 overflow-x-auto pb-1">
+      <button type="button" aria-pressed={typeFilter === "all"} className={chipClass(typeFilter === "all")} onClick={() => setTypeFilter("all")}>All types</button>
+      {[...typeChips].map(([type, chip]) => <button key={type} type="button" aria-pressed={typeFilter === type} className={chipClass(typeFilter === type)} onClick={() => setTypeFilter(type)}>{chip.label}</button>)}
+    </div>
+    <div role="group" aria-label="Filter by status" className="flex gap-2 overflow-x-auto pb-1">
+      {STATUS_FILTERS.map((item) => <button key={item.value} type="button" aria-pressed={statusFilter === item.value} className={chipClass(statusFilter === item.value)} onClick={() => setStatusFilter(item.value)}>{item.label}</button>)}
+    </div>
+  </>;
 
   return (
     <div className="space-y-5 pb-6">
+      <CanopyExtension ownsTitle>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h1 className="font-display text-3xl font-semibold text-white">Logbook</h1>
+          <button type="button" onClick={() => setFilterOpen(true)} aria-haspopup="dialog" className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/30 bg-white/10 px-3 text-sm font-semibold text-white">
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />Filter{activeFilterCount ? ` · ${activeFilterCount}` : ""}
+          </button>
+        </div>
+        <PeriodSwitch value={period} onChange={setPeriod} layoutId="logbook-period" />
+        <div className="mt-3 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 text-white">
+          <div className="min-w-0"><p className="text-sm font-semibold">{periodRangeLabel(period, now)}</p><p className="mt-1 text-xs text-white/80">{summary.length ? summary.map((part, index) => <React.Fragment key={index}>{index > 0 && " · "}{part}</React.Fragment>) : "No entries"}</p></div>
+          {period === "week" && <div role="img" aria-label={`${weeklyCounts.filter((count) => count > 0).length} days with entries this week`} className="flex gap-1.5">{thisWeekDays.map((day, index) => <span key={day.toISOString()} className="flex w-5 flex-col items-center gap-1 text-[9px] text-white/70">{"MTWTFSS"[index]}<span className={`h-1.5 w-1.5 rounded-full ${weeklyCounts[index] ? "bg-white" : "bg-white/30"}`} /></span>)}</div>}
+          {period === "month" && <span className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold">{datedEntries.filter((date) => date && isInPeriod(date, "month", now)).length} entries</span>}
+          {period === "month" && <div role="img" aria-label={`${datedEntries.filter((date) => date && isInPeriod(date, "month", now)).length} entries this month`} className="col-span-2 flex items-end gap-2 border-t border-white/15 pt-2">{monthlyWeeks.map(({ index, days }, weekIndex) => {
+            const values = monthlyCounts[weekIndex]; const max = Math.max(1, ...values);
+            return <div key={index} className="flex min-w-0 flex-1 items-end gap-[2px]">{values.map((count, dayIndex) => <span key={`${index}-${dayIndex}`} className="min-w-[2px] flex-1 rounded-t-sm bg-white/75" style={{ height: `${count ? Math.max(4, count / max * 20) : 3}px`, opacity: count ? 0.9 : 0.25 }} />)}</div>;
+          })}</div>}
+          {period === "month" && <div className="col-span-2 flex gap-2">{monthlyWeeks.map(({ index }) => <span key={index} className="flex-1 text-center text-[9px] text-white/60">W{index}</span>)}</div>}
+        </div>
+      </CanopyExtension>
       <header className="hidden md:block">
         <p className="page-eyebrow">Your records</p>
         <h1 className="mt-1 text-2xl font-semibold text-ink">Logbook</h1>
       </header>
 
-      <div className="space-y-2">
-        <div role="group" aria-label="Filter by type" className="flex gap-2 overflow-x-auto pb-1">
-          <button type="button" aria-pressed={typeFilter === "all"} className={chipClass(typeFilter === "all")} onClick={() => setTypeFilter("all")}>All types</button>
-          {[...typeChips].map(([type, chip]) => (
-            <button key={type} type="button" aria-pressed={typeFilter === type} className={chipClass(typeFilter === type)} onClick={() => setTypeFilter(type)}>{chip.label}</button>
-          ))}
-        </div>
-        <div role="group" aria-label="Filter by status" className="flex gap-2 overflow-x-auto pb-1">
-          {STATUS_FILTERS.map((item) => (
-            <button key={item.value} type="button" aria-pressed={statusFilter === item.value} className={chipClass(statusFilter === item.value)} onClick={() => setStatusFilter(item.value)}>{item.label}</button>
-          ))}
-        </div>
-      </div>
+      <div className="hidden space-y-2 md:block">{renderFilterChips()}</div>
 
+      <Drawer open={filterOpen} onOpenChange={setFilterOpen}>
+        <DrawerContent className="max-h-[85vh] rounded-t-[24px] border-line-soft bg-[#F6F4EE]">
+          <DrawerHeader className="text-left"><DrawerTitle>Filter entries</DrawerTitle></DrawerHeader>
+          <div className="space-y-4 overflow-y-auto px-4">{renderFilterChips()}</div>
+          <DrawerFooter className="grid grid-cols-2">
+            <button type="button" onClick={clearFilters} className="min-h-11 rounded-xl border border-line-soft bg-white font-semibold text-forest">Clear</button>
+            <DrawerClose asChild><Button type="button">Show entries</Button></DrawerClose>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      <LogbookMinimums studentProfileId={user?.studentProfileId ?? undefined} logs={logs} />
+
+      <div className="hidden md:block">
       {entries.length === 0 ? (
         <Card className="border-card-edge bg-card">
           <CardContent className="flex flex-col items-center gap-4 p-10 text-center">
@@ -251,11 +317,13 @@ export function LogbookPage() {
         <p role="status" className="rounded-xl bg-mist p-4 text-sm text-forest">No entries match these filters.</p>
       ) : (
         <ul className="space-y-2">
-          {visible.map((entry) => {
+          {visible.map((entry, index) => {
             const relog = relogFor(entry);
+            const group = weekGroup(parseEntryDate(entry.row.date), now);
+            const previousGroup = index ? weekGroup(parseEntryDate(visible[index - 1].row.date), now) : null;
             return (
-              <li key={entry.key} className="flex items-stretch gap-2">
-                <Link href={hrefFor(entry)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-2xl border border-card-edge bg-card p-4 hover:bg-mist">
+              <React.Fragment key={entry.key}>{group !== previousGroup && <li className="hidden max-md:block px-1 pt-2 text-xs font-semibold text-helper">{{ this: "This week", last: "Last week", earlier: "Earlier" }[group]}</li>}<li className="flex items-stretch gap-2">
+                <Link href={hrefFor(entry)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-2xl border border-card-edge bg-card p-4 hover:bg-mist max-md:rounded-[20px] max-md:bg-white max-md:shadow-sm">
                   <span className="min-w-0 flex-1 space-y-1">
                     <span className="flex flex-wrap items-center gap-x-2 text-xs text-helper">
                       <span className="font-semibold text-forest">{typeChips.get(entry.type)?.label ?? FALLBACK_TYPE_LABELS[entry.type]}</span>
@@ -263,7 +331,7 @@ export function LogbookPage() {
                     </span>
                     <span className="block break-words text-sm font-semibold text-ink">{entry.title}</span>
                     <span className="flex flex-wrap items-center gap-2">
-                      <Badge className={statusBadgeClasses(entry.status)}>{STATUS_LABELS[entry.status] ?? entry.status}</Badge>
+                      <Badge className={`${statusBadgeClasses(entry.status)} ${entry.status === "verified" ? "max-md:bg-mint! max-md:text-deep! max-md:border-mint!" : entry.status === "pending" ? "max-md:bg-canopy-terracotta/20! max-md:text-ink! max-md:border-canopy-terracotta!" : entry.status === "rejected" ? "" : "max-md:bg-mist! max-md:text-soft-ink! max-md:border-line-soft!"}`}>{STATUS_LABELS[entry.status] ?? entry.status}</Badge>
                       {entry.supervisorName && <span className="text-xs text-helper">{entry.supervisorName}</span>}
                     </span>
                   </span>
@@ -275,11 +343,37 @@ export function LogbookPage() {
                     Log another like this
                   </button>
                 )}
-              </li>
+              </li></React.Fragment>
             );
           })}
         </ul>
       )}
+      </div>
+
+      <div className="space-y-2 md:hidden">
+        {mobileVisible.length === 0 ? (
+          <div role="status" className="rounded-[20px] bg-white p-5 text-center shadow-sm">
+            <p className="text-sm text-helper">No entries {noEntriesPeriod}.</p>
+            {period !== "all" && <button type="button" onClick={() => setPeriod("all")} className="mt-3 min-h-10 rounded-full bg-sage px-4 text-sm font-semibold text-forest">Show all time</button>}
+          </div>
+        ) : mobileVisible.map((entry, index) => {
+          const relog = relogFor(entry);
+          const date = parseEntryDate(entry.row.date);
+          const group = entryGroupLabel(date, period, now);
+          const previous = index ? entryGroupLabel(parseEntryDate(mobileVisible[index - 1].row.date), period, now) : null;
+          return <React.Fragment key={entry.key}>
+            {group !== previous && <h2 className="px-1 pt-3 text-xs font-semibold text-helper">{group}</h2>}
+            <article className="overflow-hidden rounded-[20px] border border-card-edge bg-white shadow-sm">
+              <Link href={hrefFor(entry)} className="flex min-h-16 items-start gap-3 p-4 pb-2">
+                <span className="min-w-0 flex-1"><span className="flex items-start justify-between gap-2"><span className="text-sm font-semibold leading-5 text-ink">{entry.title}</span><Badge className={`shrink-0 ${statusBadgeClasses(entry.status)} ${entry.status === "verified" ? "bg-mint! text-deep! border-mint!" : entry.status === "pending" ? "bg-canopy-terracotta/20! text-ink! border-canopy-terracotta!" : entry.status === "rejected" ? "" : "bg-mist! text-soft-ink! border-line-soft!"}`}>{entry.status === "verified" ? "✓ Verified" : entry.status === "rejected" ? "Revision" : STATUS_LABELS[entry.status] ?? entry.status}</Badge></span>
+                  <span className="mt-1 block text-xs text-helper">{[typeChips.get(entry.type)?.label ?? FALLBACK_TYPE_LABELS[entry.type], entry.date ? formatLogbookDate(entry.date) : null, entry.supervisorName].filter(Boolean).join(" · ")}</span>
+                </span><ChevronRight className="mt-1 h-4 w-4 shrink-0 text-helper" aria-hidden="true" />
+              </Link>
+              {relog && <div className="px-4 pb-3"><button type="button" onClick={() => logAnother(relog)} className="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold text-forest"><CopyPlus className="h-4 w-4" aria-hidden="true" />Log another like this</button></div>}
+            </article>
+          </React.Fragment>;
+        })}
+      </div>
 
       {otherRecords.length > 0 && (
         <section aria-labelledby="logbook-other-records" className="space-y-2">

@@ -6,6 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { DemoCount } from "@/components/DemoMotion";
 import { WeeklyDigest } from "@/components/hod/WeeklyDigest";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
+import { ProgressArc } from "@/components/home/ProgressArc";
 import {
   residentsNeedingAttention,
   type AnalyticsData,
@@ -64,7 +66,22 @@ export function HodHome({
 
   return (
     <>
-      <div data-tour="hod-overview" className="mobile-portal-banner rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <CanopyExtension ownsTitle>
+        <div className="space-y-3">
+          <h2 className="text-xl font-semibold text-white!">{departmentName}</h2>
+          <p className="text-xs text-white/80">{userName} · Department overview</p>
+          {analyticsData && analyticsData.totalStudents > 0 && (
+            <div className="mx-auto flex w-[200px] flex-col items-center">
+              <ProgressArc value={analyticsData.avgCompletion} label="average progress" ariaLabel={`Average progress ${analyticsData.avgCompletion}%`} />
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {analyticsData && <span className="rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white">{analyticsData.totalStudents} residents</span>}
+            {queue.status === "ready" && <span className="rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white">{queue.pendingCount} in your queue</span>}
+          </div>
+        </div>
+      </CanopyExtension>
+      <div data-tour="hod-overview" className="mobile-portal-banner max-md:hidden! rounded-2xl bg-deep p-6 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <Badge className="bg-white/20 text-white border-forest/30 text-xs font-semibold mb-2">
             Head of Department Dashboard
@@ -88,7 +105,7 @@ export function HodHome({
         )}
       </div>
 
-      <Card className="border-line-soft bg-white shadow-sm">
+      <Card className="max-md:rounded-[24px] border-line-soft bg-white shadow-sm max-md:shadow-md">
         <CardHeader className="border-b border-line-soft p-4">
           <CardTitle className="text-base">Waiting for you</CardTitle>
         </CardHeader>
@@ -114,9 +131,9 @@ export function HodHome({
         </CardContent>
       </Card>
 
-      <Card className="border-line-soft bg-white shadow-sm">
+      <Card className="max-md:rounded-[24px] max-md:border-l-4 max-md:border-l-canopy-terracotta border-line-soft bg-white shadow-sm max-md:shadow-md">
         <CardHeader className="border-b border-line-soft p-4">
-          <CardTitle className="text-base">Residents behind</CardTitle>
+          <CardTitle className="text-base"><span className="md:hidden">Needs attention</span><span className="hidden md:inline">Residents behind</span></CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {queue.status === "loading" ? (

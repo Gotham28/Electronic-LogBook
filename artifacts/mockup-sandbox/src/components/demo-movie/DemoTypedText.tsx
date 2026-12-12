@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useDemoMotionEnabled } from "../DemoMotion";
+import { isDemoMode } from "@/lib/session";
 
 export function useDemoTypedValue(text: string, enabled: boolean) {
   const [revealedText, setRevealedText] = React.useState(enabled ? "" : text);
@@ -45,7 +46,7 @@ export function useDemoTypedValue(text: string, enabled: boolean) {
 }
 
 export function DemoTypedText({ text, onDone, className }: { text: string; onDone?: () => void; className?: string }) {
-  const motionEnabled = useDemoMotionEnabled();
+  const motionEnabled = useDemoMotionEnabled() && isDemoMode();
   const { revealedText, done } = useDemoTypedValue(text, motionEnabled);
   
   React.useEffect(() => {

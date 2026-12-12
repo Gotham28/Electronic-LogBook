@@ -2,7 +2,7 @@ import * as React from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { HelpCircle, Mic, MicOff, SendHorizontal, X } from "lucide-react";
+import { BookOpen, ChartNoAxesColumnIncreasing, ChevronRight, CircleHelp, ClipboardCheck, HelpCircle, Mic, MicOff, SendHorizontal, X } from "lucide-react";
 import { ArogyaCharacter, type ArogyaState } from "./ArogyaCharacter";
 import { apiGet, apiPost, applyMochiAction, submitSupportTicket, undoMochiAction, type ArogyaAnswer, type ArogyaContextResponse } from "@/lib/apiClient";
 import { openSupportWidget, registerArogyaPanelMount } from "@/components/SupportWidget";
@@ -14,6 +14,9 @@ import { AssistantAnswer, type MochiEditHandlers } from "./AssistantAnswer";
 import { displayAssistantError } from "./assistantCopy";
 import { playDemoSound } from "@/lib/demoSounds";
 import { DemoTypedText } from "../demo-movie/DemoTypedText";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 
 type RoleType = "Student" | "Faculty" | "HOD";
 type ResidentOption = { id: number; name: string; registrationNumber?: string | null; batch?: string | null };
@@ -46,6 +49,8 @@ interface ArogyaPanelProps {
 
 export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, studentProfileId, notifItems, maintenanceNotice, onNavigate, presentation = "bubble" }: ArogyaPanelProps) {
   const isPage = presentation === "page";
+  const isMobile = useIsMobile();
+  const currentUser = useCurrentUser();
   const [characterState, setCharacterState] = React.useState<ArogyaState>("idle");
   const [question, setQuestion] = React.useState("");
   const [messages, setMessages] = React.useState<{
@@ -65,10 +70,52 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const [selectedResidentId, setSelectedResidentId] = React.useState("");
   const [selectedContext, setSelectedContext] = React.useState<ArogyaSelectedContext>({ studentId: studentProfileId });
   const requestSequence = React.useRef(0);
+  const messageListRef = React.useRef<HTMLDivElement>(null);
   const wasOpen = React.useRef(false);
-  const { refresh: refreshDepartment, config } = useDepartment();
+  const { refresh: refreshDepartment, config, department } = useDepartment();
+  const [launcherHidden, setLauncherHidden] = React.useState(false);
 
   React.useEffect(() => registerArogyaPanelMount(), []);
+
+  React.useEffect(() => {
+    if (!isPage || !isMobile || typeof window === "undefined" || messages.length === 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      const list = messageListRef.current;
+      if (!list) return;
+      const userMessages = list.querySelectorAll<HTMLElement>('[data-mochi-role="user"]');
+      const lastUserMessage = userMessages[userMessages.length - 1];
+      lastUserMessage?.scrollIntoView({ block: "start", behavior: "auto" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isPage, isMobile, messages.length]);
+
+  React.useEffect(() => {
+    if (isPage || !isMobile || typeof window === "undefined") {
+      setLauncherHidden(false);
+      return;
+    }
+    const scroller = document.querySelector<HTMLElement>('[data-slot="sidebar-inset"]');
+    if (!scroller) return;
+    let previousTop = scroller.scrollTop;
+    const onScroll = () => {
+      if (open) {
+        setLauncherHidden(false);
+        previousTop = scroller.scrollTop;
+        return;
+      }
+      const top = scroller.scrollTop;
+      if (top < 72) setLauncherHidden(false);
+      else if (top > previousTop + 4) setLauncherHidden(true);
+      else if (top < previousTop - 4) setLauncherHidden(false);
+      previousTop = top;
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [isPage, isMobile, open]);
+
+  React.useEffect(() => {
+    if (open) setLauncherHidden(false);
+  }, [open]);
 
   const appendDictatedText = React.useCallback((transcript: string) => {
     const nextPart = transcript.trim();
@@ -396,10 +443,64 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     }
   }, [assistantContext]);
 
+  const promptItems: Array<{ label: string; icon: React.ReactNode; onClick: () => void | Promise<void>; dataTour?: string }> = role === "Student" ? [
+    { label: "My entries", icon: <BookOpen className="h-5 w-5" aria-hidden="true" />, onClick: handleMyEntries },
+    { label: "My gaps", icon: <ChartNoAxesColumnIncreasing className="h-5 w-5" aria-hidden="true" />, onClick: handleMyGaps },
+    { label: "My progress coach", icon: <ClipboardCheck className="h-5 w-5" aria-hidden="true" />, onClick: handleProgressCoach, dataTour: "arogya-coach" },
+    { label: "What's due?", icon: <CircleHelp className="h-5 w-5" aria-hidden="true" />, onClick: handleWhatsDue, dataTour: "arogya-due" },
+  ] : role === "Faculty" ? [
+    { label: "My pending reviews", icon: <ClipboardCheck className="h-5 w-5" aria-hidden="true" />, onClick: handlePendingReviews },
+  ] : [
+    { label: "Department report", icon: <BookOpen className="h-5 w-5" aria-hidden="true" />, onClick: () => handleDepartmentReport("report"), dataTour: "arogya-report" },
+    { label: "Who's falling behind?", icon: <ChartNoAxesColumnIncreasing className="h-5 w-5" aria-hidden="true" />, onClick: () => handleDepartmentReport("falling_behind"), dataTour: "arogya-falling-behind" },
+  ];
+  const firstName = currentUser?.name?.trim().split(/\s+/)[0];
+  const readyForHelp = assistantContext !== null && !contextError;
+
   // One conversation surface, shared by the bubble popover and the student page.
   const conversation = (
       <>
-        <header className="flex shrink-0 items-center justify-between border-b border-line-soft bg-white px-4 py-3">
+        {isPage && isMobile && <CanopyExtension ownsTitle>
+          <div className={`mochi-canopy-open flex items-end justify-between gap-3 transition-[opacity,transform] duration-300 ${messages.length ? "pointer-events-none absolute opacity-0 -translate-y-2" : "opacity-100 translate-y-0"}`}>
+            <div className="relative z-10 min-w-0 pb-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-3xl font-semibold tracking-tight text-white">Mochi</h1>
+                {readyForHelp && <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">Ready to help</span>}
+                <Button type="button" variant="ghost" size="icon" aria-label="Inform the devs" onClick={(event) => {
+                  dictation.abortCapture();
+                  openSupportWidget({ trigger: event.currentTarget });
+                }} className="h-9 w-9 rounded-full text-white hover:bg-white/15 hover:text-white">
+                  <HelpCircle className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+              <p className="mt-1 text-sm text-white/80">{department.name} · logbook</p>
+            </div>
+            <div className="mochi-leafy-arch relative h-28 w-28 shrink-0 overflow-hidden rounded-t-[3.5rem] border border-white/15 bg-white/10">
+              <span className="mochi-arch-leaf mochi-arch-leaf-one" aria-hidden="true" />
+              <span className="mochi-arch-leaf mochi-arch-leaf-two" aria-hidden="true" />
+              <img src={`${import.meta.env.BASE_URL}mochi/wave.png`} alt="" className="absolute bottom-0 left-1/2 h-24 w-24 max-w-none -translate-x-1/2 object-contain object-bottom" />
+            </div>
+          </div>
+          <div className={`mochi-canopy-compact flex items-center gap-3 transition-[opacity,transform] duration-300 ${messages.length ? "opacity-100 translate-y-0" : "pointer-events-none absolute opacity-0 translate-y-2"}`}>
+            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-white/15 ring-1 ring-white/30">
+              <img src={`${import.meta.env.BASE_URL}mochi/risen.png`} alt="" className="h-full w-full object-cover" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-lg font-semibold text-white">Mochi</h1>
+                {readyForHelp && <span className="rounded-full border border-white/25 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white">Ready to help</span>}
+              </div>
+              <p className="truncate text-xs text-white/75">{department.name} · logbook</p>
+            </div>
+            <Button type="button" variant="ghost" size="icon" aria-label="Inform the devs" onClick={(event) => {
+              dictation.abortCapture();
+              openSupportWidget({ trigger: event.currentTarget });
+            }} className="h-10 w-10 shrink-0 rounded-full text-white hover:bg-white/15 hover:text-white">
+              <HelpCircle className="h-5 w-5" aria-hidden="true" />
+            </Button>
+          </div>
+        </CanopyExtension>}
+        <header className={`flex shrink-0 items-center justify-between border-b border-line-soft bg-white px-4 py-3 ${isPage && isMobile ? "max-md:hidden" : ""}`}>
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-line-soft">
               <img src={`${import.meta.env.BASE_URL}gothos-logo.png`} alt="Gothos Labs" width={66} height={57} className="absolute -top-1 left-1/2 h-auto w-[66px] max-w-none -translate-x-1/2" />
@@ -420,8 +521,8 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               }}
               className="h-9 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest hover:bg-mist"
             >
-              <HelpCircle className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              Inform the devs
+              <HelpCircle className={`h-3.5 w-3.5 ${isPage ? "mr-1.5" : "max-md:mr-0"}`} aria-hidden="true" />
+              <span className={isPage ? "" : "max-md:sr-only"}>Inform the devs</span>
             </Button>
             {!isPage && <Button
               type="button"
@@ -437,7 +538,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           <p id="arogya-panel-description" className="sr-only">Mochi assistant panel with role-specific suggestions and a prompt box.</p>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+        <div ref={messageListRef} className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 ${isPage && isMobile ? "mochi-page-content max-md:overflow-visible max-md:px-5 max-md:py-5" : ""}`}>
           {contextError && <p role="alert" className="rounded-lg border border-status-border bg-status p-2 text-xs text-status-foreground">{contextError}</p>}
           {maintenanceNotice && (
             <section aria-label="ELogbook service notice" className="shrink-0 rounded-xl border border-line-soft border-l-4 border-l-forest bg-card p-3 shadow-sm">
@@ -447,21 +548,22 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             </section>
           )}
 
-          <section aria-label="Sample prompts" className="shrink-0">
+          {isPage && isMobile && messages.length === 0 && <div className="mochi-greeting-bubble self-start rounded-2xl rounded-tl-md bg-sage px-4 py-3 text-sm font-medium leading-relaxed text-ink">Hi{firstName ? ` ${firstName}` : ""}! What are we checking or logging today?</div>}
+          <section aria-label="Sample prompts" className={`shrink-0 ${isPage && isMobile ? "max-md:hidden" : ""}`}>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-helper">Try a prompt</p>
             <div className="flex flex-wrap gap-2">
               {role === "Student" && (
                 <>
-                  <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyEntries}>
+                <Button type="button" variant="outline" size="sm" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleMyEntries}>
                     My entries
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleMyGaps}>
+                <Button type="button" variant="outline" size="sm" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleMyGaps}>
                     My gaps
                   </Button>
-                  <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleProgressCoach}>
+                <Button type="button" variant="outline" size="sm" data-tour="arogya-coach" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleProgressCoach}>
                     My progress coach
                   </Button>
-                  <Button type="button" variant="outline" size="sm" data-tour="arogya-due" className="min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist" onClick={handleWhatsDue}>
+                <Button type="button" variant="outline" size="sm" data-tour="arogya-due" className={`min-h-11 rounded-full bg-card px-3 text-xs text-forest shadow-sm hover:bg-mist ${isPage ? "max-md:bg-sage" : ""}`} onClick={handleWhatsDue}>
                     What's due?
                   </Button>
                 </>
@@ -498,21 +600,31 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             </div>}
           </section>
 
+          {isPage && isMobile && messages.length === 0 && <div className="grid shrink-0 gap-2.5" aria-label="Suggested prompts">
+            {promptItems.map((prompt) => <Button key={prompt.label} type="button" variant="outline" data-tour={prompt.dataTour} onClick={prompt.onClick} className="min-h-[3.75rem] w-full justify-start gap-3 rounded-2xl border-white bg-white px-4 text-left text-sm font-semibold text-forest shadow-[0_4px_16px_rgba(20,35,27,.05)] hover:bg-white">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mist text-forest">{prompt.icon}</span>
+              <span className="flex-1">{prompt.label}</span>
+              <ChevronRight className="h-4 w-4 text-helper" aria-hidden="true" />
+            </Button>)}
+          </div>}
+
           <div role="log" aria-label="Mochi conversation" aria-live="polite" data-tour="arogya-messages" className="flex min-h-0 flex-1 flex-col gap-3">
             {messages.length === 0 ? (
-              <div className="my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl border border-card-edge bg-card px-5 py-5 text-center shadow-sm">
+              <div className={`my-auto flex min-h-32 flex-col items-center justify-center rounded-2xl border border-card-edge bg-card px-5 py-5 text-center shadow-sm ${isPage && isMobile ? "max-md:hidden" : ""}`}>
                 <ArogyaCharacter state={characterState} size={54} />
                 <p className="mt-2 text-sm font-semibold text-ink">What can I help with?</p>
                 <p className="mt-1 max-w-[18rem] text-xs leading-relaxed text-helper">Choose a sample prompt above or write your own below.</p>
               </div>
             ) : messages.map((msg, idx) => (
-              <div key={idx} className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
+              <div key={idx} data-mochi-role={msg.role} className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
                 {msg.role === "arogya" && (
-                  <div className="mt-1 shrink-0">
+                  isPage && isMobile ? <div className="mt-1 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-line-soft">
+                    <img src={`${import.meta.env.BASE_URL}mochi/${idx === messages.length - 1 && characterState === "thinking" ? "thinking" : "risen"}.png`} alt="" className="h-full w-full object-cover" />
+                  </div> : <div className="mt-1 shrink-0">
                     <ArogyaCharacter state={idx === messages.length - 1 ? characterState : "idle"} size={28} />
                   </div>
                 )}
-                <div className={`max-w-[88%] rounded-2xl border px-3.5 py-3 text-sm shadow-sm ${msg.role === "user" ? "rounded-tr-md border-forest bg-forest text-right text-white" : "rounded-tl-md border-line-soft bg-mist text-left text-ink"}`}>
+                <div className={`max-w-[88%] rounded-2xl border px-3.5 py-3 text-sm shadow-sm ${msg.role === "user" ? `rounded-tr-md border-forest ${isPage ? "max-md:bg-deep max-md:text-white! max-md:[&_*]:text-white!" : "bg-forest"} text-right text-white` : `rounded-tl-md border-line-soft ${isPage ? "max-md:bg-sage" : "bg-mist"} text-left text-ink`} ${isPage && isMobile ? (msg.role === "user" ? "mochi-page-user-bubble" : "mochi-page-assistant-bubble") : ""}`}>
                   {msg.answer ? (
                     <AssistantAnswer answer={msg.answer} edit={editHandlers}
                       question={idx > 0 && messages[idx - 1].role === "user" ? messages[idx - 1].text ?? "" : ""}
@@ -565,7 +677,10 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           </div>
         </div>
 
-        <footer className="shrink-0 border-t border-line-soft bg-white px-4 pb-3 pt-3.5">
+        <footer className={`shrink-0 border-t border-line-soft bg-white px-4 pb-3 pt-3.5 ${isPage && isMobile ? "mochi-page-composer" : ""}`}>
+          {isPage && isMobile && messages.length > 0 && <div aria-label="Sample prompts" className="mochi-prompt-chips mb-3 flex gap-2 overflow-x-auto pb-1">
+            {promptItems.map((prompt) => <Button key={prompt.label} type="button" variant="outline" data-tour={prompt.dataTour} onClick={prompt.onClick} className="min-h-9 shrink-0 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest">{prompt.label}</Button>)}
+          </div>}
           {messages.length > 0 && <div className="mb-2 flex justify-end"><button type="button" onClick={() => {
             requestSequence.current++;
             setMessages([]);
@@ -581,10 +696,11 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               }
               void handleAsk(e);
             }}
-            className="flex flex-col gap-1.5"
+            className={`flex flex-col gap-1.5 ${isPage && isMobile ? "mochi-composer-form" : ""}`}
           >
-            <label htmlFor="arogya-ask-input" className="text-xs font-semibold text-ink">Ask Mochi</label>
-            <div className="relative">
+            <label htmlFor="arogya-ask-input" className={`text-xs font-semibold text-ink ${isPage && isMobile ? "sr-only" : ""}`}>Ask Mochi</label>
+            <div className={isPage && isMobile ? "mochi-composer-row" : "contents"}>
+            <div className={`relative ${isPage && isMobile ? "mochi-input-shell" : ""}`}>
               <Input
                 id="arogya-ask-input"
                 data-tour="arogya-input"
@@ -592,7 +708,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 onChange={(e) => setQuestion(e.target.value)}
                 disabled={characterState === "thinking" || assistantContext === null}
                 placeholder="Write a prompt..."
-                className="h-12 rounded-2xl border-input bg-mist pr-24 text-sm focus-visible:ring-ring"
+                className={`h-12 rounded-2xl border-input bg-mist pr-24 text-sm focus-visible:ring-ring ${isPage ? "max-md:rounded-full" : ""}`}
               />
               <Button
                 type="button"
@@ -614,7 +730,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                   dictation.status === "checking"
                 }
                 onClick={dictation.toggleListening}
-                className={`absolute right-12 top-0.5 h-11 w-11 rounded-lg transition-colors ${
+                className={`absolute right-12 top-0.5 h-11 w-11 rounded-lg transition-colors ${isPage ? "max-md:rounded-full" : ""} ${
                   dictation.isListening
                     ? "bg-forest text-white hover:bg-deep"
                     : "text-forest hover:bg-white/80 disabled:text-helper"
@@ -626,18 +742,28 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                   <MicOff className="h-4 w-4" aria-hidden="true" />
                 )}
               </Button>
-              <Button
+              {(!isPage || !isMobile) && <Button
                 type="submit"
                 aria-label="Send prompt to Mochi"
                 disabled={characterState === "thinking" || !question.trim() || assistantContext === null || dictation.isListening}
                 size="icon"
-                className="absolute right-0.5 top-0.5 h-11 w-11 rounded-lg bg-deep text-white shadow-sm hover:bg-deep"
+                className={`absolute right-0.5 top-0.5 h-11 w-11 rounded-lg bg-deep text-white shadow-sm hover:bg-deep ${isPage ? "max-md:rounded-full" : ""}`}
               >
                 <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-              </Button>
+              </Button>}
+            </div>
+            {isPage && isMobile && <Button
+              type="submit"
+              aria-label="Send prompt to Mochi"
+              disabled={characterState === "thinking" || !question.trim() || assistantContext === null || dictation.isListening}
+              size="icon"
+              className="mochi-mobile-send h-12 w-12 shrink-0 rounded-full bg-deep text-white shadow-sm hover:bg-deep"
+            >
+              <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+            </Button>}
             </div>
             {(dictation.announcement || dictation.canInstall) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-helper" role="status" aria-live="polite">
+              <div className={`flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-helper ${isPage && isMobile ? "mochi-voice-notice" : ""}`} role="status" aria-live="polite">
                 <span>{dictation.announcement}</span>
                 {dictation.canInstall && (
                   <button
@@ -650,7 +776,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 )}
               </div>
             )}
-            <p className="mt-1 text-center text-xs text-helper">Powered by Gothos Labs</p>
+            <p className={`mt-1 text-center text-xs text-helper ${isPage && isMobile ? "mochi-powered-note" : ""}`}>Powered by Gothos Labs</p>
           </form>
         </footer>
       </>
@@ -665,7 +791,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
         aria-describedby="arogya-panel-description"
         data-tour="arogya-panel"
         data-demo-assistant-state={characterState}
-        className="print:hidden flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-line-soft bg-white text-ink md:mx-auto md:max-w-3xl"
+        className={`print:hidden flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-line-soft bg-white text-ink md:mx-auto md:max-w-3xl ${isMobile ? "max-md:overflow-visible max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none" : ""}`}
       >
         {conversation}
       </section>
@@ -679,7 +805,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           type="button"
           data-tour="arogya-launcher"
           aria-label={open ? "Close Mochi assistant" : "Open Mochi assistant"}
-          className="print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-colors hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6"
+          className={`print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-[opacity,transform,background-color] duration-200 hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6 ${isMobile && launcherHidden && !open ? "translate-y-20 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}
         >
           <ArogyaCharacter state={characterState} size={44} closeUp />
         </button>

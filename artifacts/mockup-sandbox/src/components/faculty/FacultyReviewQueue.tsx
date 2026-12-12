@@ -43,6 +43,7 @@ import { useDepartment } from "@/lib/department-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PROFESSOR_REVIEW_FLAG_LABELS } from "./types";
 import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/batch-verify";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 
 export function FacultyReviewQueue({
   reviews,
@@ -167,16 +168,28 @@ export function FacultyReviewQueue({
       </AlertDialog>
     </>
   );
+  const pendingCount = Math.max(0, reviews.length - Object.keys(evaluatedLogs).length);
+  const pendingExtension = (
+    <CanopyExtension>
+      <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white">
+        <span className="h-2 w-2 rounded-full bg-canopy-terracotta" aria-hidden="true" />
+        {pendingCount} pending
+      </div>
+    </CanopyExtension>
+  );
   const handleApprove = () => onReview("verified");
   const handleReject = () => onReview("rejected");
 
   if (reviews.length === 0 || currentIndex >= reviews.length) {
     return (
+      <>
+      {pendingExtension}
       <Card className="p-8 text-center bg-white border border-line-soft">
         <CheckCircle2 className="h-12 w-12 text-status-foreground mx-auto mb-3" />
         <h3 className="text-base font-bold text-ink">Review Queue Clear!</h3>
         <p className="text-xs text-helper">All submitted student logs have been reviewed and verified.</p>
       </Card>
+      </>
     );
   }
 
@@ -323,8 +336,9 @@ export function FacultyReviewQueue({
   if (isMobile) {
     return (
       <div className="space-y-3">
+        {pendingExtension}
         {batchVerifyBar}
-        <Card className="border border-line-soft shadow-xs bg-white" data-tour="review-first-item">
+        <Card className="rounded-[24px] border border-line-soft bg-white shadow-md" data-tour="review-first-item">
           <CardContent className="space-y-4 p-4">
             <div className="flex items-center justify-between gap-2 border-b border-line-soft pb-3">
               <Button
@@ -347,14 +361,14 @@ export function FacultyReviewQueue({
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-lg font-bold text-ink break-words">{currentItem.title}</h3>
-              <p className="text-xs text-helper">
-                <strong className="text-ink">{currentItem.studentName}</strong>
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge className="bg-sage text-ink text-xs">{currentItem.type}</Badge>
-                <span className="text-xs text-helper font-mono">{formatLogbookDate(currentItem.date)}</span>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-helper"><strong className="text-ink">{currentItem.studentName}</strong></p>
+                  <h3 className="text-lg font-bold text-ink break-words">{currentItem.title}</h3>
+                </div>
+                <Badge className="shrink-0 rounded-full bg-mint text-forest text-xs">{currentItem.type}</Badge>
               </div>
+              <span className="text-xs text-helper font-mono">{formatLogbookDate(currentItem.date)}</span>
             </div>
 
             {reviewFlags}
@@ -367,12 +381,12 @@ export function FacultyReviewQueue({
           </CardContent>
         </Card>
 
-        <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur">
+        <div className="mobile-review-actions sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 mr-[4.75rem] grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-white/95 p-3 backdrop-blur">
           <Button
             onClick={handleReject}
             disabled={isSubmitting}
             variant="outline"
-            className="min-h-[44px] border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
+            className="min-h-[44px] rounded-full border-status-border text-status-foreground hover:bg-status text-xs font-semibold gap-1"
           >
             <XCircle className="h-4 w-4" /> Return
           </Button>
@@ -380,7 +394,7 @@ export function FacultyReviewQueue({
             onClick={handleApprove}
             disabled={isSubmitting}
             data-tour="review-approve"
-            className="min-h-[44px] bg-forest hover:bg-forest text-white text-xs font-semibold gap-1"
+            className="min-h-[44px] rounded-full bg-deep hover:bg-forest text-white text-xs font-semibold gap-1"
           >
             <CheckCircle2 className="h-4 w-4" /> Verify
           </Button>

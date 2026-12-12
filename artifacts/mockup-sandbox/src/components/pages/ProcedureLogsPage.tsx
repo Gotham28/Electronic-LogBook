@@ -1,6 +1,6 @@
 import { CompletionTargets } from "@/components/CompletionTargets";
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Clock, PlusCircle, Stethoscope, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, PlusCircle, Stethoscope, Loader2, Trash2, Edit3, RotateCcw, Check } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet, apiDelete, apiPatch } from "@/lib/apiClient";
 import { createOrQueue, deleteDraft, getDraftPayload } from "@/lib/offline/outbox";
@@ -1167,9 +1167,9 @@ function Field({ label, children, isAiFilled }: { label: string; children: React
       <div className="flex items-center gap-1.5">
         <Label>{label}</Label>
         {isAiFilled && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-mist text-forest border border-line-soft">
-            <Sparkles className="h-2.5 w-2.5" />
-            <span>AI filled</span>
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-mint/40 text-forest border border-mint">
+            <Check className="h-2.5 w-2.5" />
+            <span>Filled</span>
           </span>
         )}
       </div>

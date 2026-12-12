@@ -105,7 +105,7 @@ export function DemoBanner() {
           aria-label="Demo role"
           value={role}
           onChange={changeRole}
-          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 text-xs font-semibold text-ink shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 sm:max-w-[13rem]"
+          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 md:text-xs font-semibold text-ink shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 sm:max-w-[13rem]"
           style={{ "--tw-ring-color": "var(--demo-accent)" } as React.CSSProperties}
         >
           <option value="student">Resident</option>
@@ -118,7 +118,7 @@ export function DemoBanner() {
         <span className="sr-only">Demo resident</span>
         <select aria-label="Demo resident" value={getSelectedDemoResident().student.id}
           onChange={(event) => { setSelectedDemoResident(Number(event.target.value)); setLocation("/"); }}
-          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 text-xs font-semibold text-ink">
+          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 md:text-xs font-semibold text-ink">
           {getActiveDemoProfile().residents.map(({ student }) => <option key={student.id} value={student.id}>{student.fullName}</option>)}
         </select>
       </label>}
@@ -129,7 +129,7 @@ export function DemoBanner() {
           aria-label="Demo department"
           value={String(getActiveDemoDepartmentId())}
           onChange={changeDepartment}
-          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 text-xs font-semibold text-ink shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 sm:max-w-[13rem]"
+          className="h-11 max-w-full rounded-lg border border-input bg-white px-2.5 md:text-xs font-semibold text-ink shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-1 sm:max-w-[13rem]"
           style={{ "--tw-ring-color": "var(--demo-accent)" } as React.CSSProperties}
         >
           {demoDepartmentOptions.map((option) => (

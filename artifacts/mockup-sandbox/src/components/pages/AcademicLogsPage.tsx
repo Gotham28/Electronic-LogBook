@@ -327,6 +327,9 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
               <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update your details, and resubmit for verification." : academicLogbook ? "Choose the logbook year and section, then enter the details for faculty verification. Record completed appraisal ratings from your appraisal form." : "Add attendance or presentation details for faculty verification."}</ResponsiveModalDescription>
             </ResponsiveModalHeader>
             <form onSubmit={submit} className="space-y-4">
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="academic" disabled={isSubmitting} onExtracted={applyMochiDraft} />
+              ) : null}
               {editLogStatus === "rejected" && (
                 <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
                   <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
@@ -344,9 +347,6 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                   <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
                 </div>
               )}
-              {user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="academic" disabled={isSubmitting} onExtracted={applyMochiDraft} />
-              ) : null}
               {academicLogbook && <Field label="Logbook year *">
                 <Select value={form.trainingYear} onValueChange={(trainingYear) => {
                   const keepSection = !section || section.years.includes(Number(trainingYear));
