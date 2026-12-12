@@ -22,6 +22,7 @@ import {
   SidebarTrigger,
   SidebarRail,
   SidebarInset,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,7 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
+  LifeBuoy,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -64,9 +66,10 @@ import {
 } from "lucide-react";
 
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
+import { openSupportWidget } from "@/components/SupportWidget";
 import { ArogyaPanel } from "@/components/arogya/ArogyaPanel";
 import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
-import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
+import { MOBILE_EDIT_DRAFT_EVENT, OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { MaintenanceNoticeBubble } from "@/components/arogya/MaintenanceNoticeBubble";
 import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
@@ -77,6 +80,9 @@ import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCre
 import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
 import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
+import { BotanicalBackground } from "@/components/BotanicalBackground";
+import { CanopyHeader, CanopyProvider } from "@/components/layout/CanopyHeader";
+import { CanopySplash } from "@/components/CanopySplash";
 import { TestRoleSwitcher } from "@/components/layout/TestRoleSwitcher";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
@@ -270,6 +276,26 @@ function assistantWorkflowForPath(path: string, role: RoleType): string | undefi
     "/professors": "faculty-management", "/requirements": "requirements",
   };
   return map[page];
+}
+
+function SupportMenuItem() {
+  const { setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarMenuItem className="md:hidden">
+      <SidebarMenuButton
+        type="button"
+        onClick={(event) => {
+          setOpenMobile(false);
+          openSupportWidget({ trigger: event.currentTarget });
+        }}
+        className="h-11 w-full rounded-xl px-3 text-soft-ink hover:border hover:border-card-edge hover:bg-card hover:text-forest"
+      >
+        <LifeBuoy className="h-4 w-4" />
+        <span className="flex-1 truncate text-[13px]">Help &amp; support</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 }
 
 export function AppLayout({
@@ -566,6 +592,15 @@ export function AppLayout({
     attachCreateIntentScopeToHistory(action, scope);
   }, [config, isDepartmentSwitching, location, setLocation]);
 
+  React.useEffect(() => {
+    const editDraft = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind?: "case" | "procedure"; id?: string }>).detail;
+      if (detail?.kind && detail.id) handleEditDraft(detail.kind, detail.id);
+    };
+    window.addEventListener(MOBILE_EDIT_DRAFT_EVENT, editDraft);
+    return () => window.removeEventListener(MOBILE_EDIT_DRAFT_EVENT, editDraft);
+  }, [handleEditDraft]);
+
   
   React.useEffect(() => {
     if (!currentUser) return;
@@ -648,13 +683,7 @@ export function AppLayout({
           <Sidebar collapsible="icon" className="print-hidden border-r border-line-soft bg-white/95 shadow-[0_24px_80px_color-mix(in_srgb,var(--gothos-forest)_6%,transparent)] backdrop-blur-xl">
             <SidebarHeader className="h-[74px] overflow-hidden border-b border-line-soft p-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
               <div className="relative flex h-full w-full items-center overflow-hidden group-data-[collapsible=icon]:justify-center">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest text-white shadow-[0_12px_28px_color-mix(in_srgb,var(--gothos-forest)_20%,transparent)] transition-colors duration-200" style={demoMode ? { backgroundColor: "var(--demo-accent)", color: "var(--demo-accent-foreground)" } : undefined}>
-                  <BookOpenCheck className="h-6 w-6" />
-                </div>
-                <div className="absolute left-[52px] top-1/2 w-[180px] -translate-y-1/2 whitespace-nowrap transition-opacity duration-150 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
-                  <p className="font-display text-lg font-bold leading-tight text-ink">E-Logbook</p>
-                  <p className="mt-0.5 text-[11px] font-medium text-helper">Clinical training records</p>
-                </div>
+                <img src="/gothos-logo.png" alt="Gothos Labs" className="h-10 w-auto max-w-[190px] object-contain group-data-[collapsible=icon]:max-w-[40px]" />
               </div>
             </SidebarHeader>
 
@@ -665,6 +694,7 @@ export function AppLayout({
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu className="gap-1">
+                    <SupportMenuItem />
                     <AnimatePresence>
                     {visibleNavigationItems.map((item, index) => {
                       const isActive = navigationIsActive(location, item);
@@ -759,23 +789,19 @@ export function AppLayout({
             <SidebarRail />
           </Sidebar>
 
-          <SidebarInset className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-transparent">
-            <header className="print-hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-soft bg-white/90 px-3 backdrop-blur-xl md:h-[72px] md:px-6">
-              <div className="flex min-w-0 items-center gap-2 md:gap-3">
-                <SidebarTrigger data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />
-                <div className="hidden h-7 w-px bg-sage sm:block" />
-                <div className="min-w-0">
-                  <p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
-                    <span className="hidden md:inline">Department of {department.name}</span>
-                    <span className="md:hidden">{location === "/progress" ? "Your progress" : visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
-                  </p>
-                  <p className="truncate text-[11px] font-medium text-helper">
-                    <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
+          <SidebarInset className="isolate flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-transparent">
+            <CanopyProvider>
+            <div className="print-hidden md:hidden"><BotanicalBackground variant="app" /></div>
+            <CanopyHeader
+              leading={<SidebarTrigger aria-label="Open navigation menu" data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />}
+              title={<p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
+                <span className="hidden md:inline">Department of {department.name}</span>
+                <span className="md:hidden">{location === "/progress" ? "Your progress" : visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
+              </p>}
+              subtitle={<p className="truncate text-[11px] font-medium text-helper">
+                <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
+              </p>}
+              actions={ <>
                 {activeRole === "Student" && <OutboxPill onEditDraft={handleEditDraft} />}
                 {activeRole === "Student" && (
                   <Button
@@ -844,10 +870,10 @@ export function AppLayout({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-            </header>
+              </>}
+            />
 
-            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " flex min-h-[28rem] flex-col" : ""}`}>
+            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " md:flex md:min-h-[28rem] md:flex-col max-md:p-0" : ""}`}>
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
@@ -860,20 +886,18 @@ export function AppLayout({
                 <h1 className="mt-1 text-2xl font-bold">Resident Training Record</h1>
               </div>
               {demoMode && reduceMotion === false ? (
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={location}
-                    initial={{ opacity: 0, x: 12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -8 }}
-                    transition={{ duration: 0.2, ease: "easeOut" }}
-                  >
-                    {children}
-                  </motion.div>
-                </AnimatePresence>
+                <motion.div
+                  key={location}
+                  initial={{ opacity: 0, x: 12 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                >
+                  {children}
+                </motion.div>
               ) : children}
               {studentMochi && mochiPanel}
             </main>
+            </CanopyProvider>
           </SidebarInset>
           <MobileBottomNav
             role={activeRole}
@@ -884,7 +908,8 @@ export function AppLayout({
             onAddLogSelect={handleMobileAddLogSelect}
             facultyAttendanceAvailable={navigationItems.some((item) => item.href === "/daily-attendance")}
           />
-          <Toaster position="top-right" richColors />
+          <CanopySplash />
+          <Toaster position="top-right" mobilePosition="bottom-center" mobileOffset="calc(4.25rem + env(safe-area-inset-bottom))" richColors />
 
           {!studentMochi && mochiPanel}
 

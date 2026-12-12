@@ -38,6 +38,7 @@ import { AcademicRecordDetails } from "@/components/AcademicRecordDetails";
 import { categorySections, filterAcademicLogs, logbookCategory } from "@/lib/academic-navigation";
 import type { VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type AcademicLog = {
@@ -54,6 +55,12 @@ type AcademicLog = {
 
 
 
+
+const ACADEMIC_SECTIONS = [
+  { id: "academic-form-activity", label: "Activity" },
+  { id: "academic-form-details", label: "Details" },
+  { id: "academic-form-review", label: "Review" },
+] as const;
 
 export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
   const isMobile = useIsMobile();
@@ -321,12 +328,15 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
           }
         }}>
           <ResponsiveModalTrigger asChild><Button onClick={() => openNewLog("", false)}><PlusCircle className="h-4 w-4" /> {academicLogbook ? "Add log entry" : "Log academic activity"}</Button></ResponsiveModalTrigger>
-          <ResponsiveModalContent className="max-h-[85dvh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
+          <ResponsiveModalContent className="fp-form-dialog fp-form-entry max-h-[85dvh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
             <ResponsiveModalHeader>
               <ResponsiveModalTitle>{editLogStatus === "rejected" ? "Resubmit academic activity" : editLogId ? "Edit log entry" : "New log entry"}</ResponsiveModalTitle>
               <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update your details, and resubmit for verification." : academicLogbook ? "Choose the logbook year and section, then enter the details for faculty verification. Record completed appraisal ratings from your appraisal form." : "Add attendance or presentation details for faculty verification."}</ResponsiveModalDescription>
             </ResponsiveModalHeader>
             <form onSubmit={submit} className="space-y-4">
+              {user?.studentProfileId ? (
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="academic" disabled={isSubmitting} onExtracted={applyMochiDraft} freshForm={isMobile} />
+              ) : null}
               {editLogStatus === "rejected" && (
                 <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
                   <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
@@ -344,76 +354,80 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
                   <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
                 </div>
               )}
-              {user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="academic" disabled={isSubmitting} onExtracted={applyMochiDraft} />
-              ) : null}
-              {academicLogbook && <Field label="Logbook year *">
-                <Select value={form.trainingYear} onValueChange={(trainingYear) => {
-                  const keepSection = !section || section.years.includes(Number(trainingYear));
-                  setForm({ ...form, trainingYear, ...(keepSection ? {} : { type: "", presentationType: "" }) });
-                  if (!keepSection) setRecordValues({});
-                  setFormError("");
-                }} disabled={isSubmitting}>
-                  <SelectTrigger aria-label="Logbook year"><SelectValue placeholder="Select year" /></SelectTrigger>
-                  <SelectContent>{[1, 2, 3].map((year) => <SelectItem key={year} value={String(year)}>Year {year}</SelectItem>)}</SelectContent>
-                </Select>
-              </Field>}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={section?.fields.some((field) => field.notBeforeLogDate) ? "Start date" : "Date"}><Input aria-label="Entry date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required disabled={isSubmitting} /></Field>
-                <Field label="Activity category">
-                  <Select value={form.type} onValueChange={(value) => { setForm({ ...form, type: value, presentationType: "" }); setRecordValues({}); setFormError(""); }} disabled={isSubmitting}>
-                    <SelectTrigger aria-label="Activity category"><SelectValue placeholder="Select a section" /></SelectTrigger>
+              <FreshFormNavigation mobile={isMobile} sections={ACADEMIC_SECTIONS} />
+              <FreshFormSection mobile={isMobile} section={ACADEMIC_SECTIONS[0]}>
+                {academicLogbook && <Field label="Logbook year *">
+                  <Select value={form.trainingYear} onValueChange={(trainingYear) => {
+                    const keepSection = !section || section.years.includes(Number(trainingYear));
+                    setForm({ ...form, trainingYear, ...(keepSection ? {} : { type: "", presentationType: "" }) });
+                    if (!keepSection) setRecordValues({});
+                    setFormError("");
+                  }} disabled={isSubmitting}>
+                    <SelectTrigger aria-label="Logbook year"><SelectValue placeholder="Select year" /></SelectTrigger>
+                    <SelectContent>{[1, 2, 3].map((year) => <SelectItem key={year} value={String(year)}>Year {year}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label={section?.fields.some((field) => field.notBeforeLogDate) ? "Start date" : "Date"}><Input aria-label="Entry date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required disabled={isSubmitting} /></Field>
+                  <Field label="Activity category">
+                    <Select value={form.type} onValueChange={(value) => { setForm({ ...form, type: value, presentationType: "" }); setRecordValues({}); setFormError(""); }} disabled={isSubmitting}>
+                      <SelectTrigger aria-label="Activity category"><SelectValue placeholder="Select a section" /></SelectTrigger>
+                      <SelectContent>
+                        {!academicOptions.length && <p className="text-sm text-helper">Your HOD has not configured academic activities yet.</p>}
+                        {availableOptions.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                        {editLogId && !availableOptions.some((item) => item.value === form.type) && <SelectItem value={form.type}>{section?.name || form.type} (existing entry)</SelectItem>}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+                {section ? (section.participation && <Field label="Participation *">
+                  <Select value={form.presentationType} onValueChange={(presentationType) => setForm({ ...form, presentationType })} disabled={isSubmitting}>
+                    <SelectTrigger aria-label="Participation"><SelectValue placeholder="Select participation" /></SelectTrigger>
+                    <SelectContent>{section.participation.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>) : config?.enabledFeatures?.academicActivityExtras ? (
+                  <Field label="Presentation format (optional)">
+                    <Select value={form.presentationType} onValueChange={(value) => setForm({ ...form, presentationType: value })}>
+                      <SelectTrigger aria-label="Presentation format (optional)"><SelectValue placeholder="Select format" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Presented">Presented</SelectItem>
+                        <SelectItem value="Attended">Attended</SelectItem>
+                        <SelectItem value="Supervised">Supervised</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label="Presentation format (optional)"><Input aria-label="Presentation format (optional)" value={form.presentationType} onChange={(e) => setForm({ ...form, presentationType: e.target.value })} maxLength={160} /></Field>
+                )}
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={ACADEMIC_SECTIONS[1]}>
+                <Field label={section?.topicLabel || "Topic / Title / Impression"}>
+                  {section?.multilineTopic
+                    ? <Textarea aria-label={section.topicLabel} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} maxLength={4000} required disabled={isSubmitting} />
+                    : <Input aria-label={section?.topicLabel || "Topic / Title / Impression"} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} maxLength={4000} required disabled={isSubmitting} />}
+                </Field>
+                {section && <AcademicRecordFields section={section} values={recordValues} onChange={setRecordValues} disabled={isSubmitting} />}
+                {(section || config?.enabledFeatures?.academicActivityExtras) && (
+                  <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                    <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                      {section ? "Notes (optional)" : "Description (optional)"}
+                    </summary>
+                    <div className="mt-3 md:mt-0">
+                      <Field label={section ? "Notes (optional)" : "Description (optional)"}><Textarea aria-label={section ? "Notes" : "Description"} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} disabled={isSubmitting} /></Field>
+                    </div>
+                  </details>
+                )}
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={ACADEMIC_SECTIONS[2]}>
+                <Field label="Reviewing faculty member">
+                  <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })} disabled={isSubmitting}>
+                    <SelectTrigger aria-label="Reviewing faculty member"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
                     <SelectContent>
-                      {!academicOptions.length && <p className="text-sm text-helper">Your HOD has not configured academic activities yet.</p>}
-                      {availableOptions.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
-                      {editLogId && !availableOptions.some((item) => item.value === form.type) && <SelectItem value={form.type}>{section?.name || form.type} (existing entry)</SelectItem>}
+                      {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </Field>
-              </div>
-              {section ? (section.participation && <Field label="Participation *">
-                <Select value={form.presentationType} onValueChange={(presentationType) => setForm({ ...form, presentationType })} disabled={isSubmitting}>
-                  <SelectTrigger aria-label="Participation"><SelectValue placeholder="Select participation" /></SelectTrigger>
-                  <SelectContent>{section.participation.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
-                </Select>
-              </Field>) : config?.enabledFeatures?.academicActivityExtras ? (
-                <Field label="Presentation format (optional)">
-                  <Select value={form.presentationType} onValueChange={(value) => setForm({ ...form, presentationType: value })}>
-                    <SelectTrigger><SelectValue placeholder="Select format" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Presented">Presented</SelectItem>
-                      <SelectItem value="Attended">Attended</SelectItem>
-                      <SelectItem value="Supervised">Supervised</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              ) : (
-                <Field label="Presentation format (optional)"><Input value={form.presentationType} onChange={(e) => setForm({ ...form, presentationType: e.target.value })} maxLength={160} /></Field>
-              )}
-              <Field label={section?.topicLabel || "Topic / Title / Impression"}>
-                {section?.multilineTopic
-                  ? <Textarea aria-label={section.topicLabel} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} maxLength={4000} required disabled={isSubmitting} />
-                  : <Input aria-label={section?.topicLabel || "Topic / Title / Impression"} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} maxLength={4000} required disabled={isSubmitting} />}
-              </Field>
-              {section && <AcademicRecordFields section={section} values={recordValues} onChange={setRecordValues} disabled={isSubmitting} />}
-              {(section || config?.enabledFeatures?.academicActivityExtras) && (
-                <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
-                  <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
-                    {section ? "Notes (optional)" : "Description (optional)"}
-                  </summary>
-                  <div className="mt-3 md:mt-0">
-                    <Field label={section ? "Notes (optional)" : "Description (optional)"}><Textarea aria-label={section ? "Notes" : "Description"} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} disabled={isSubmitting} /></Field>
-                  </div>
-                </details>
-              )}
-              <Field label="Reviewing faculty member">
-                <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })} disabled={isSubmitting}>
-                  <SelectTrigger aria-label="Reviewing faculty member"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                  <SelectContent>
-                    {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
+              </FreshFormSection>
               <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}>Cancel</Button></ResponsiveModalClose>
                 <Button 

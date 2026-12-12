@@ -2,11 +2,10 @@ import * as React from "react";
 import { animate, useReducedMotion } from "framer-motion";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { isDemoMode } from "@/lib/session";
 
 export function useDemoMotionEnabled() {
   const reduceMotion = useReducedMotion();
-  return isDemoMode() && reduceMotion === false;
+  return reduceMotion === false;
 }
 
 export function useDemoAnimatedValue(value: number, duration = 0.62) {

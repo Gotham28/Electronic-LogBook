@@ -14,6 +14,8 @@ import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-naviga
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import type { VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const dateFields = [
@@ -27,12 +29,18 @@ type Faculty = { id: number; fullName: string };
 const emptyThesis: Thesis = { thesisTitle: "", guideId: null, coGuideId: null, protocolSubmissionDate: null,
   iecClearanceDate: null, dataCollectionStartDate: null, dataCollectionEndDate: null, submissionDate: null };
 
+const THESIS_SECTIONS = [
+  { id: "thesis-form-guides", label: "Topic & guides" },
+  { id: "thesis-form-dates", label: "Milestones" },
+] as const;
+
 export function ThesisPage() {
   return <ThesisPageView mochiWrite />;
 }
 
 // `mochiWrite` is opt-in because the Psychiatry workspace reuses this view without it.
 export function ThesisPageView({ hiddenMilestones, mochiWrite = false }: { hiddenMilestones?: readonly string[]; mochiWrite?: boolean }) {
+  const isMobile = useIsMobile();
   const visibleDateFields = hiddenMilestones?.length ? dateFields.filter(([key]) => !hiddenMilestones.includes(key)) : dateFields;
   const user = getCurrentUser()!;
   const { config, academicLogbook } = useDepartment();
@@ -131,26 +139,31 @@ export function ThesisPageView({ hiddenMilestones, mochiWrite = false }: { hidde
       </Card>
     </>}
     <Dialog open={thesisOpen} onOpenChange={(open) => { if (!busy) setThesisOpen(open); }}>
-      <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">
+      <DialogContent data-mobile-form={isMobile || undefined} onInteractOutside={(event) => event.preventDefault()} className="fp-form-dialog fp-form-entry max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">
         <DialogHeader><DialogTitle>{isPubOnly ? "Edit publications" : "Edit thesis milestones"}</DialogTitle><DialogDescription>{isPubOnly ? "Enter your publication details." : "Choose guides from your department. Leave unknown dates blank."}</DialogDescription></DialogHeader>
         <form onSubmit={saveThesis} className="space-y-4">
           {mochiWrite && user.studentProfileId ? (
-            <VoiceLogRecorder studentId={user.studentProfileId} logType="thesis" disabled={busy} onExtracted={applyMochiDraft} />
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="thesis" disabled={busy} onExtracted={applyMochiDraft} freshForm={isMobile} />
           ) : null}
-          <Field label={isPubOnly ? "Publication Details" : "Topic"}><Input required maxLength={4000} value={draft.thesisTitle} onChange={(e) => setDraft({ ...draft, thesisTitle: e.target.value })} /></Field>
-          {!isPubOnly && (
-            <>
+          <FreshFormNavigation mobile={isMobile && !isPubOnly} sections={THESIS_SECTIONS} />
+          <FreshFormSection mobile={isMobile} section={isPubOnly ? undefined : THESIS_SECTIONS[0]}>
+            <Field label={isPubOnly ? "Publication Details" : "Topic"}><Input required maxLength={4000} value={draft.thesisTitle} onChange={(e) => setDraft({ ...draft, thesisTitle: e.target.value })} /></Field>
+            {!isPubOnly && (
               <div className="grid gap-4 sm:grid-cols-2">{(["guideId", "coGuideId"] as const).map((key) => <Field key={key} label={key === "guideId" ? "Guide" : "Co-guide (optional)"}>
                 <select className="h-10 w-full rounded-md border bg-white px-3 text-sm" required={key === "guideId"} value={draft[key] ?? ""} onChange={(e) => setDraft({ ...draft, [key]: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">Select faculty</option>{faculty.map((person) => <option key={person.id} value={person.id}>{person.fullName}</option>)}
                 </select>
               </Field>)}</div>
+            )}
+          </FreshFormSection>
+          {!isPubOnly && (
+            <FreshFormSection mobile={isMobile} section={THESIS_SECTIONS[1]}>
               <div className="grid gap-4 sm:grid-cols-2">{visibleDateFields.map(([key, label]) => <Field key={key} label={label}>
                 <Input type="date" value={draft[key] || ""} onChange={(e) => setDraft({ ...draft, [key]: e.target.value || null })} />
               </Field>)}</div>
-            </>
+            </FreshFormSection>
           )}
-          <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setThesisOpen(false)}>Cancel</Button><Button disabled={busy || (!isPubOnly && !faculty.length)}>{busy ? "Saving?" : (isPubOnly ? "Save publications" : "Save milestones")}</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setThesisOpen(false)}>Cancel</Button><Button type="submit" disabled={busy || (!isPubOnly && !faculty.length)}>{busy ? "Saving?" : (isPubOnly ? "Save publications" : "Save milestones")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

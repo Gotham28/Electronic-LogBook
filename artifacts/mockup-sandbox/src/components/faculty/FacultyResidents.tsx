@@ -21,6 +21,19 @@ import { isDemoMode } from "@/lib/session";
 import { renderShortfallBadge } from "./badges";
 import { useDepartment } from "@/lib/department-context";
 
+export function ResidentProgressRing({ value }: { value: number }) {
+  const fill = Math.min(100, Math.max(0, value));
+  return (
+    <span
+      className="fp-resident-ring"
+      style={{ "--resident-completion": `${fill}%` } as React.CSSProperties}
+    >
+      <span className="sr-only">Requirement progress </span>
+      <span>{value}%</span>
+    </span>
+  );
+}
+
 export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
   facultyRole: string | undefined;
   mentees: any[];
@@ -30,7 +43,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
   const hideTargets = Boolean(useDepartment().config?.enabledFeatures?.hideTrainingTargets);
   return (
     <>
-      <Card className="border-line-soft bg-mist">
+      <Card className="fp-residents-notice border-line-soft bg-mist">
         <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
           <div>
             <p className="font-bold text-ink">Privacy-protected student access</p>
@@ -42,51 +55,44 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
           </div>
         </CardContent>
       </Card>
-      <Card data-tour="faculty-progress-list" className="border border-line-soft shadow-xs bg-white">
+      <Card data-tour="faculty-progress-list" className="fp-residents-list border border-line-soft shadow-xs bg-white">
         <CardHeader className="pb-3 border-b border-line-soft">
           <CardTitle className="text-base font-bold text-ink">{hideTargets ? "All PG Students" : "All PG Students Progress"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="space-y-3 p-3 md:hidden">
             {mentees.map((m: any, index: number) => (
-              <div
+              <article
                 key={m.id}
-                className={`rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-3 ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                className={`fp-resident-card fp-card ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                data-shortfall={m.shortfallStatus}
                 style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="fp-resident-card-heading">
                   <div className="min-w-0">
-                    <p className="font-bold text-sm text-ink truncate">{m.name}</p>
-                    <p className="text-xs text-helper">{m.registrationNumber}</p>
+                    <h3 className="fp-resident-name">{m.name}</h3>
+                    <p className="fp-resident-registration">{m.registrationNumber}</p>
                   </div>
+                  {!hideTargets && typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
+                    <ResidentProgressRing value={m.overallCompletion} />
+                  )}
                   {!hideTargets && <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>}
                 </div>
-                {!hideTargets && <div className="space-y-1">
-                  {m.overallCompletion !== null && m.overallCompletion !== undefined ? (
-                    <>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-helper">Requirement Progress</span>
-                        <span className="font-semibold text-ink"><DemoCount value={m.overallCompletion} suffix="%" /></span>
-                      </div>
-                      <DemoProgress value={m.overallCompletion} className="h-2" />
-                    </>
-                  ) : (
-                    <p className="text-xs text-helper">Requirement Progress: Not configured</p>
-                  )}
-                </div>}
+                {!hideTargets && m.overallCompletion == null && (
+                  <p className="fp-resident-registration">Requirement Progress: Not configured</p>
+                )}
                 <Button
                   data-tour={index === 0 ? "faculty-view-logbook" : undefined}
                   onClick={() => {
                     setSelectedMentee(m);
                     toast.info(`Opening Logbook for ${m.name}`);
                   }}
-                  size="sm"
-                  variant="outline"
-                  className="w-full min-h-[44px] text-xs text-forest border-line font-semibold gap-1.5"
+                  aria-label={`View logbook for ${m.name}`}
+                  className="fp-btn w-full gap-2"
                 >
-                  <BookOpen className="h-4 w-4" /> View Logbook
+                  <BookOpen aria-hidden="true" className="h-4 w-4" /> View logbook
                 </Button>
-              </div>
+              </article>
             ))}
           </div>
           <div className="hidden md:block">

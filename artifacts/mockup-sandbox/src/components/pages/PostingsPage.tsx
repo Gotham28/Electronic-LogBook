@@ -42,12 +42,15 @@ import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const OTHER_POSTING = "__other_posting__";
 
 // `mochiWrite` is opt-in because the Psychiatry workspace renders this page without it.
 export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = {}) {
+  const isMobile = useIsMobile();
   const { postings: postingOptions, config, postingSchedule, label, academicLogbook } = useDepartment();
   const postingLabelTitle = label("postings.unitTitle");
   const postingLabelLower = label("postings.unitPhrase");
@@ -186,7 +189,7 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
               <PlusCircle className="h-4 w-4 mr-2" /> Add posting
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
+          <DialogContent data-mobile-form={isMobile || undefined} className="fp-form-dialog fp-form-entry sm:max-w-[425px]">
             <DialogHeader>
               <DialogTitle>{isResubmitting ? "Resubmit Posting" : editId ? "Edit Posting" : "Add Posting"}</DialogTitle>
               <DialogDescription>
@@ -195,73 +198,75 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
             </DialogHeader>
             <form onSubmit={handleAddPosting} className="space-y-4">
               {mochiWrite && user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="posting" disabled={isSavingPosting} onExtracted={applyMochiDraft} />
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="posting" disabled={isSavingPosting} onExtracted={applyMochiDraft} freshForm={isMobile} />
               ) : null}
-              <div className="space-y-2">
-                <Label>{postingLabelTitle}</Label>
-                {isFreeTextWard ? (
-                  <>
-                    {showCatalogSuggestions && postingOptions.length > 0 && (
-                      <Select value="" onValueChange={setWard}>
-                        <SelectTrigger aria-label="Suggested rotations"><SelectValue placeholder="Choose a rotation or enter one below" /></SelectTrigger>
+              <FreshFormSection mobile={isMobile}>
+                <div className="space-y-2">
+                  <Label>{postingLabelTitle}</Label>
+                  {isFreeTextWard ? (
+                    <>
+                      {showCatalogSuggestions && postingOptions.length > 0 && (
+                        <Select value="" onValueChange={setWard}>
+                          <SelectTrigger aria-label="Suggested rotations"><SelectValue placeholder="Choose a rotation or enter one below" /></SelectTrigger>
+                          <SelectContent>
+                            {postingOptions.map((option) => (
+                              <SelectItem key={option.id} value={option.value}>{option.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                      <Input aria-label={postingLabelTitle} value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
+                    </>
+                  ) : (
+                    <>
+                      {!postingOptions.length && <p className="text-xs text-helper">Your HOD has not configured postings yet.</p>}
+                      <Select value={ward} onValueChange={(val: any) => setWard(val)}>
+                        <SelectTrigger aria-label={postingLabelTitle}><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          {postingOptions.map((option) => (
-                            <SelectItem key={option.id} value={option.value}>{option.name}</SelectItem>
+                          {postingOptions.map((opt) => (
+                            <SelectItem key={opt.id} value={opt.value}>{opt.name}</SelectItem>
                           ))}
+                          {(allowOtherPosting || isOtherSelected) && (
+                            <SelectItem value={OTHER_POSTING}>Other</SelectItem>
+                          )}
                         </SelectContent>
                       </Select>
-                    )}
-                    <Input value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
-                  </>
-                ) : (
-                  <>
-                    {!postingOptions.length && <p className="text-xs text-helper">Your HOD has not configured postings yet.</p>}
-                    <Select value={ward} onValueChange={(val: any) => setWard(val)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      {isOtherSelected && (
+                        <Input
+                          value={otherWard}
+                          onChange={(e) => setOtherWard(e.target.value)}
+                          required
+                          maxLength={160}
+                          placeholder={`Enter ${postingLabelLower} name`}
+                          aria-label={`Other ${postingLabelLower} name`}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-4" data-form-posting-dates>
+                  <div className="space-y-2">
+                    <Label>Start Date</Label>
+                    <Input aria-label="Start Date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>End Date</Label>
+                    <Input aria-label="End Date" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required />
+                  </div>
+                </div>
+                {(!isFreeTextWard || (freeTextPostingSupervisor && professors.length > 0)) && (
+                  <div className="space-y-2">
+                    <Label>Supervisor (Unit Chief) {isFreeTextWard && <span className="text-helper font-normal text-xs">(optional)</span>}</Label>
+                    <Select value={supervisorId} onValueChange={setSupervisorId}>
+                      <SelectTrigger aria-label="Supervisor (Unit Chief)"><SelectValue placeholder={isFreeTextWard ? "Select faculty member (optional)" : "Select faculty member"} /></SelectTrigger>
                       <SelectContent>
-                        {postingOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.value}>{opt.name}</SelectItem>
-                        ))}
-                        {(allowOtherPosting || isOtherSelected) && (
-                          <SelectItem value={OTHER_POSTING}>Other</SelectItem>
-                        )}
+                        {isFreeTextWard && <SelectItem value="none">None</SelectItem>}
+                        {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {isOtherSelected && (
-                      <Input
-                        value={otherWard}
-                        onChange={(e) => setOtherWard(e.target.value)}
-                        required
-                        maxLength={160}
-                        placeholder={`Enter ${postingLabelLower} name`}
-                        aria-label={`Other ${postingLabelLower} name`}
-                      />
-                    )}
-                  </>
+                  </div>
                 )}
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Start Date</Label>
-                  <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label>End Date</Label>
-                  <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required />
-                </div>
-              </div>
-              {(!isFreeTextWard || (freeTextPostingSupervisor && professors.length > 0)) && (
-                <div className="space-y-2">
-                  <Label>Supervisor (Unit Chief) {isFreeTextWard && <span className="text-helper font-normal text-xs">(optional)</span>}</Label>
-                  <Select value={supervisorId} onValueChange={setSupervisorId}>
-                    <SelectTrigger><SelectValue placeholder={isFreeTextWard ? "Select faculty member (optional)" : "Select faculty member"} /></SelectTrigger>
-                    <SelectContent>
-                      {isFreeTextWard && <SelectItem value="none">None</SelectItem>}
-                      {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+              </FreshFormSection>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
                 <Button type="submit" disabled={isSavingPosting}>

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { Link } from "wouter";
 import {
   BookOpen,
@@ -14,6 +15,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { RecentRelogList } from "@/components/RecentRelogList";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
   Drawer,
@@ -36,8 +38,8 @@ import {
 } from "@/lib/navigation-contract";
 import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
 import { clearRelog, queueRelog } from "@/lib/quick-relog";
-import { RecentRelogList } from "@/components/RecentRelogList";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { nextIdleDelayMs, pickIdleAction, type MochiIdleAction } from "@/lib/mochi-idle";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
 export type MobileAddLogOption = {
@@ -46,6 +48,7 @@ export type MobileAddLogOption = {
   href: string;
   action: LogCreateActionId;
   icon: NavIcon;
+  hint?: string;
   /** A heading the (+) sheet groups this option under (the Psychiatry workspace sets one). */
   group?: string;
   /** A shorter name for the option's tile. */
@@ -71,17 +74,43 @@ const FACULTY_ADD_ICONS: Record<FacultyAddActionId, NavIcon> = {
 };
 
 const cell =
-  "mobile-nav-cell flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "mobile-nav-cell relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 const sheetItem =
-  "flex min-h-14 w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium text-ink hover:bg-mist";
+  "flex min-h-16 w-full items-center gap-3 rounded-[20px] bg-white px-3 py-3 text-left text-sm font-medium text-ink shadow-sm hover:bg-white";
+const OPTION_TINTS = ["bg-sage text-forest", "bg-mint/40 text-forest", "bg-canopy-ochre/50 text-ink"];
+function freshIconKey(action: LogCreateActionId): string | undefined {
+  if (action === "case" || action === "procedure" || action === "academic" || action === "posting") return action;
+  if (action === "milestone-thesis" || action === "thesis") return "thesis";
+  if (action === "milestone-certification" || action === "certification") return "certificate";
+  return undefined;
+}
 
 function TabIcon({ icon: Icon, active = false }: { icon: NavIcon; active?: boolean }) {
   return (
     <span
       data-mobile-nav-icon
-      className={`grid h-8 w-11 place-items-center rounded-full ${active ? "bg-mist text-forest" : "text-helper"}`}
+      className={`grid h-8 w-11 place-items-center rounded-full ${active ? "bg-sage text-forest" : "text-helper"}`}
     >
       <Icon className="h-5 w-5" aria-hidden="true" />
+    </span>
+  );
+}
+
+function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction }) {
+  const base = import.meta.env.BASE_URL;
+  const [imageFailed, setImageFailed] = React.useState(false);
+  const asset = action === "blink" ? "mochi-head-blink.png" : action === "yawn" ? "mochi-head-yawn.png" : "mochi-head-risen.png";
+  return (
+    <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""}`}>
+      <img
+        src={imageFailed ? `${base}mochi/risen.png` : `${base}fresh/${asset}`}
+        alt=""
+        className={active ? "mochi-nav-image mochi-nav-image-active" : "mochi-nav-image"}
+        onError={(event) => {
+          if (!imageFailed) setImageFailed(true);
+          else event.currentTarget.style.visibility = "hidden";
+        }}
+      />
     </span>
   );
 }
@@ -105,7 +134,10 @@ export function MobileBottomNav({
 }) {
   const { setOpenMobile } = useSidebar();
   const isMobile = useIsMobile();
+  const reducedMotion = useReducedMotion();
   const [addOpen, setAddOpen] = React.useState(false);
+  const [mochiAction, setMochiAction] = React.useState<MochiIdleAction | undefined>();
+  const activeMochi = role === "Student" && navigationTabsForRole(role).some((tab) => tab.id === "mochi" && mobileTabRoute(role, tab.id) && navigationIsActive(location, mobileTabRoute(role, tab.id)!));
   const attendanceUnavailableId = React.useId();
   React.useEffect(() => {
     setAddOpen(false);
@@ -115,12 +147,50 @@ export function MobileBottomNav({
     if (!isMobile) setAddOpen(false);
   }, [isMobile]);
   React.useEffect(() => {
-    const open = () => {
-      if (role === "Student" && !switching && addLogOptions.length) setAddOpen(true);
+    if (reducedMotion || !isMobile || role !== "Student" || activeMochi || switching) {
+      setMochiAction(undefined);
+      return;
+    }
+    let timer = 0;
+    let clearAction = 0;
+    let cancelled = false;
+    const schedule = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      timer = window.setTimeout(() => {
+        const action = pickIdleAction(Math.random);
+        setMochiAction(action);
+        clearAction = window.setTimeout(() => { setMochiAction(undefined); schedule(); }, action === "blink" ? 180 : 900);
+      }, nextIdleDelayMs(Math.random));
+    };
+    const visibility = () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(clearAction);
+      setMochiAction(undefined);
+      if (document.visibilityState === "visible") schedule();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    schedule();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(clearAction);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [activeMochi, isMobile, reducedMotion, role, switching]);
+  React.useEffect(() => {
+    const open = (event: Event) => {
+      if (role !== "Student" || switching || !addLogOptions.length) return;
+      const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+      const matchingOption = action ? addLogOptions.find((option) => option.action === action) : undefined;
+      if (matchingOption && onAddLogSelect) {
+        onAddLogSelect(matchingOption);
+        return;
+      }
+      setAddOpen(true);
     };
     window.addEventListener(MOBILE_ADD_LOG_EVENT, open);
     return () => window.removeEventListener(MOBILE_ADD_LOG_EVENT, open);
-  }, [role, switching, addLogOptions.length]);
+  }, [role, switching, addLogOptions, onAddLogSelect]);
 
   const renderTab = (tab: NavigationTab) => {
     const Icon = TAB_ICONS[tab.id];
@@ -137,25 +207,30 @@ export function MobileBottomNav({
           aria-expanded={addOpen}
           className={`${cell} text-forest disabled:opacity-40`}
         >
-          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-forest text-white shadow-sm">
-            <Icon className="h-6 w-6" aria-hidden="true" />
+          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-deep text-white shadow-sm">
+            {tab.id === "add" ? (
+              <motion.span animate={{ rotate: addOpen ? 45 : 0 }} transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 360, damping: 24 }}>
+                <Icon className="h-6 w-6" aria-hidden="true" />
+              </motion.span>
+            ) : <Icon className="h-6 w-6" aria-hidden="true" />}
           </span>
-          <span>{tab.label}</span>
+          <span className="px-0.5 text-[11px] tracking-tight">{tab.label}</span>
         </button>
       );
     }
 
     const target = mobileTabRoute(role, tab.id);
+    const isMochi = tab.id === "mochi";
     // Any tab is inert while the department switches.
     if (!target || switching) {
       return (
         <button
           type="button"
           disabled={switching}
-          className={`${cell} text-helper disabled:opacity-40`}
+          className={`${cell} text-helper disabled:opacity-40 ${isMochi ? "mobile-nav-mochi" : ""}`}
         >
-          <TabIcon icon={Icon} />
-          <span className="max-w-full truncate px-1">{tab.label}</span>
+          {isMochi ? <MochiTabIcon active={false} action={mochiAction} /> : <TabIcon icon={Icon} />}
+          <span className="max-w-full truncate px-0.5 text-[11px] tracking-tight">{tab.label}</span>
         </button>
       );
     }
@@ -167,10 +242,18 @@ export function MobileBottomNav({
         aria-current={active ? "page" : undefined}
         data-demo-target={`nav:${target.href}`}
         data-demo-navigation-href={target.href}
-        className={`${cell} ${active ? "text-forest" : "text-helper"}`}
+        className={`${cell} ${active ? "text-forest" : "text-helper"} ${isMochi ? "mobile-nav-mochi" : ""}`}
       >
-        <TabIcon icon={Icon} active={active} />
-        <span className="max-w-full truncate px-1">{tab.label}</span>
+        {isMochi ? <MochiTabIcon active={active} action={mochiAction} /> : <TabIcon icon={Icon} active={active} />}
+        <span className={`max-w-full truncate px-0.5 text-[11px] tracking-tight ${isMochi && active ? "font-bold" : ""}`}>{tab.label}</span>
+        {active && (
+          <motion.span
+            layoutId="mobile-nav-dot"
+            aria-hidden="true"
+            className="absolute bottom-1 h-1 w-1 rounded-full bg-forest"
+            transition={reducedMotion ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          />
+        )}
       </Link>
     );
   };
@@ -181,7 +264,7 @@ export function MobileBottomNav({
         aria-label="Main pages"
         className="mobile-bottom-nav print-hidden fixed inset-x-0 bottom-0 z-40 border-t border-line-soft bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <ul className="flex min-h-16">
+        <ul className="mobile-nav-list flex min-h-16">
           {navigationTabsForRole(role).map((tab) => (
             <li key={tab.id} className="flex min-w-0 flex-1">
               {renderTab(tab)}
@@ -190,13 +273,13 @@ export function MobileBottomNav({
         </ul>
       </nav>
       <Drawer open={addOpen} onOpenChange={setAddOpen}>
-        <DrawerContent className="mobile-navigation-sheet max-h-[85dvh] border-line-soft bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <DrawerContent className="mobile-navigation-sheet max-h-[85dvh] rounded-t-[28px] border-line-soft bg-[var(--gothos-bg)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
           <DrawerHeader className="relative px-1 pb-4 text-left">
-            <DrawerTitle className="text-xl font-semibold text-ink">
-              {role === "Student" ? "Add to your logbook" : "Add"}
+          <DrawerTitle className="text-xl font-semibold text-ink">
+              {role === "Student" ? "New log entry" : "Add"}
             </DrawerTitle>
             <DrawerDescription className="pr-10 text-sm text-helper">
-              {role === "Student" ? "Choose the work you want to record." : "Choose what you want to do."}
+              {role === "Student" ? "Choose what to log" : "Choose what you want to do."}
             </DrawerDescription>
             <DrawerClose
               aria-label="Close menu"
@@ -223,7 +306,7 @@ export function MobileBottomNav({
                 {[...new Set(addLogOptions.map((option) => option.group ?? ""))].map((group) => (
                   <section key={group} aria-label={group || "Other"}>
                     {group && <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-[0.08em] text-helper">{group}</h3>}
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="fp-add-grid">
                       {addLogOptions.filter((option) => (option.group ?? "") === group).map((option) => (
                         <button
                           type="button"
@@ -234,9 +317,9 @@ export function MobileBottomNav({
                             clearRelog();
                             onAddLogSelect?.(option);
                           }}
-                          className="flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-line-soft bg-white px-1.5 py-3 text-center transition-all hover:border-forest/40 hover:bg-mist/50 active:scale-[0.97]"
+                          className="fp-add-tile flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-line-soft bg-white px-1.5 py-3 text-center transition-all hover:border-forest/40 hover:bg-mist/50 active:scale-[0.97]"
                         >
-                          <span className="grid h-9 w-9 place-items-center rounded-xl bg-mist text-forest">
+                          <span className="fp-add-icon grid h-9 w-9 place-items-center rounded-xl bg-mist text-forest">
                             <option.icon className="h-[18px] w-[18px]" aria-hidden="true" />
                           </span>
                           <span className="line-clamp-2 text-xs font-semibold leading-tight text-ink">{option.shortLabel ?? option.label}</span>
@@ -247,10 +330,10 @@ export function MobileBottomNav({
                 ))}
               </div>
             ) : (
-            <div className="space-y-1">
+              <div className={role === "Student" ? "fp-add-grid" : "space-y-2"}>
               {role === "Student"
-                ? addLogOptions.map((option) => (
-                    <button
+                ? addLogOptions.map((option, index) => (
+                    <motion.button
                       type="button"
                       key={option.id}
                       onClick={() => {
@@ -258,14 +341,19 @@ export function MobileBottomNav({
                         clearRelog();
                         onAddLogSelect?.(option);
                       }}
-                      className={sheetItem}
+                      className={`${sheetItem} ${role === "Student" ? "fp-add-tile" : ""}`}
+                      initial={reducedMotion ? false : { opacity: 0, y: 14 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 360, damping: 28, delay: index * 0.025 }}
                     >
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mist text-forest">
-                        <option.icon className="h-5 w-5" aria-hidden="true" />
+                      <span className={`fp-add-icon grid h-14 w-14 shrink-0 place-items-center rounded-full ${OPTION_TINTS[index % OPTION_TINTS.length]}`}>
+                        {freshIconKey(option.action) && <img src={`${import.meta.env.BASE_URL}fresh/icon-${freshIconKey(option.action)}.png`} alt="" aria-hidden="true" onLoad={(event) => { const fallback = event.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = "none"; }} onError={(event) => { event.currentTarget.style.display = "none"; }} />}
+                        <option.icon className="h-6 w-6" aria-hidden="true" />
                       </span>
-                      <span className="min-w-0 flex-1 break-words">{option.label}</span>
-                      <Plus className="h-4 w-4 text-helper" aria-hidden="true" />
-                    </button>
+                      <span className="min-w-0">
+                        <span className="block break-words text-center font-semibold">{option.label}</span>
+                      </span>
+                    </motion.button>
                   ))
                 : FACULTY_ADD_ACTIONS.map((action) => {
                     const Icon = FACULTY_ADD_ICONS[action.id];

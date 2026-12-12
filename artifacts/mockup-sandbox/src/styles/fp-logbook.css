@@ -1,0 +1,331 @@
+﻿@media screen and (max-width: 767px) {
+  [data-slot="sidebar-inset"]:has(.fp-logbook) {
+    background: var(--fp-page-gradient);
+  }
+
+  .canopy-body:has(.fp-logbook-canopy) {
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .canopy-body:has(.fp-logbook-canopy) .canopy-leaves {
+    display: none;
+  }
+
+  .fp-logbook,
+  .fp-logbook-canopy {
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+  }
+
+  .fp-logbook-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 84px;
+    margin-block: 0.625rem 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-logbook-mochi {
+    width: clamp(54px, 19vw, 96px);
+    height: auto;
+    flex: none;
+  }
+
+  .fp-logbook-heading .fp-subtle {
+    color: var(--fp-forest-a);
+  }
+
+  .fp-logbook-filter-count {
+    position: absolute;
+    inset: 0 0 auto auto;
+    border-radius: 999px;
+    background: var(--fp-forest-a);
+    color: white;
+    padding-inline: 0.25rem;
+    font-size: 0.625rem;
+  }
+
+  .fp-logbook-period {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px;
+    border-radius: 999px;
+    background: white;
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  .fp-logbook-period button {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 750;
+  }
+
+  .fp-logbook-period button[aria-pressed="true"] {
+    background: var(--fp-green);
+    box-shadow: inset 0 -3px var(--fp-green-edge);
+    color: #fff;
+  }
+
+  .fp-logbook-range {
+    margin-top: 0.625rem;
+    text-align: center;
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+
+  .fp-logbook-mobile,
+  .fp-logbook-tiles,
+  .fp-logbook-minimums,
+  .fp-logbook-entries {
+    display: grid;
+    gap: 0.875rem;
+  }
+
+  .fp-logbook-tile {
+    display: grid;
+    width: 100%;
+    min-height: 94px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.875rem;
+    text-align: start;
+  }
+
+  .fp-logbook-art {
+    display: grid;
+    width: 56px;
+    height: 56px;
+    flex: none;
+    place-items: center;
+    border-radius: 17px;
+    background: var(--fp-mint-bottom);
+    color: var(--fp-forest-a);
+  }
+
+  .fp-logbook-art:has(img) {
+    background: transparent;
+  }
+
+  .fp-logbook-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .fp-logbook-tile-details {
+    display: grid;
+    gap: 0.125rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-logbook-tile-details strong {
+    font-size: 1.125rem;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .fp-logbook-tile-details .fp-progress {
+    width: calc(100% - 12px);
+    margin: 0.375rem 6px 0.125rem;
+    height: 7px;
+  }
+
+  .fp-logbook-overview {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem 0.625rem;
+    align-items: center;
+    padding: 0.875rem 1rem;
+    font-size: 0.875rem;
+  }
+
+  .fp-logbook-overview strong {
+    grid-row: 2;
+    font-size: 1.125rem;
+  }
+
+  .fp-logbook-overview svg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .fp-logbook-notice {
+    padding: 0.875rem 1rem;
+    font-size: 0.875rem;
+  }
+
+  .fp-logbook-retry,
+  .fp-logbook-progress-link,
+  .fp-logbook-relog {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--fp-forest-a);
+    font-weight: 750;
+  }
+
+  .fp-logbook-retry {
+    margin-inline-start: 0.5rem;
+    text-decoration: underline;
+  }
+
+  .fp-logbook-all-time {
+    margin-top: 0.5rem;
+    padding-inline: 1rem;
+    color: var(--fp-ink);
+  }
+
+  .fp-logbook-path {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    isolation: isolate;
+  }
+
+  .fp-logbook-path-step {
+    --fp-node-offset: 0px;
+    position: relative;
+    display: grid;
+    grid-template-columns: calc(44px + var(--fp-node-offset)) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 66px;
+  }
+
+  .fp-logbook-path-step:nth-child(even) {
+    --fp-node-offset: 22px;
+  }
+
+  .fp-logbook-path-step:not(:last-child)::before {
+    position: absolute;
+    inset: 50% auto calc(-50% - 0.5rem) 22px;
+    width: 27px;
+    border: 4px solid var(--fp-lime-pill);
+    border-block: 0;
+    border-inline-end: 0;
+    border-radius: 50%;
+    content: "";
+    z-index: -1;
+  }
+
+  .fp-logbook-path-step:nth-child(odd)::before {
+    border-inline-width: 0 4px;
+  }
+
+  .fp-logbook-node {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    justify-self: end;
+    place-items: center;
+    border: 3px solid white;
+    border-radius: 50%;
+    background: var(--fp-draft-border);
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  [data-state="done"] > .fp-logbook-node {
+    background: var(--fp-forest-b);
+    color: white;
+  }
+
+  [data-state="current"] > .fp-logbook-node {
+    outline: 2px solid var(--fp-green-edge);
+    background: var(--fp-green);
+    color: #fff;
+  }
+
+  .fp-logbook-path-step > div {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-logbook-path-step > .fp-feature {
+    padding: 0.875rem 1rem;
+  }
+
+  .fp-logbook-path-step strong {
+    font-size: 1rem;
+  }
+
+  .fp-logbook-step-status,
+  .fp-logbook-day h3 {
+    padding: 0.125rem 0.5rem;
+    border-radius: 999px;
+    background: var(--fp-lime-pill);
+    color: var(--fp-forest-a);
+    font-size: 0.75rem;
+    font-weight: 800;
+  }
+
+  .fp-logbook-day h3 {
+    width: fit-content;
+    margin-bottom: 0.375rem;
+  }
+
+  .fp-logbook-day-list > li + li {
+    border-top: 1px solid var(--fp-draft-border);
+  }
+
+  .fp-logbook-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 56px;
+    padding: 0.75rem 0.875rem;
+  }
+
+  .fp-logbook-entry .fp-logbook-art {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+
+  .fp-logbook-entry-copy {
+    display: grid;
+    gap: 0.125rem;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-logbook-entry-copy strong {
+    font-size: 0.9375rem;
+  }
+
+  .fp-logbook-entry .fp-chip {
+    justify-self: start;
+    min-height: 0;
+    font-size: 0.75rem;
+  }
+
+  .fp-logbook-relog {
+    padding-inline: 0.875rem;
+    font-size: 0.8125rem;
+  }
+
+  :is(.fp-logbook, .fp-logbook-canopy) :is(button, a):focus-visible {
+    outline: 3px solid var(--fp-forest-b);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(.fp-logbook, .fp-logbook-canopy) :is(button, a) {
+      animation: none;
+      transition: none;
+    }
+  }
+}

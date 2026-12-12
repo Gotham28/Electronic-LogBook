@@ -9,7 +9,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { FileText, X } from "lucide-react";
+import {
+  Award, BookOpen, CalendarDays, ChevronRight, ClipboardCheck, ClipboardList,
+  FileText, GraduationCap, Stethoscope, X,
+} from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getCategoryAccent } from "@/lib/status-styles";
 import {
@@ -30,6 +33,95 @@ import type {
   LogFilter,
   MenteeProgress,
 } from "./types";
+
+
+const categoryVisuals = {
+  "case-logs": { icon: ClipboardList, asset: "case" },
+  "proc-logs": { icon: Stethoscope, asset: "procedure" },
+  "clinical-works": { icon: ClipboardCheck },
+  "acad-logs": { icon: BookOpen, asset: "academic" },
+  postings: { icon: CalendarDays, asset: "posting" },
+  thesis: { icon: GraduationCap, asset: "thesis" },
+  certifications: { icon: Award, asset: "certificate" },
+  awards: { icon: Award },
+  assessments: { icon: ClipboardCheck },
+  attendance: { icon: CalendarDays },
+};
+
+export type LogbookCategory = { value: keyof typeof categoryVisuals; label: string };
+type CategorySummary = {
+  count: number;
+  minimum?: { verified: number; required: number };
+};
+type CategorySummaries = Partial<Record<LogbookCategory["value"], CategorySummary>>;
+
+export function LogbookCategoryCards({ categories, summaries, onSelect }: {
+  categories: LogbookCategory[];
+  summaries?: CategorySummaries;
+  onSelect: (category: LogbookCategory["value"]) => void;
+}) {
+  return (
+    <section className="fp-logbook-categories" aria-label="Logbook categories">
+      <h3 className="fp-section-title">Categories</h3>
+      <ul>
+        {categories.map(({ value, label }) => {
+          const visual = categoryVisuals[value];
+          const Icon = visual.icon;
+          const summary = summaries?.[value];
+          const minimum = summary?.minimum;
+          return (
+            <li key={value}>
+              <button type="button" className="fp-logbook-category fp-card" onClick={() => onSelect(value)}>
+                <span className="fp-logbook-category-icon" aria-hidden="true">
+                  <Icon size={23} />
+                  {"asset" in visual && (
+                    <img
+                      src={`${import.meta.env.BASE_URL}fresh/icon-${visual.asset}.png`}
+                      alt=""
+                      onError={(event) => { event.currentTarget.hidden = true; }}
+                    />
+                  )}
+                </span>
+                <span className="fp-logbook-category-copy">
+                  <strong>{label}</strong>
+                  {summary && <span>{summary.count} logged</span>}
+                  {minimum && (
+                    <>
+                      <span>{minimum.verified} / {minimum.required} verified toward minimums</span>
+                      <span
+                        className="fp-logbook-meter"
+                        aria-hidden="true"
+                        style={{ "--resident-completion": `${Math.min(100, minimum.verified / minimum.required * 100)}%` } as React.CSSProperties}
+                      />
+                    </>
+                  )}
+                </span>
+                <ChevronRight className="fp-logbook-chevron" size={20} aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function summarizeCategory(
+  counts: { verified: number; pending: number },
+  items: ProgressSectionItem[] = [],
+): CategorySummary {
+  const minimum = items.reduce((total, item) => {
+    if (item.required === null || item.required <= 0) return total;
+    return {
+      required: total.required + item.required,
+      verified: total.verified + Math.min(item.verified, item.required),
+    };
+  }, { required: 0, verified: 0 });
+  return {
+    count: counts.verified + counts.pending,
+    minimum: minimum.required > 0 ? minimum : undefined,
+  };
+}
 
 // ── FilterBanner ───────────────────────────────────────────────────────────────
 // Renders the "Filtered by X — clear" control and the count-mismatch line
@@ -59,7 +151,7 @@ export function FilterBanner({
     filteredCount < totalInProgress;
 
   return (
-    <div className="mb-3 rounded-lg border border-line-soft bg-mist px-4 py-2.5 flex items-center justify-between gap-3">
+    <div className="fp-logbook-filter mb-3 rounded-lg border border-line-soft bg-mist px-4 py-2.5 flex items-center justify-between gap-3">
       <div>
         <span className="text-xs font-semibold text-forest">Filtered by: {label}</span>
         {showMismatch && (
@@ -100,6 +192,8 @@ export function ProgressTabContent({ studentId,
   showAllAcadBars,
   setShowAllAcadBars,
   onBarClick,
+  mobileNavigation,
+  usesLegacyProcedureTargets,
 }: {
   studentId: number;
   progress: MenteeProgress;
@@ -117,7 +211,10 @@ export function ProgressTabContent({ studentId,
   showAllAcadBars: boolean;
   setShowAllAcadBars: (v: boolean) => void;
   onBarClick: (filter: LogFilter) => void;
+  mobileNavigation?: Pick<React.ComponentProps<typeof LogbookCategoryCards>, "categories" | "onSelect">;
+  usesLegacyProcedureTargets: boolean;
 }) {
+  const [showRequirements, setShowRequirements] = React.useState(false);
   // Sections follow the department's own settings, so a department without case or
   // procedure logs (e.g. one that logs clinical work instead) never shows them.
   const showCases = !features.hideCaseLogs;
@@ -132,7 +229,7 @@ export function ProgressTabContent({ studentId,
     (showClinical ? clinicalProgress.reduce((s, c) => s + c.verified + c.pending, 0) : 0) +
     progress.academics.reduce((s, a) => s + a.verified + a.pending, 0);
 
-  if (totalLogs === 0) {
+  if (totalLogs === 0 && !mobileNavigation) {
     return (
       <Empty>
         <EmptyHeader>
@@ -328,11 +425,15 @@ export function ProgressTabContent({ studentId,
   // ── Summary tile counts ───────────────────────────────────────────────────────
   const sumOf = (rows: { verified: number; pending: number }[]) => ({
     verified: rows.reduce((s, r) => s + r.verified, 0), pending: rows.reduce((s, r) => s + r.pending, 0) });
+  const caseCounts = sumOf(progress.caseCategories);
+  const procedureCounts = sumOf(progress.procedures);
+  const clinicalCounts = sumOf(clinicalProgress);
+  const academicCounts = sumOf(progress.academics);
   const tiles = [
-    ...(showCases ? [{ key: "cases", label: "Cases Logged", ...sumOf(progress.caseCategories) }] : []),
-    ...(showProcedures ? [{ key: "procedures", label: "Procedures Logged", ...sumOf(progress.procedures) }] : []),
-    ...(showClinical ? [{ key: "clinical-works", label: "Clinical Work Logged", ...sumOf(clinicalProgress) }] : []),
-    { key: "academics", label: "Academic Activities", ...sumOf(progress.academics) },
+    ...(showCases ? [{ key: "cases", label: "Cases Logged", ...caseCounts }] : []),
+    ...(showProcedures ? [{ key: "procedures", label: "Procedures Logged", ...procedureCounts }] : []),
+    ...(showClinical && (!mobileNavigation || progress.clinicalWorks) ? [{ key: "clinical-works", label: "Clinical Work Logged", ...clinicalCounts }] : []),
+    { key: "academics", label: "Academic Activities", ...academicCounts },
   ];
 
   // ── Group procedures by group name ────────────────────────────────────────────
@@ -343,9 +444,9 @@ export function ProgressTabContent({ studentId,
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-requirements-collapsed={!!mobileNavigation && !showRequirements}>
       {/* Summary tiles */}
-      <div data-tour="faculty-progress-summary" className={`grid grid-cols-2 gap-2 sm:gap-4 ${tiles.length >= 3 ? "sm:grid-cols-3" : ""}`}>
+      <div data-tour="faculty-progress-summary" className={`fp-logbook-stats grid grid-cols-2 gap-2 sm:gap-4 ${tiles.length >= 3 ? "sm:grid-cols-3" : ""}`}>
         {tiles.map((tile) => {
           const accent = getCategoryAccent(tile.key);
           return (
@@ -358,8 +459,31 @@ export function ProgressTabContent({ studentId,
         })}
       </div>
 
+      {mobileNavigation && (
+        <>
+          <LogbookCategoryCards
+            {...mobileNavigation}
+            summaries={{
+              "case-logs": summarizeCategory(caseCounts, caseBarItems),
+              "proc-logs": summarizeCategory(procedureCounts, usesLegacyProcedureTargets ? procBarItems : undefined),
+              "clinical-works": progress.clinicalWorks ? summarizeCategory(clinicalCounts, clinicalBarItems) : undefined,
+              "acad-logs": summarizeCategory(academicCounts, acadBarItems),
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            className="fp-logbook-requirements-toggle"
+            aria-expanded={showRequirements}
+            onClick={() => setShowRequirements(!showRequirements)}
+          >
+            {showRequirements ? "Hide requirement breakdown" : "Show requirement breakdown"}
+          </Button>
+        </>
+      )}
+
       {/* ── Section 1: Case Categories ── */}
-      {showCases && <div data-tour="faculty-progress-cases" className="space-y-3">
+      {showCases && <div data-tour="faculty-progress-cases" className="fp-logbook-requirements space-y-3">
         <h3 className="text-sm font-semibold text-ink">Case Categories</h3>
         {caseBarItems.length === 0 ? (
           <p className="text-xs text-helper rounded-xl border border-dashed border-line-soft p-4 text-center">
@@ -394,7 +518,7 @@ export function ProgressTabContent({ studentId,
       </div>}
 
       {/* ── Section 2: Procedures (grouped) ── */}
-      {showProcedures && <div data-tour="faculty-progress-procedures" className="space-y-3">
+      {showProcedures && <div data-tour="faculty-progress-procedures" className="fp-logbook-requirements space-y-3">
         <h3 className="text-sm font-semibold text-ink">Procedures</h3>
         <CompletionTargets studentId={studentId} revision={progress} legacy={<>
         {procBarItems.length === 0 ? (
@@ -437,7 +561,7 @@ export function ProgressTabContent({ studentId,
       </div>}
 
       {/* ── Section 3: Clinical Work ── */}
-      {showClinical && <div data-tour="faculty-progress-clinical" className="space-y-3">
+      {showClinical && <div data-tour="faculty-progress-clinical" className="fp-logbook-requirements space-y-3">
         <h3 className="text-sm font-semibold text-ink">Clinical Work</h3>
         {clinicalBarItems.length === 0 ? (
           <p className="text-xs text-helper rounded-xl border border-dashed border-line-soft p-4 text-center">
@@ -466,7 +590,7 @@ export function ProgressTabContent({ studentId,
       </div>}
 
       {/* ── Section 4: Academic Activities ── */}
-      <div data-tour="faculty-progress-academics" className="space-y-3">
+      <div data-tour="faculty-progress-academics" className="fp-logbook-requirements space-y-3">
         <h3 className="text-sm font-semibold text-ink">Academic Activities</h3>
         {acadBarItems.length === 0 ? (
           <p className="text-xs text-helper rounded-xl border border-dashed border-line-soft p-4 text-center">
@@ -704,7 +828,7 @@ function ProgressList({
         const pendingPct = Math.min((item.pending / scale) * 100, 100 - verifiedPct);
         return (
           <li key={item.key}>
-            <button type="button" onClick={() => onItemClick(item)} className="w-full rounded-xl border border-line-soft bg-white p-3 text-left transition-colors active:bg-mist">
+            <button type="button" onClick={() => onItemClick(item)} className="fp-logbook-requirement w-full rounded-xl border border-line-soft bg-white p-3 text-left transition-colors active:bg-mist">
               <div className="flex items-start justify-between gap-3">
                 <span className="min-w-0 text-sm font-medium leading-snug text-ink">{item.label}</span>
                 <span className="shrink-0 text-xs font-semibold text-ink">

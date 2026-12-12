@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Clock, Eye, FileText, PlusCircle, Search, Loader2, Trash2, Edit3, RotateCcw, Sparkles } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Clock, Eye, FileText, PlusCircle, Search, Loader2, Trash2, Edit3, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { apiGet, apiDelete, apiPatch, apiPutFile, openCaseLogPhoto } from "@/lib/apiClient";
 import { createOrQueue, deleteDraft, getDraftPayload } from "@/lib/offline/outbox";
@@ -23,12 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   ResponsiveModal,
-  ResponsiveModalClose,
   ResponsiveModalContent,
-  ResponsiveModalDescription,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -40,6 +35,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Kbd } from "@/components/ui/kbd";
 import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormSection, FreshFormShell } from "@/components/forms/FreshFormShell";
 import { mergeCaseVoiceFields } from "@/lib/voiceLogMerge";
 import { isPsychiatryShortCase, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { useDepartment } from "@/lib/department-context";
@@ -90,6 +86,12 @@ const emptyForm = {
   learningPoints: "",
   supervisorId: "",
 };
+
+const FORM_SECTIONS = [
+  { id: "case-patient", label: "Patient" },
+  { id: "case-clinical", label: "Clinical" },
+  { id: "case-review", label: "Review" },
+] as const;
 
 export function CaseLogsPage() {
   const isMobile = useIsMobile();
@@ -604,152 +606,46 @@ export function CaseLogsPage() {
           <ResponsiveModalTrigger asChild>
             <Button data-tour="caselog-add" onClick={openNewCaseModal}><PlusCircle className="h-4 w-4" /> Log clinical case</Button>
           </ResponsiveModalTrigger>
-          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-3xl">
-            <ResponsiveModalHeader>
-              <ResponsiveModalTitle className="flex items-center gap-2 text-xl"><FileText className="h-5 w-5 text-forest" /> {editLogStatus === "rejected" ? "Resubmit clinical case" : editLogId ? "Edit clinical case" : "New clinical case"}</ResponsiveModalTitle>
-              <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, edit your case details, and resubmit for faculty review." : "Complete the clinical record before sending it to a faculty member."}</ResponsiveModalDescription>
-            </ResponsiveModalHeader>
-            <form data-tour="caselog-form" onSubmit={handleAddCase} className="space-y-5">
-              <VoiceLogRecorder
-                studentId={user?.studentProfileId}
-                logType="case"
-                disabled={isSubmitting}
-                onExtracted={handleVoiceExtracted}
-                skippedEditedCount={skippedEditedCount}
-                onOverwriteEdited={handleOverwriteEdited}
-                missingRequiredLabels={missingRequiredLabels}
-                resetKey={voiceResetKey}
-              />
-              {editLogStatus === "rejected" && (
-                <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
-                  <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-status-foreground" />
-                    <span>Faculty Feedback / Revision Reason:</span>
-                  </div>
-                  <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-card p-2.5 text-ink border border-status-border font-medium leading-relaxed">
-                    {editLogRemarks || "No specific feedback was provided. Please verify the case details and resubmit."}
-                  </p>
-                </div>
-              )}
-              <div data-tour="caselog-patient-info" className={`grid gap-4 ${hideUhid ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
-                <Field label="Date" isAiFilled={aiFilledFields.has("date")}><Input type="date" value={form.date} onChange={(e) => setField("date", e.target.value)} required /></Field>
-                <Field label="Age" isAiFilled={aiFilledFields.has("age")}><Input value={form.age} onChange={(e) => setField("age", e.target.value)} placeholder="e.g. 7 years" required /></Field>
-                <Field label="Gender" isAiFilled={aiFilledFields.has("gender")}>
-                  <Select value={form.gender} onValueChange={(value) => setField("gender", value)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="Male">Male</SelectItem><SelectItem value="Female">Female</SelectItem><SelectItem value="Other">Other</SelectItem></SelectContent>
-                  </Select>
-                </Field>
-              </div>
-              {microbiologyCaseFields ? (
-                <>
-                  <Field label="Sample category" isAiFilled={aiFilledFields.has("category")}>
-                    <Input
-                      value={form.category}
-                      onChange={(e) => setField("category", e.target.value)}
-                      placeholder="e.g. Blood, Sputum, Urine, Pus, CSF"
-                      required
-                    />
-                  </Field>
-                  <div data-tour="caselog-clinical-details" className="space-y-5">
-                    <Field label="Provisional diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}>
-                      <Input
-                        value={form.diagnosis}
-                        onChange={(e) => setField("diagnosis", e.target.value)}
-                        placeholder="e.g. Enteric fever, Pulmonary tuberculosis"
-                        required
-                      />
-                    </Field>
-                    <Field label="Sample processing in lab" isAiFilled={aiFilledFields.has("sampleProcessing")}>
-                      <Textarea
-                        rows={4}
-                        value={form.sampleProcessing}
-                        onChange={(e) => setField("sampleProcessing", e.target.value)}
-                        placeholder="Describe sample receipt, macroscopic appearance, staining, culture media inoculation, incubation, colony characteristics, identification tests, and sensitivity..."
-                      />
-                    </Field>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div data-tour="caselog-clinical-details" className="space-y-5">
-                    <Field label={deptConfig?.enabledFeatures?.useCaseTypeLabel ? "Case type" : "Case category"} isAiFilled={aiFilledFields.has("category")}>
-                      <Select value={form.category} onValueChange={(value) => setField("category", value)}>
-                        <SelectTrigger><SelectValue placeholder={deptConfig?.enabledFeatures?.useCaseTypeLabel ? "Select a case type" : "Select a case category"} /></SelectTrigger>
-                        <SelectContent>
-                          {caseCategories?.map((cat: any) => (
-                            <SelectItem key={cat.value} value={cat.value}>
-                              {cat.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    {medicalSummaryCaseFields ? (
-                      <Field label="Medical Summary" isAiFilled={aiFilledFields.has("medicalSummary")}><Textarea rows={8} maxLength={8000} value={form.medicalSummary} onChange={(e) => setField("medicalSummary", e.target.value)} /></Field>
-                    ) : (
-                      <Field label="Chief complaints" isAiFilled={aiFilledFields.has("chiefComplaints")}><Textarea rows={2} value={form.chiefComplaints} onChange={(e) => setField("chiefComplaints", e.target.value)} /></Field>
-                    )}
-                  </div>
-                  <div data-tour="caselog-diagnosis-details" className="space-y-5">
-                    <Field label="Final diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => setField("diagnosis", e.target.value)} required /></Field>
-                    <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
-                      <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
-                        Additional clinical details (optional)
-                      </summary>
-                      <div className="mt-3 space-y-5 md:mt-0">
-                        {!medicalSummaryCaseFields && (
-                          <>
-                            <Field label="Relevant history" isAiFilled={aiFilledFields.has("history")}><Textarea rows={3} value={form.history} onChange={(e) => setField("history", e.target.value)} /></Field>
-                            <Field label="Clinical examination" isAiFilled={aiFilledFields.has("examination")}><Textarea rows={3} value={form.examination} onChange={(e) => setField("examination", e.target.value)} /></Field>
-                          </>
-                        )}
-                        <Field label="Investigations" isAiFilled={aiFilledFields.has("investigations")}><Textarea rows={2} value={form.investigations} onChange={(e) => setField("investigations", e.target.value)} /></Field>
-                        <Field label="Differential diagnosis" isAiFilled={aiFilledFields.has("differentialDiagnosis")}><Input value={form.differentialDiagnosis} onChange={(e) => setField("differentialDiagnosis", e.target.value)} /></Field>
-                        <Field label="Management and interventions" isAiFilled={aiFilledFields.has("management")}><Textarea rows={3} value={form.management} onChange={(e) => setField("management", e.target.value)} /></Field>
-                        <Field label="Outcome / follow-up" isAiFilled={aiFilledFields.has("outcome")}><Textarea rows={2} value={form.outcome} onChange={(e) => setField("outcome", e.target.value)} /></Field>
-                        <Field label="Learning points" isAiFilled={aiFilledFields.has("learningPoints")}><Textarea rows={2} value={form.learningPoints} onChange={(e) => setField("learningPoints", e.target.value)} /></Field>
-                      </div>
-                    </details>
-                  </div>
-                </>
-              )}
-              {caseLogFields.length > 0 && (
-                <LogCustomFieldInputs
-                  fields={caseLogFields}
-                  values={customFields}
-                  onChange={(key, value) => setCustomFields((prev) => ({ ...prev, [key]: value }))}
+          <ResponsiveModalContent className="fp-form-dialog max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-3xl">
+            <FreshFormShell
+              mobile={isMobile}
+              title={editLogStatus === "rejected" ? "Resubmit clinical case" : editLogId ? "Edit clinical case" : "New clinical case"}
+              titleIcon={<FileText className="h-5 w-5 text-forest" />}
+              description={editLogStatus === "rejected" ? "Review the faculty feedback below, edit your case details, and resubmit for faculty review." : "Complete the clinical record before sending it to a faculty member."}
+              sections={FORM_SECTIONS}
+              onSubmit={handleAddCase}
+              formClassName="space-y-5"
+              formTour="caselog-form"
+              footerTour="caselog-submit-actions"
+              voice={
+                <VoiceLogRecorder
+                  studentId={user?.studentProfileId}
+                  logType="case"
                   disabled={isSubmitting}
+                  onExtracted={handleVoiceExtracted}
+                  skippedEditedCount={skippedEditedCount}
+                  onOverwriteEdited={handleOverwriteEdited}
+                  missingRequiredLabels={missingRequiredLabels}
+                  resetKey={voiceResetKey}
+                  freshForm={isMobile}
                 />
-              )}
-              <div data-tour="caselog-reviewer">
-              <Field label="Reviewing faculty member">
-                <Select value={form.supervisorId} onValueChange={(value) => setField("supervisorId", value)}>
-                  <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                  <SelectContent>
-                    {professors.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
-              </div>
-              {caseLogPhotosEnabled && (
-                <Field label="Photo (JPG, PNG, WebP, up to 1 MB)">
-                  <Input
-                    key={photoInputKey}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handlePhotoSelect}
-                    disabled={isSubmitting || photoPreparing}
-                  />
-                  {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
-                  {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
-                  {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
-                </Field>
-              )}
-              <ResponsiveModalFooter data-tour="caselog-submit-actions" className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}><span className="md:hidden">Cancel</span><span className="hidden md:inline">Save draft</span></Button></ResponsiveModalClose>
-                <Button 
-                  type="submit" 
+              }
+              beforeSections={
+                editLogStatus === "rejected" && (
+                  <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
+                    <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-status-foreground" />
+                      <span>Faculty Feedback / Revision Reason:</span>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-card p-2.5 text-ink border border-status-border font-medium leading-relaxed">
+                      {editLogRemarks || "No specific feedback was provided. Please verify the case details and resubmit."}
+                    </p>
+                  </div>
+                )
+              }
+              primary={
+                <Button
+                  type="submit"
                   className={editLogStatus === "rejected" ? "bg-destructive hover:bg-deep text-white" : ""}
                   disabled={isSubmitting}
                 >
@@ -764,8 +660,136 @@ export function CaseLogsPage() {
                     "Send to faculty"
                   )}
                 </Button>
-              </ResponsiveModalFooter>
-            </form>
+              }
+              secondaryLabel={isMobile ? "Cancel" : "Save draft"}
+              submitting={isSubmitting}
+            >
+              <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[0]}>
+                <div data-tour="caselog-patient-info" className={`grid gap-4 ${hideUhid ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}>
+                  <Field label="Date" isAiFilled={aiFilledFields.has("date")}><Input aria-label="Date" type="date" value={form.date} onChange={(e) => setField("date", e.target.value)} required /></Field>
+                  <Field label="Age" isAiFilled={aiFilledFields.has("age")}><Input aria-label="Age" value={form.age} onChange={(e) => setField("age", e.target.value)} placeholder="e.g. 7 years" required /></Field>
+                  <Field label="Gender" isAiFilled={aiFilledFields.has("gender")}>
+                    <Select value={form.gender} onValueChange={(value) => setField("gender", value)}>
+                      <SelectTrigger aria-label="Gender"><SelectValue /></SelectTrigger>
+                      <SelectContent><SelectItem value="Male">Male</SelectItem><SelectItem value="Female">Female</SelectItem><SelectItem value="Other">Other</SelectItem></SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[1]}>
+                {microbiologyCaseFields ? (
+                  <>
+                    <Field label="Sample category" isAiFilled={aiFilledFields.has("category")}>
+                      <Input
+                        aria-label="Sample category"
+                        value={form.category}
+                        onChange={(e) => setField("category", e.target.value)}
+                        placeholder="e.g. Blood, Sputum, Urine, Pus, CSF"
+                        required
+                      />
+                    </Field>
+                    <div data-tour="caselog-clinical-details" className="space-y-5">
+                      <Field label="Provisional diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}>
+                        <Input
+                          aria-label="Provisional diagnosis"
+                          value={form.diagnosis}
+                          onChange={(e) => setField("diagnosis", e.target.value)}
+                          placeholder="e.g. Enteric fever, Pulmonary tuberculosis"
+                          required
+                        />
+                      </Field>
+                      <Field label="Sample processing in lab" isAiFilled={aiFilledFields.has("sampleProcessing")}>
+                        <Textarea
+                          rows={4}
+                          aria-label="Sample processing in lab"
+                          value={form.sampleProcessing}
+                          onChange={(e) => setField("sampleProcessing", e.target.value)}
+                          placeholder="Describe sample receipt, macroscopic appearance, staining, culture media inoculation, incubation, colony characteristics, identification tests, and sensitivity..."
+                        />
+                      </Field>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div data-tour="caselog-clinical-details" className="space-y-5">
+                      <Field label={deptConfig?.enabledFeatures?.useCaseTypeLabel ? "Case type" : "Case category"} isAiFilled={aiFilledFields.has("category")}>
+                        <Select value={form.category} onValueChange={(value) => setField("category", value)}>
+                          <SelectTrigger aria-label={deptConfig?.enabledFeatures?.useCaseTypeLabel ? "Case type" : "Case category"}><SelectValue placeholder={deptConfig?.enabledFeatures?.useCaseTypeLabel ? "Select a case type" : "Select a case category"} /></SelectTrigger>
+                          <SelectContent>
+                            {caseCategories?.map((cat: any) => (
+                              <SelectItem key={cat.value} value={cat.value}>
+                                {cat.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      {medicalSummaryCaseFields ? (
+                        <Field label="Medical Summary" isAiFilled={aiFilledFields.has("medicalSummary")}><Textarea aria-label="Medical Summary" rows={8} maxLength={8000} value={form.medicalSummary} onChange={(e) => setField("medicalSummary", e.target.value)} /></Field>
+                      ) : (
+                        <Field label="Chief complaints" isAiFilled={aiFilledFields.has("chiefComplaints")}><Textarea aria-label="Chief complaints" rows={2} value={form.chiefComplaints} onChange={(e) => setField("chiefComplaints", e.target.value)} /></Field>
+                      )}
+                    </div>
+                    <div data-tour="caselog-diagnosis-details" className="space-y-5">
+                      <Field label="Final diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input aria-label="Final diagnosis" value={form.diagnosis} onChange={(e) => setField("diagnosis", e.target.value)} required /></Field>
+                      <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                        <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                          Additional clinical details (optional)
+                        </summary>
+                        <div className="mt-3 space-y-5 md:mt-0">
+                          {!medicalSummaryCaseFields && (
+                            <>
+                              <Field label="Relevant history" isAiFilled={aiFilledFields.has("history")}><Textarea aria-label="Relevant history" rows={3} value={form.history} onChange={(e) => setField("history", e.target.value)} /></Field>
+                              <Field label="Clinical examination" isAiFilled={aiFilledFields.has("examination")}><Textarea aria-label="Clinical examination" rows={3} value={form.examination} onChange={(e) => setField("examination", e.target.value)} /></Field>
+                            </>
+                          )}
+                          <Field label="Investigations" isAiFilled={aiFilledFields.has("investigations")}><Textarea aria-label="Investigations" rows={2} value={form.investigations} onChange={(e) => setField("investigations", e.target.value)} /></Field>
+                          <Field label="Differential diagnosis" isAiFilled={aiFilledFields.has("differentialDiagnosis")}><Input aria-label="Differential diagnosis" value={form.differentialDiagnosis} onChange={(e) => setField("differentialDiagnosis", e.target.value)} /></Field>
+                          <Field label="Management and interventions" isAiFilled={aiFilledFields.has("management")}><Textarea aria-label="Management and interventions" rows={3} value={form.management} onChange={(e) => setField("management", e.target.value)} /></Field>
+                          <Field label="Outcome / follow-up" isAiFilled={aiFilledFields.has("outcome")}><Textarea aria-label="Outcome / follow-up" rows={2} value={form.outcome} onChange={(e) => setField("outcome", e.target.value)} /></Field>
+                          <Field label="Learning points" isAiFilled={aiFilledFields.has("learningPoints")}><Textarea aria-label="Learning points" rows={2} value={form.learningPoints} onChange={(e) => setField("learningPoints", e.target.value)} /></Field>
+                        </div>
+                      </details>
+                    </div>
+                  </>
+                )}
+                {caseLogFields.length > 0 && (
+                  <LogCustomFieldInputs
+                    fields={caseLogFields}
+                    values={customFields}
+                    onChange={(key, value) => setCustomFields((prev) => ({ ...prev, [key]: value }))}
+                    disabled={isSubmitting}
+                  />
+                )}
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[2]}>
+                <div data-tour="caselog-reviewer">
+                  <Field label="Reviewing faculty member">
+                    <Select value={form.supervisorId} onValueChange={(value) => setField("supervisorId", value)}>
+                      <SelectTrigger aria-label="Reviewing faculty member"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
+                      <SelectContent>
+                        {professors.map((p: any) => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+                {caseLogPhotosEnabled && (
+                  <Field label="Photo (JPG, PNG, WebP, up to 1 MB)">
+                    <Input
+                      key={photoInputKey}
+                      aria-label="Photo (JPG, PNG, WebP, up to 1 MB)"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePhotoSelect}
+                      disabled={isSubmitting || photoPreparing}
+                    />
+                    {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
+                    {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
+                    {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
+                  </Field>
+                )}
+              </FreshFormSection>
+            </FreshFormShell>
           </ResponsiveModalContent>
         </ResponsiveModal>
       </div>
@@ -1078,9 +1102,9 @@ function Field({ label, children, isAiFilled }: { label: string; children: React
       <div className="flex items-center gap-1.5">
         <Label>{label}</Label>
         {isAiFilled && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-mist text-forest border border-line-soft">
-            <Sparkles className="h-2.5 w-2.5" />
-            <span>AI filled</span>
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-mint/40 text-forest border border-mint">
+            <Check className="h-2.5 w-2.5" />
+            <span>Filled</span>
           </span>
         )}
       </div>

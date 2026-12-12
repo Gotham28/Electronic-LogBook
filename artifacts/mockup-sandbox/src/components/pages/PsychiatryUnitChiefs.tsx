@@ -10,7 +10,7 @@ type FacultyMember = { id: number; name: string; role: string };
 type SaveError = { unit: string; userId: number; message: string };
 
 const endpoint = "/api/psychiatry";
-const box = "rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]";
+const box = "fp-card fp-psychiatry-unit-chiefs rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]";
 const selectStyle = "h-10 w-full rounded-xl border border-line-soft bg-white px-3 text-base text-ink focus:border-forest focus:outline-none focus:ring-2 focus:ring-ring/20 sm:text-sm";
 
 export function UnitChiefsPanel() {
@@ -121,11 +121,11 @@ export function UnitChiefsPanel() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="fp-hod-section-list grid grid-cols-1 gap-3 sm:grid-cols-2">
         {PSYCHIATRY_UNITS.map((unit) => {
           const currentChief = data.chiefs.find((row) => row.unit === unit);
           return (
-            <div key={unit} className="flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-mist/40 px-4 py-2.5">
+            <div key={unit} className="fp-card fp-hod-section fp-psychiatry-unit-summary flex items-center justify-between gap-3 rounded-xl border border-line-soft bg-mist/40 px-4 py-2.5">
               <span className="text-xs font-bold uppercase tracking-[0.1em] text-helper">{unit}</span>
               <span className={cn("text-sm font-semibold", currentChief ? "text-ink" : "text-terracotta")}>
                 {currentChief ? currentChief.name : "Not assigned"}
@@ -161,7 +161,7 @@ export function UnitChiefsPanel() {
                 const unchanged = !selectedId || Number(selectedId) === currentChief?.userId;
                 const savingThisUnit = savingUnit === unit;
                 return (
-                  <div key={unit} className="min-w-0 space-y-2.5 rounded-xl border border-line-soft bg-mist/30 p-4">
+                  <div key={unit} className="fp-card fp-hod-person-card min-w-0 space-y-2.5 rounded-xl border border-line-soft bg-mist/30 p-4">
                     <label className="block space-y-1.5 text-sm font-medium text-ink">
                       <span>{unit}</span>
                       <select

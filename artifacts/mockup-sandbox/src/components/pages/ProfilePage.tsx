@@ -3,6 +3,8 @@ import { ArrowLeft, KeyRound, LogOut, Pencil, Printer } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, acceptStudentDeclaration, apiGet, getOwnProfile, updateOwnDateOfJoining, updateOwnExtendedProfile, updateOwnName, type OwnProfile } from "@/lib/apiClient";
@@ -33,6 +35,7 @@ function Field({ label, value }: { label: string; value: string | null | undefin
 }
 
 export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
+  const mobile = useIsMobile();
   const [profile, setProfile] = useState<OwnProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -234,60 +237,64 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
     }
   };
 
-  if (loading && !profile) return <div role="status" className="mx-auto max-w-4xl p-6 text-sm text-helper">Loading your profile…</div>;
-  if (!profile) return <main className="mx-auto max-w-4xl p-6"><Card><CardContent className="space-y-3 p-6"><h1 className="text-xl font-bold">Your profile could not be loaded</h1><p role="alert" className="text-sm text-status-foreground">{loadError || "Please try again."}</p><Button onClick={() => void loadProfile(true)}>Retry</Button></CardContent></Card></main>;
+  if (loading && !profile) return <div role="status" className="fp-profile-page fp-shared-page mx-auto max-w-4xl p-6 text-sm text-helper">Loading your profile…</div>;
+  if (!profile) return <main className="fp-profile-page fp-shared-page mx-auto max-w-4xl p-6"><Card className="fp-card"><CardContent className="space-y-3 p-6"><h1 className="text-xl font-bold">Your profile could not be loaded</h1><p role="alert" className="text-sm text-status-foreground">{loadError || "Please try again."}</p><Button onClick={() => void loadProfile(true)}>Retry</Button></CardContent></Card></main>;
 
   const readOnlyText = profile.capabilities.readOnlyReason === "impersonation"
     ? "Name changes are unavailable while viewing an account through impersonation."
     : profile.capabilities.readOnlyReason === "demo" ? "Profile editing is unavailable in the demo." : null;
   const initials = profile.user.fullName.split(/\s+/).map((part) => part[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
 
-  return <main className="mx-auto w-full max-w-4xl space-y-6 p-1 sm:p-2">
+  return <main className="fp-profile-page fp-shared-page mx-auto w-full max-w-4xl space-y-6 p-1 sm:p-2">
     {adminShell ? <Link href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-forest hover:underline"><ArrowLeft className="h-4 w-4" />Back to portal</Link> : null}
-    <header><p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">Account</p><h1 className="mt-1 text-3xl font-bold text-ink">My Profile</h1><p className="mt-2 text-sm text-soft-ink">View your account details and manage the name shown in your logbook.</p></header>
+    <header className="fp-shared-heading"><p className="text-xs font-bold uppercase tracking-[0.18em] text-forest">Account</p><h1 className="fp-section-title mt-1 text-3xl font-bold text-ink">My Profile</h1><p className="mt-2 text-sm text-soft-ink">View your account details and manage the name shown in your logbook.</p></header>
     {loadError ? <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-status-border bg-status p-3 text-sm text-status-foreground">Profile refresh failed: {loadError}<Button variant="link" className="h-auto p-0" onClick={() => void loadProfile(false)}>Retry</Button></div> : null}
     {message ? <p role="status" aria-live="polite" className="rounded-xl border border-status-border bg-status p-3 text-sm text-status-foreground">{message}</p> : null}
     {emailStatus ? <p role="status" className="rounded-xl border border-line-soft bg-white p-3 text-sm text-ink">{emailStatus}</p> : null}
     {errorMessage ? <p role="alert" aria-live="assertive" className="rounded-xl border border-status-border bg-status p-3 text-sm text-status-foreground">{errorMessage}</p> : null}
-    <Card className="rounded-2xl border-line-soft shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0"><CardTitle className="text-lg">Account details</CardTitle>
-        {!editing && profile.capabilities.canEditName ? <Button ref={editButtonRef} variant="outline" onClick={beginEdit}><Pencil className="mr-2 h-4 w-4" />Edit name</Button> : null}
+    <Card className="fp-card rounded-2xl border-line-soft shadow-sm">
+      <CardHeader className="fp-profile-card-header flex flex-row items-center justify-between gap-4 space-y-0"><CardTitle className="fp-section-title text-lg">Account details</CardTitle>
+        {!editing && profile.capabilities.canEditName ? <Button className="fp-btn fp-btn--ghost" ref={editButtonRef} variant="outline" onClick={beginEdit}><Pencil className="mr-2 h-4 w-4" />Edit name</Button> : null}
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="flex items-center gap-4 rounded-xl bg-mist p-4"><div aria-label={`Initials ${initials}`} className="grid h-12 w-12 place-items-center rounded-full bg-sage text-sm font-bold text-forest">{initials}</div><div><p className="text-xs font-semibold uppercase tracking-wide text-helper">Name</p><p className="text-lg font-semibold text-ink">{profile.user.fullName}</p></div></div>
+        <div className="fp-profile-identity flex items-center gap-4 rounded-xl bg-mist p-4"><div aria-label={`Initials ${initials}`} className="grid h-12 w-12 place-items-center rounded-full bg-sage text-sm font-bold text-forest">{initials}</div><div><p className="text-xs font-semibold uppercase tracking-wide text-helper">Name</p><p className="text-lg font-semibold text-ink">{profile.user.fullName}</p></div></div>
         {editing ? <form onSubmit={handleSave} className="space-y-3" noValidate>
-          <div className="space-y-2"><Label htmlFor="profile-full-name">Full name</Label><Input ref={nameInputRef} id="profile-full-name" name="fullName" autoComplete="name" maxLength={200} value={draft} aria-invalid={!!nameError} aria-describedby={nameError ? "profile-name-error" : "profile-name-help"} onChange={(event) => { setDraft(event.target.value); setNameError(null); }} />
-            {nameError ? <p id="profile-name-error" role="alert" className="text-sm text-status-foreground">{nameError}</p> : null}
-            <p id="profile-name-help" className="text-xs text-soft-ink">{profile.user.role === "student" ? "Your updated name will appear in your logbook. Your department HOD will be notified." : "Your updated name will appear throughout your account."}</p>
-          </div>
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={saving || !!validateName(draft) || canonicalName(draft) === profile.user.fullName}>{saving ? "Saving…" : "Save changes"}</Button><Button type="button" variant="outline" disabled={saving} onClick={cancelEdit}>Cancel</Button></div>
+          <FreshFormSection mobile={mobile}>
+            <div className="space-y-2"><Label htmlFor="profile-full-name">Full name</Label><Input ref={nameInputRef} id="profile-full-name" name="fullName" autoComplete="name" maxLength={200} value={draft} aria-invalid={!!nameError} aria-describedby={nameError ? "profile-name-error" : "profile-name-help"} onChange={(event) => { setDraft(event.target.value); setNameError(null); }} />
+              {nameError ? <p id="profile-name-error" role="alert" className="text-sm text-status-foreground">{nameError}</p> : null}
+              <p id="profile-name-help" className="text-xs text-soft-ink">{profile.user.role === "student" ? "Your updated name will appear in your logbook. Your department HOD will be notified." : "Your updated name will appear throughout your account."}</p>
+            </div>
+          </FreshFormSection>
+          <div className="flex flex-wrap gap-2"><Button className="fp-btn" type="submit" disabled={saving || !!validateName(draft) || canonicalName(draft) === profile.user.fullName}>{saving ? "Saving…" : "Save changes"}</Button><Button className="fp-btn fp-btn--ghost" type="button" variant="outline" disabled={saving} onClick={cancelEdit}>Cancel</Button></div>
         </form> : readOnlyText ? <p className="text-sm text-soft-ink">{readOnlyText}</p> : null}
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Email" value={profile.user.email} /><Field label="Role" value={profile.user.role[0]?.toUpperCase() + profile.user.role.slice(1)} /><Field label="Department" value={profile.user.departmentName} /></dl>
       </CardContent>
     </Card>
-    {profile.student ? <Card className="rounded-2xl border-line-soft shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
-        <CardTitle className="text-lg">Academic details</CardTitle>
-        {!editingJoiningDate && profile.capabilities.canEditName ? <Button ref={joiningDateEditButtonRef} variant="outline" onClick={beginJoiningDateEdit}><Pencil className="mr-2 h-4 w-4" />Edit joining date</Button> : null}
+    {profile.student ? <Card className="fp-card rounded-2xl border-line-soft shadow-sm">
+      <CardHeader className="fp-profile-card-header flex flex-row items-center justify-between gap-4 space-y-0">
+        <CardTitle className="fp-section-title text-lg">Academic details</CardTitle>
+        {!editingJoiningDate && profile.capabilities.canEditName ? <Button className="fp-btn fp-btn--ghost" ref={joiningDateEditButtonRef} variant="outline" onClick={beginJoiningDateEdit}><Pencil className="mr-2 h-4 w-4" />Edit joining date</Button> : null}
       </CardHeader>
       <CardContent className="space-y-6">
         {editingJoiningDate ? <form onSubmit={handleSaveJoiningDate} className="space-y-3" noValidate>
-          <div className="space-y-2">
-            <Label htmlFor="profile-date-of-joining">Institution joining date</Label>
-            <Input ref={joiningDateInputRef} id="profile-date-of-joining" name="dateOfJoining" type="date" value={joiningDateDraft} aria-invalid={!!joiningDateError} aria-describedby={joiningDateError ? "profile-joining-date-error" : "profile-joining-date-help"} onChange={(event) => { setJoiningDateDraft(event.target.value); setJoiningDateError(null); }} required />
-            {joiningDateError ? <p id="profile-joining-date-error" role="alert" className="text-sm text-status-foreground">{joiningDateError}</p> : null}
-            <p id="profile-joining-date-help" className="text-xs text-soft-ink">Enter your institution joining date (not your e-logbook registration date).</p>
-          </div>
-          <div className="flex flex-wrap gap-2"><Button type="submit" disabled={savingJoiningDate || !joiningDateDraft || joiningDateDraft === normalizeDateInput(profile.student.dateOfJoining)}>{savingJoiningDate ? "Saving…" : "Save changes"}</Button><Button type="button" variant="outline" disabled={savingJoiningDate} onClick={cancelJoiningDateEdit}>Cancel</Button></div>
+          <FreshFormSection mobile={mobile}>
+            <div className="space-y-2">
+              <Label htmlFor="profile-date-of-joining">Institution joining date</Label>
+              <Input ref={joiningDateInputRef} id="profile-date-of-joining" name="dateOfJoining" type="date" value={joiningDateDraft} aria-invalid={!!joiningDateError} aria-describedby={joiningDateError ? "profile-joining-date-error" : "profile-joining-date-help"} onChange={(event) => { setJoiningDateDraft(event.target.value); setJoiningDateError(null); }} required />
+              {joiningDateError ? <p id="profile-joining-date-error" role="alert" className="text-sm text-status-foreground">{joiningDateError}</p> : null}
+              <p id="profile-joining-date-help" className="text-xs text-soft-ink">Enter your institution joining date (not your e-logbook registration date).</p>
+            </div>
+          </FreshFormSection>
+          <div className="flex flex-wrap gap-2"><Button className="fp-btn" type="submit" disabled={savingJoiningDate || !joiningDateDraft || joiningDateDraft === normalizeDateInput(profile.student.dateOfJoining)}>{savingJoiningDate ? "Saving…" : "Save changes"}</Button><Button className="fp-btn fp-btn--ghost" type="button" variant="outline" disabled={savingJoiningDate} onClick={cancelJoiningDateEdit}>Cancel</Button></div>
         </form> : null}
         <dl className="grid gap-x-8 gap-y-5 sm:grid-cols-2"><Field label="Registration number" value={profile.student.registrationNumber} /><Field label="KUHS ID" value={profile.student.kuhsId} /><Field label="Batch" value={profile.student.batch} /><Field label="Date of joining" value={profile.student.dateOfJoining} /></dl>
       </CardContent>
     </Card> : null}
-    {profile.student && profile.capabilities.extendedStudentProfile ? <Card className="rounded-2xl border-line-soft shadow-sm">
-      <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
-        <CardTitle className="text-lg">Registration &amp; Declaration</CardTitle>
+    {profile.student && profile.capabilities.extendedStudentProfile ? <Card className="fp-card rounded-2xl border-line-soft shadow-sm">
+      <CardHeader className="fp-profile-card-header flex flex-row items-center justify-between gap-4 space-y-0">
+        <CardTitle className="fp-section-title text-lg">Registration &amp; Declaration</CardTitle>
         {!editingExtended && profile.capabilities.canEditName ? (
-          <Button
+          <Button className="fp-btn fp-btn--ghost"
             variant="outline"
             onClick={() => {
               setCouncilRegDraft(profile.student?.councilRegistrationNumber ?? "");
@@ -326,19 +333,21 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
             className="space-y-4"
             noValidate
           >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="profile-council-reg">NMC / State Medical Council Reg. No.</Label>
-                <Input id="profile-council-reg" maxLength={100} value={councilRegDraft} onChange={(e) => setCouncilRegDraft(e.target.value)} />
+            <FreshFormSection mobile={mobile}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="profile-council-reg">NMC / State Medical Council Reg. No.</Label>
+                  <Input id="profile-council-reg" maxLength={100} value={councilRegDraft} onChange={(e) => setCouncilRegDraft(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="profile-contact-phone">Contact phone</Label>
+                  <Input id="profile-contact-phone" maxLength={30} value={contactPhoneDraft} onChange={(e) => setContactPhoneDraft(e.target.value)} />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="profile-contact-phone">Contact phone</Label>
-                <Input id="profile-contact-phone" maxLength={30} value={contactPhoneDraft} onChange={(e) => setContactPhoneDraft(e.target.value)} />
-              </div>
-            </div>
+            </FreshFormSection>
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={savingExtended}>{savingExtended ? "Saving…" : "Save changes"}</Button>
-              <Button type="button" variant="outline" disabled={savingExtended} onClick={() => setEditingExtended(false)}>Cancel</Button>
+              <Button className="fp-btn" type="submit" disabled={savingExtended}>{savingExtended ? "Saving…" : "Save changes"}</Button>
+              <Button className="fp-btn fp-btn--ghost" type="button" variant="outline" disabled={savingExtended} onClick={() => setEditingExtended(false)}>Cancel</Button>
             </div>
           </form>
         ) : null}
@@ -382,8 +391,8 @@ export function ProfilePage({ adminShell = false }: { adminShell?: boolean }) {
       </CardContent>
     </Card> : null}
     <ProfileNameHistory refreshKey={historyRefresh} />
-    {!adminShell ? <Card className="rounded-2xl border-line-soft shadow-sm">
-      <CardHeader><CardTitle className="text-lg">Account &amp; settings</CardTitle></CardHeader>
+    {!adminShell ? <Card className="fp-card rounded-2xl border-line-soft shadow-sm">
+      <CardHeader><CardTitle className="fp-section-title text-lg">Account &amp; settings</CardTitle></CardHeader>
       <CardContent className="space-y-2">
         {profile.user.role === "student" ? <button type="button" className={settingsRow} onClick={() => window.open('/print', '_blank')}><Printer className="h-5 w-5 text-forest" aria-hidden="true" />Print logbook</button> : null}
         <button type="button" className={settingsRow} onClick={() => window.dispatchEvent(new Event(OPEN_CHANGE_PASSWORD_EVENT))}><KeyRound className="h-5 w-5 text-forest" aria-hidden="true" />Change password</button>
