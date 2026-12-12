@@ -22,9 +22,18 @@ import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { useDepartment } from "@/lib/department-context";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
+const CONFERENCE_SECTIONS = [
+  { id: "conference-form-event", label: "Event" },
+  { id: "conference-form-certificate", label: "Certificate" },
+  { id: "conference-form-review", label: "Review" },
+] as const;
+
 export function ConferencesPage() {
+  const isMobile = useIsMobile();
   const [open, setOpen] = React.useState(false);
   const [logs, setLogs] = React.useState<any[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -248,159 +257,170 @@ export function ConferencesPage() {
           if (!val) { resetCreateForm(); }
         }}>
           <DialogTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log entry</Button></DialogTrigger>
-          <DialogContent className="rounded-2xl bg-white sm:max-w-lg">
+          <DialogContent data-mobile-form={isMobile || undefined} className="fp-form-dialog fp-form-entry rounded-2xl bg-white sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>{editLogId ? "Edit workshop / conference / CME log" : "New workshop / conference / CME log"}</DialogTitle>
               <DialogDescription>Add details about a workshop, conference, or CME programme you attended or presented at.</DialogDescription>
             </DialogHeader>
             <form onSubmit={submit} className="space-y-4">
               {user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="conference" disabled={isSubmitting} onExtracted={applyMochiDraft} />
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="conference" disabled={isSubmitting} onExtracted={applyMochiDraft} freshForm={isMobile} />
               ) : null}
-              {isConferenceDateRange ? (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="From Date">
-                      <Input
-                        type="date"
-                        value={fromDate}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setFromDate(val);
-                          if (val && toDate && val > toDate) {
-                            setToDate(val);
-                          }
-                        }}
-                        onClick={(e) => {
-                          try { e.currentTarget.showPicker?.(); } catch {}
-                        }}
-                        className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                        required
-                      />
-                    </Field>
-                    <Field label="To Date">
-                      <Input
-                        type="date"
-                        value={toDate}
-                        onChange={(e) => setToDate(e.target.value)}
-                        onClick={(e) => {
-                          try { e.currentTarget.showPicker?.(); } catch {}
-                        }}
-                        className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                        required
-                      />
-                    </Field>
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Workshop / Conference / CME">
-                      <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="workshop">Workshop</SelectItem>
-                          <SelectItem value="conference">Conference</SelectItem>
-                          <SelectItem value="cme">CME</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field label="Level (optional)">
-                      <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
-                        <SelectTrigger><SelectValue placeholder="Select level" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">None</SelectItem>
-                          {conferenceLevels?.map((level: any) => (
-                            <SelectItem key={level.id} value={level.value}>{level.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Date">
-                      <Input
-                        type="date"
-                        value={form.date}
-                        onChange={(e) => setForm({ ...form, date: e.target.value })}
-                        onClick={(e) => {
-                          try { e.currentTarget.showPicker?.(); } catch {}
-                        }}
-                        className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
-                        required
-                      />
-                    </Field>
-                    <Field label="Workshop / Conference / CME">
-                      <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="workshop">Workshop</SelectItem>
-                          <SelectItem value="conference">Conference</SelectItem>
-                          <SelectItem value="cme">CME</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Level (optional)">
-                      <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
-                        <SelectTrigger><SelectValue placeholder="Select level" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">None</SelectItem>
-                          {conferenceLevels?.map((level: any) => (
-                            <SelectItem key={level.id} value={level.value}>{level.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    {!config?.enabledFeatures?.hideConferenceLocation && (
-                      <Field label="Location (optional)"><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} maxLength={160} /></Field>
-                    )}
-                  </div>
-                </>
-              )}
-              <Field label="Workshop / Conference / CME Name">
-                <Input value={form.conferenceName} onChange={(e) => setForm({ ...form, conferenceName: e.target.value })} required />
-              </Field>
-              {isConferenceDateRange && !config?.enabledFeatures?.hideConferenceLocation && (
-                <Field label="Location (optional)"><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} maxLength={160} /></Field>
-              )}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Role">
-                  <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+              <FreshFormNavigation mobile={isMobile} sections={CONFERENCE_SECTIONS} />
+              <FreshFormSection mobile={isMobile} section={CONFERENCE_SECTIONS[0]}>
+                {isConferenceDateRange ? (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="From Date">
+                        <Input
+                          aria-label="From Date"
+                          type="date"
+                          value={fromDate}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFromDate(val);
+                            if (val && toDate && val > toDate) {
+                              setToDate(val);
+                            }
+                          }}
+                          onClick={(e) => {
+                            try { e.currentTarget.showPicker?.(); } catch {}
+                          }}
+                          className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                          required
+                        />
+                      </Field>
+                      <Field label="To Date">
+                        <Input
+                          aria-label="To Date"
+                          type="date"
+                          value={toDate}
+                          onChange={(e) => setToDate(e.target.value)}
+                          onClick={(e) => {
+                            try { e.currentTarget.showPicker?.(); } catch {}
+                          }}
+                          className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                          required
+                        />
+                      </Field>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Workshop / Conference / CME">
+                        <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
+                          <SelectTrigger aria-label="Workshop / Conference / CME"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="workshop">Workshop</SelectItem>
+                            <SelectItem value="conference">Conference</SelectItem>
+                            <SelectItem value="cme">CME</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      <Field label="Level (optional)">
+                        <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
+                          <SelectTrigger aria-label="Level (optional)"><SelectValue placeholder="Select level" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">None</SelectItem>
+                            {conferenceLevels?.map((level: any) => (
+                              <SelectItem key={level.id} value={level.value}>{level.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Date">
+                        <Input
+                          aria-label="Date"
+                          type="date"
+                          value={form.date}
+                          onChange={(e) => setForm({ ...form, date: e.target.value })}
+                          onClick={(e) => {
+                            try { e.currentTarget.showPicker?.(); } catch {}
+                          }}
+                          className="cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer"
+                          required
+                        />
+                      </Field>
+                      <Field label="Workshop / Conference / CME">
+                        <Select value={form.conferenceType} onValueChange={(value) => setForm({ ...form, conferenceType: value })}>
+                          <SelectTrigger aria-label="Workshop / Conference / CME"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="workshop">Workshop</SelectItem>
+                            <SelectItem value="conference">Conference</SelectItem>
+                            <SelectItem value="cme">CME</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Level (optional)">
+                        <Select value={form.level} onValueChange={(value) => setForm({ ...form, level: value })}>
+                          <SelectTrigger aria-label="Level (optional)"><SelectValue placeholder="Select level" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">None</SelectItem>
+                            {conferenceLevels?.map((level: any) => (
+                              <SelectItem key={level.id} value={level.value}>{level.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      {!config?.enabledFeatures?.hideConferenceLocation && (
+                        <Field label="Location (optional)"><Input aria-label="Location (optional)" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} maxLength={160} /></Field>
+                      )}
+                    </div>
+                  </>
+                )}
+                <Field label="Workshop / Conference / CME Name">
+                  <Input aria-label="Workshop / Conference / CME Name" value={form.conferenceName} onChange={(e) => setForm({ ...form, conferenceName: e.target.value })} required />
+                </Field>
+                {isConferenceDateRange && !config?.enabledFeatures?.hideConferenceLocation && (
+                  <Field label="Location (optional)"><Input aria-label="Location (optional)" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} maxLength={160} /></Field>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Role">
+                    <Select value={form.role} onValueChange={(value) => setForm({ ...form, role: value })}>
+                      <SelectTrigger aria-label="Role"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="attended">Attended</SelectItem>
+                        <SelectItem value="presented">Presented</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field label="Category (optional)"><Input aria-label="Category (optional)" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={160} /></Field>
+                </div>
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={CONFERENCE_SECTIONS[1]}>
+                <Field label="Certificate URL (optional)"><Input aria-label="Certificate URL (optional)" type="url" placeholder="https://" value={form.certificateUrl} onChange={(e) => setForm({ ...form, certificateUrl: e.target.value })} /></Field>
+                {conferencePhotosEnabled && (
+                  <Field label="Photo / Certificate image (JPG, PNG, WebP, up to 1 MB)">
+                    <Input
+                      key={photoInputKey}
+                      aria-label="Photo / Certificate image (JPG, PNG, WebP, up to 1 MB)"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePhotoSelect}
+                      disabled={isSubmitting || photoPreparing}
+                    />
+                    {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
+                    {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
+                    {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
+                  </Field>
+                )}
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={CONFERENCE_SECTIONS[2]}>
+                <Field label="Reviewing faculty (optional)">
+                  <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
+                    <SelectTrigger aria-label="Reviewing faculty (optional)"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="attended">Attended</SelectItem>
-                      <SelectItem value="presented">Presented</SelectItem>
+                      <SelectItem value="none">None (skip verification)</SelectItem>
+                      {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="Category (optional)"><Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} maxLength={160} /></Field>
-              </div>
-              <Field label="Certificate URL (optional)"><Input type="url" placeholder="https://" value={form.certificateUrl} onChange={(e) => setForm({ ...form, certificateUrl: e.target.value })} /></Field>
-              {conferencePhotosEnabled && (
-                <Field label="Photo / Certificate image (JPG, PNG, WebP, up to 1 MB)">
-                  <Input
-                    key={photoInputKey}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handlePhotoSelect}
-                    disabled={isSubmitting || photoPreparing}
-                  />
-                  {photoPreparing && <p className="text-xs text-helper">Compressing image...</p>}
-                  {photoFile && !photoPreparing && <p className="text-xs text-forest">Ready: {photoFile.name} ({Math.max(1, Math.round(photoFile.size / 1024))} KB)</p>}
-                  {photoError && <p className="text-xs text-status-foreground">{photoError}</p>}
-                </Field>
-              )}
-              <Field label="Reviewing faculty (optional)">
-                <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
-                  <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None (skip verification)</SelectItem>
-                    {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
+              </FreshFormSection>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>Cancel</Button>
                 <Button type="submit" disabled={isSubmitting}>
