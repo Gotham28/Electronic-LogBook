@@ -51,6 +51,7 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
+  LifeBuoy,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -64,6 +65,7 @@ import {
 } from "lucide-react";
 
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
+import { openSupportWidget } from "@/components/SupportWidget";
 import { ArogyaPanel } from "@/components/arogya/ArogyaPanel";
 import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
 import { MOBILE_EDIT_DRAFT_EVENT, OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
@@ -667,6 +669,20 @@ export function AppLayout({
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu className="gap-1">
+                    <SidebarMenuItem className="md:hidden">
+                      <SidebarMenuButton
+                        type="button"
+                        onClick={(event) => {
+                          openSupportWidget({ trigger: event.currentTarget });
+                          // The support dialog is rendered outside the drawer.
+                          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                        }}
+                        className="h-11 w-full rounded-xl px-3 text-soft-ink hover:border hover:border-card-edge hover:bg-card hover:text-forest"
+                      >
+                        <LifeBuoy className="h-4 w-4" />
+                        <span className="flex-1 truncate text-[13px]">Help &amp; support</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
                     <AnimatePresence>
                     {visibleNavigationItems.map((item, index) => {
                       const isActive = navigationIsActive(location, item);

@@ -163,20 +163,6 @@
     object-fit: cover;
   }
 
-  .fp-mochi-support {
-    display: block;
-    margin-inline: auto;
-    padding-inline: 0.5rem;
-    color: var(--fp-forest-a);
-    font: 700 0.8125rem/1.2 var(--fp-font);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .fp-mochi-heading .fp-mochi-support {
-    margin-inline: auto 0;
-  }
-
   .fp-mochi [data-mochi-role] {
     scroll-margin-top: 8.5rem;
   }
@@ -265,7 +251,7 @@
     padding-bottom: 0;
   }
 
-  .fp-mochi :is(.fp-mochi-prompt, .fp-mochi-support):focus-visible {
+  .fp-mochi .fp-mochi-prompt:focus-visible {
     outline: 2px solid var(--fp-forest-a);
     outline-offset: 2px;
   }
