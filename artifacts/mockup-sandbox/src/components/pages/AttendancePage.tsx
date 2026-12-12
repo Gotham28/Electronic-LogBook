@@ -29,25 +29,25 @@ function renderAttendanceStatusBadge(status: string) {
   switch (status) {
     case "present":
       return (
-        <Badge className={`${statusBadgeClasses("present")} text-[11px] font-semibold`}>
+        <Badge className={`fp-chip fp-chip--verified ${statusBadgeClasses("present")} text-[11px] font-semibold`}>
           <CheckCircle2 className="mr-1 h-3 w-3" /> Present
         </Badge>
       );
     case "absent":
       return (
-        <Badge className={`${statusBadgeClasses("absent")} text-[11px] font-semibold`}>
+        <Badge className={`fp-chip fp-chip--returned ${statusBadgeClasses("absent")} text-[11px] font-semibold`}>
           <XCircle className="mr-1 h-3 w-3" /> Absent
         </Badge>
       );
     case "half_day":
       return (
-        <Badge className={`${statusBadgeClasses("half_day")} text-[11px] font-semibold`}>
+        <Badge className={`fp-chip fp-chip--pending ${statusBadgeClasses("half_day")} text-[11px] font-semibold`}>
           <Clock className="mr-1 h-3 w-3" /> Half Day
         </Badge>
       );
     case "leave":
       return (
-        <Badge className={`${statusBadgeClasses("info")} text-[11px] font-semibold`}>
+        <Badge className={`fp-chip fp-chip--draft ${statusBadgeClasses("info")} text-[11px] font-semibold`}>
           <CalendarDays className="mr-1 h-3 w-3" /> Leave
         </Badge>
       );
@@ -93,38 +93,38 @@ function StudentDailyAttendanceView() {
   const percentage = totalDays > 0 ? (((presentDays + halfDays * 0.5) / totalDays) * 100).toFixed(1) : "—";
 
   return (
-    <div className="section-spacing pb-12 space-y-6">
-      <div>
+    <div className="fp-attendance-page fp-shared-page section-spacing pb-12 space-y-6">
+      <div className="fp-shared-heading">
         <p className="page-eyebrow">Attendance administration</p>
-        <h2 className="page-title mt-1">Daily Attendance</h2>
+        <h2 className="fp-section-title page-title mt-1">Daily Attendance</h2>
         <p className="mt-2 text-sm text-helper">
           Review your verified daily attendance records marked by department faculty.
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+      <div className="fp-attendance-daily-stats grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
           <p className="text-3xl font-bold text-ink">{totalDays}</p>
           <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-helper">Days Logged</p>
         </div>
-        <div className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+        <div className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
           <p className="text-3xl font-bold text-status-foreground">{presentDays}</p>
           <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-helper">Days Present</p>
         </div>
-        <div className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+        <div className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
           <p className="text-3xl font-bold text-status-foreground">{absentDays + leaveDays}</p>
           <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-helper">Absent / Leave</p>
         </div>
-        <div className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+        <div className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
           <p className="text-3xl font-bold text-forest">{percentage}{percentage !== "—" ? "%" : ""}</p>
           <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-helper">Attendance Rate</p>
         </div>
       </div>
 
-      <Card className="border-card-edge bg-card">
+      <Card className="fp-card border-card-edge bg-card">
         <CardHeader className="border-b border-card-edge pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-bold text-ink">Attendance History</CardTitle>
-          <Button size="sm" variant="outline" onClick={fetchAttendance} disabled={loading} className="text-xs">
+          <CardTitle className="fp-section-title text-base font-bold text-ink">Attendance History</CardTitle>
+          <Button size="sm" variant="outline" onClick={fetchAttendance} disabled={loading} className="fp-btn fp-btn--ghost text-xs">
             Refresh
           </Button>
         </CardHeader>
@@ -238,10 +238,10 @@ function StudentYearlyAttendanceView() {
   ];
 
   return (
-    <div className="section-spacing pb-12 space-y-6">
-      <div>
+    <div className="fp-attendance-page fp-shared-page section-spacing pb-12 space-y-6">
+      <div className="fp-shared-heading">
         <p className="page-eyebrow">Attendance administration</p>
-        <h2 className="page-title mt-1">Yearly Attendance</h2>
+        <h2 className="fp-section-title page-title mt-1">Yearly Attendance</h2>
         <p className="mt-2 text-sm text-helper">
           Review your annual attendance percentages logged and verified by department faculty.
         </p>
@@ -249,15 +249,15 @@ function StudentYearlyAttendanceView() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {yearRows.map(({ year, label, pct, record }) => (
-          <div key={year} className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+          <div key={year} className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
             <div className="flex items-center justify-between">
               <p className="text-[11px] font-bold uppercase tracking-wider text-helper">{label}</p>
               {pct !== null ? (
-                <Badge className="border-status-border bg-status text-[10px] font-semibold text-status-foreground">
+                <Badge className="fp-chip fp-chip--verified border-status-border bg-status text-[10px] font-semibold text-status-foreground">
                   <CheckCircle2 className="mr-1 h-3 w-3" /> Recorded
                 </Badge>
               ) : (
-                <Badge variant="outline" className="text-[10px] text-helper">
+                <Badge variant="outline" className="fp-chip fp-chip--pending text-[10px] text-helper">
                   Pending
                 </Badge>
               )}
@@ -271,7 +271,7 @@ function StudentYearlyAttendanceView() {
           </div>
         ))}
 
-        <div className="rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
+        <div className="fp-card rounded-[18px] border border-card-edge bg-card p-4 shadow-[0_18px_48px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)]">
           <p className="text-[11px] font-bold uppercase tracking-wider text-forest">Overall Average</p>
           <p className="mt-2 text-3xl font-bold text-forest">
             {avg}{avg !== "—" ? "%" : ""}
@@ -282,10 +282,10 @@ function StudentYearlyAttendanceView() {
         </div>
       </div>
 
-      <Card className="border-card-edge bg-card">
+      <Card className="fp-card border-card-edge bg-card">
         <CardHeader className="border-b border-card-edge pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-bold text-ink">Yearly Attendance Breakdown</CardTitle>
-          <Button size="sm" variant="outline" onClick={fetchAttendance} disabled={loading} className="text-xs">
+          <CardTitle className="fp-section-title text-base font-bold text-ink">Yearly Attendance Breakdown</CardTitle>
+          <Button size="sm" variant="outline" onClick={fetchAttendance} disabled={loading} className="fp-btn fp-btn--ghost text-xs">
             Refresh
           </Button>
         </CardHeader>
@@ -339,11 +339,11 @@ function StudentYearlyAttendanceView() {
                     </TableCell>
                     <TableCell className="py-3">
                       {pct !== null ? (
-                        <Badge className="border-status-border bg-status text-[11px] font-semibold text-status-foreground">
+                        <Badge className="fp-chip fp-chip--verified border-status-border bg-status text-[11px] font-semibold text-status-foreground">
                           <CheckCircle2 className="mr-1 h-3 w-3" /> Verified
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[11px] text-helper">
+                        <Badge variant="outline" className="fp-chip fp-chip--pending text-[11px] text-helper">
                           Pending
                         </Badge>
                       )}

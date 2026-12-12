@@ -304,7 +304,7 @@ export function LogbookPage() {
   </>;
 
   return (
-    <div className="fp-logbook space-y-5 pb-6">
+    <div className="fp-logbook fp-logbook-page space-y-5 pb-6">
       <CanopyExtension ownsTitle>
         <div className="fp-logbook-canopy">
           <div className="fp-logbook-heading">

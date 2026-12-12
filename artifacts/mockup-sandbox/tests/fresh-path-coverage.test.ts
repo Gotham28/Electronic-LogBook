@@ -6,20 +6,13 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const SRC_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
-const FRESH_CLASS = /\bfp-[a-z]/;
+const FRESH_CLASS = /\bfp-(?:[a-z0-9-]+-)?page\b/;
+const SHARED_FRESH_CLASS = /\bfp-[a-z]/;
 const FRESH_COMPONENT = /^components\/(?:forms\/FreshFormShell\.tsx$|(?:home|faculty|hod)\/)/;
 
 // Remove these entries as their phone views adopt Fresh Path.
 const EXEMPT: { file: string; reason: string; removedBy: string }[] = [
-  { file: "components/pages/AssessmentsPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Assessments phone restyle" },
-  { file: "components/pages/AttendancePage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Attendance phone restyle" },
-  { file: "components/pages/DataRightsPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Data rights phone restyle" },
-  { file: "components/pages/GrievanceOfficerPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Grievance officer phone restyle" },
-  { file: "components/pages/NameChangeNotificationPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Name change notification phone restyle" },
-  { file: "components/pages/NotificationsPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Notifications phone restyle" },
   { file: "components/pages/PrintableLogbook.tsx", reason: "print / desktop-like (out of scope)", removedBy: "Printable logbook phone restyle" },
-  { file: "components/pages/PrivacyPolicyPage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Privacy policy phone restyle" },
-  { file: "components/pages/ProfilePage.tsx", reason: "not yet restyled (pre-Part G)", removedBy: "Profile phone restyle" },
   { file: "components/pages/SummaryPage.tsx", reason: "print / desktop-like (out of scope)", removedBy: "Printable summary phone restyle" },
 ];
 
@@ -106,10 +99,10 @@ function routedFiles(source: ts.SourceFile): string[] {
   return [...routed].sort();
 }
 
-function hasFreshClass(source: ts.SourceFile): boolean {
+function hasFreshClass(source: ts.SourceFile, marker = FRESH_CLASS): boolean {
   for (const node of nodes(source)) {
     if ((ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node))
-      && !ts.isImportDeclaration(node.parent) && FRESH_CLASS.test(node.text)) {
+      && !ts.isImportDeclaration(node.parent) && marker.test(node.text)) {
       return true;
     }
   }
@@ -122,7 +115,7 @@ function hasFreshMarker(source: ts.SourceFile, read: (file: string) => ts.Source
   for (const { name } of renderedComponents(source)) {
     if (name === "FreshFormShell" || name === "FreshFormSection") return true;
     const file = imported.get(name);
-    if (file && FRESH_COMPONENT.test(file) && hasFreshClass(read(file))) return true;
+    if (file && FRESH_COMPONENT.test(file) && hasFreshClass(read(file), SHARED_FRESH_CLASS)) return true;
   }
   return false;
 }
@@ -149,7 +142,8 @@ test("the detector finds rendered phone routes, including lazy and gated workspa
 test("the detector recognizes local and shared Fresh Path markers", () => {
   const readFresh = (file: string) => parse(file, 'const card = <div className="fp-card" />;');
   for (const fixture of [
-    '<div className="p-4 fp-card" />',
+    '<div className="p-4 fp-student-page" />',
+    '<div className="fp-page" />',
     '<FreshFormSection />',
     'import { Card as Summary } from "@/components/home/Card"; const view = <Summary />;',
     'import { Card } from "../hod/Card"; const view = <Card />;',
@@ -158,6 +152,7 @@ test("the detector recognizes local and shared Fresh Path markers", () => {
   }
   for (const fixture of [
     '// fp-card\nconst page = <div className="p-4" />;',
+    'const page = <div className="fp-chip" />;',
     'import "../styles/fp-card.css"; const view = <div />;',
     'import { Card } from "@/components/home/Card"; const view = <div />;',
     'import { Card } from "@/components/ui/Card"; const view = <Card />;',

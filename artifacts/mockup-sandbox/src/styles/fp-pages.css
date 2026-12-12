@@ -1,0 +1,226 @@
+@media screen and (max-width: 767px) {
+  [data-slot="sidebar-inset"]:has(.fp-shared-page) {
+    background: var(--fp-mint-bottom);
+  }
+
+  .canopy-body:has(.fp-shared-page) {
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .canopy-body:has(.fp-shared-page) .canopy-leaves {
+    display: none;
+  }
+
+  .fp-shared-page {
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    overflow-wrap: anywhere;
+  }
+
+  .fp-shared-heading {
+    padding: 0.875rem 0.25rem 0.25rem;
+  }
+
+  .fp-shared-heading .fp-section-title,
+  .fp-policy-standalone .fp-policy-title {
+    color: var(--fp-forest-a);
+    font-size: clamp(1.5rem, 6vw, 1.875rem);
+    font-weight: 800;
+  }
+
+  .fp-shared-heading p {
+    color: var(--fp-muted);
+  }
+
+  .fp-shared-heading:not(.fp-name-change-page .fp-shared-heading) :is(.page-eyebrow, p:first-child),
+  .fp-notifications-page .fp-shared-heading h1 > svg {
+    display: none;
+  }
+
+  .fp-shared-page :is(button, [data-slot="button"], input, select) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fp-shared-page .fp-btn {
+    min-height: 48px;
+    max-width: 100%;
+    padding-inline: 1rem;
+    white-space: normal;
+  }
+
+  .fp-shared-page .fp-btn--ghost {
+    border: 1px solid var(--fp-verified-border);
+  }
+
+  .fp-shared-page .fp-chip {
+    min-height: 1.625rem;
+    max-width: 100%;
+    padding-inline: 0.625rem;
+    white-space: normal;
+  }
+
+  .fp-shared-page .fp-card,
+  .fp-assessments-page .quarterly-appraisal-record {
+    border: 1px solid var(--fp-verified-border);
+    border-radius: var(--fp-card-radius);
+    background: rgb(255 255 255 / 88%);
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  .fp-profile-card-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .fp-profile-identity,
+  .fp-profile-page .fp-form-section {
+    background: var(--fp-mint-bottom);
+  }
+
+  .fp-profile-page .fp-form-section {
+    padding: 1rem;
+    border-radius: var(--fp-tile-radius);
+    box-shadow: none;
+  }
+
+  .fp-notifications-page .fp-notice-list {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fp-notice-list > :first-child {
+    padding: 0 0.25rem 0.75rem;
+  }
+
+  .fp-notice-list > :last-child {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .fp-notice-list article {
+    border-block-end-width: 1px;
+  }
+
+  .fp-attendance-daily-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem;
+  }
+
+  .fp-shared-page table[data-mobile="cards"] > tbody {
+    padding-inline: 0.75rem;
+  }
+
+  .fp-shared-page table[data-mobile="cards"] > tbody > tr {
+    border: 1px solid var(--fp-verified-border);
+    border-radius: var(--fp-tile-radius);
+    background: var(--fp-mint-bottom);
+    box-shadow: none;
+  }
+
+  .fp-shared-page table[data-mobile="cards"] > tbody > tr:last-child {
+    border-bottom-width: 1px;
+  }
+
+  .fp-assessments-page [aria-labelledby="student-monthly-evaluations-heading"] th[scope="col"]:first-child {
+    min-width: 8rem;
+  }
+
+  .fp-assessments-page .quarterly-appraisal-record table {
+    min-width: 0;
+  }
+
+  .fp-assessments-page .quarterly-appraisal-record tbody tr {
+    display: grid;
+    padding-block: 0.5rem;
+  }
+
+  .fp-assessments-page .quarterly-appraisal-record tbody :is(th, td) {
+    padding-block: 0.25rem;
+  }
+
+  .fp-policy-page {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+
+  .fp-policy-page :is(p, li, dd) {
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .fp-policy-standalone {
+    padding: 1rem 1rem 2rem;
+    background: var(--fp-page-gradient);
+  }
+
+  .fp-policy-container {
+    max-width: 42rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fp-policy-standalone .fp-policy-title {
+    margin-bottom: 1rem;
+    padding-bottom: 0;
+    border: 0;
+  }
+
+  .fp-policy-updated {
+    margin-bottom: 1rem;
+    padding-bottom: 0;
+    border: 0;
+    color: var(--fp-muted);
+  }
+
+  .fp-policy-standalone .fp-policy-block {
+    margin-block: 1rem;
+  }
+
+  .fp-policy-page .fp-policy-block {
+    padding: 1rem;
+  }
+
+  .fp-policy-page .fp-policy-list {
+    padding-inline-start: 2rem;
+  }
+
+  .fp-rights-item {
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .fp-rights-item > :first-child {
+    align-self: auto;
+    padding: 0;
+    background: transparent;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .fp-policy-page a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .fp-policy-container > a {
+    margin-bottom: 0.75rem;
+  }
+
+  .fp-policy-page a > svg,
+  .fp-name-change-page [data-slot="card"] svg {
+    flex-shrink: 0;
+  }
+
+  .fp-name-change-page dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
