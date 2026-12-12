@@ -1,6 +1,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./mobile-ui.css";
+@import "./styles/fresh-path.css";
+@import "./styles/fp-shell.css";
+@import "./styles/fp-home.css";
+@import "./styles/fp-logbook.css";
+@import "./styles/fp-forms.css";
+@import "./styles/fp-mochi.css";
+@import "./styles/fp-faculty-review.css";
+@import "./styles/fp-faculty-home.css";
+@import "./styles/fp-faculty-logbook.css";
+@import "./styles/fp-hod.css";
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
