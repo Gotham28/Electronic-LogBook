@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ChevronDown } from "lucide-react";
 import { apiPatch } from "@/lib/apiClient";
 import { useDepartment } from "@/lib/department-context";
 import { toast } from "sonner";
@@ -16,7 +17,12 @@ import {
 type MinimumItem = { id: number; name: string; required: number; period?: string };
 type MinimumGroup = { id: string; title: string; kind: "procedure" | "catalog"; items: MinimumItem[] };
 
-export function TrainingMinimums({ groups, onAddType }: { groups: MinimumGroup[]; onAddType: () => void }) {
+export function TrainingMinimums({ groups, onAddType, illustration, status }: {
+  groups: MinimumGroup[];
+  onAddType: () => void;
+  illustration: React.ReactNode;
+  status?: string;
+}) {
   const data = useDepartment();
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   const [expanded, setExpanded] = React.useState<Record<string, boolean>>({});
@@ -77,23 +83,31 @@ export function TrainingMinimums({ groups, onAddType }: { groups: MinimumGroup[]
 
   return (
     <section aria-labelledby="training-minimums-title" className="space-y-4 md:hidden">
-      <div className="flex items-start justify-between gap-3">
+      <div className="fp-feature fp-hod-feature">
         <div>
-          <h3 id="training-minimums-title" className="text-lg font-semibold text-ink">Training minimums</h3>
-          <p className="mt-1 text-sm text-helper">Set minimum counts for {data.department.name}. Changes update resident targets.</p>
+          <h3 id="training-minimums-title" className="fp-hod-feature-title">Department minimums</h3>
+          {status && <p className="mt-1">{status}</p>}
+          {!data.readOnlyConfig && groups.some((group) => group.kind === "procedure") && (
+            <button type="button" onClick={onAddType} className="fp-btn fp-btn--ghost mt-3 px-4">+ Add type</button>
+          )}
         </div>
-        {!data.readOnlyConfig && groups.some((group) => group.id === "procedures") && (
-          <Button type="button" size="sm" variant="outline" onClick={onAddType} className="shrink-0">+ Add type</Button>
-        )}
+        {illustration}
       </div>
       {data.readOnlyConfig && <p className="rounded-xl bg-sage/60 p-3 text-sm text-forest">These settings mirror another department and cannot be changed here.</p>}
-      {groups.map((group) => {
-        const shown = expanded[group.id] ? group.items : group.items.slice(0, 5);
+      {groups.length === 0 && <p className="fp-card p-4 text-sm">No training minimums are configured.</p>}
+      {groups.map((group, index) => {
+        const open = expanded[group.id] ?? index === 0;
         return (
-          <section key={group.id} aria-label={group.title} className="overflow-hidden rounded-[20px] border border-line-soft bg-white p-4 shadow-sm">
-            <h4 className="mb-3 font-semibold text-ink">{group.title}</h4>
-            <ul className="divide-y divide-line-soft">
-              {shown.map((item) => {
+          <section key={group.id} aria-label={group.title} className="fp-card overflow-hidden">
+            <h4>
+              <button type="button" aria-expanded={open}
+                onClick={() => setExpanded((current) => ({ ...current, [group.id]: !open }))}
+                className="fp-hod-group-toggle">
+                {group.title}<ChevronDown className="fp-hod-chevron" aria-hidden="true" />
+              </button>
+            </h4>
+            {open && <ul className="fp-hod-stepper-list divide-y divide-line-soft">
+              {group.items.map((item) => {
                 const value = valueFor(group, item);
                 const invalid = !/^(0|[1-9]\d*)$/.test(value) || Number(value) > 100000;
                 const changed = value !== String(item.required);
@@ -101,24 +115,23 @@ export function TrainingMinimums({ groups, onAddType }: { groups: MinimumGroup[]
                   <li key={item.id} className={`flex items-center gap-2 py-3 ${changed ? "bg-sage/30" : ""}`}>
                     <span className="min-w-0 flex-1 text-sm text-ink">{item.name}</span>
                     {data.readOnlyConfig ? <span className="font-semibold tabular-nums text-ink">{item.required}</span> : <>
-                      <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-full" aria-label={`Decrease minimum for ${item.name}`} disabled={saving || invalid || Number(value) <= 0} onClick={() => setDrafts((current) => ({ ...current, [keyFor(group, item)]: String(Math.max(0, Number(value) - 1)) }))}>−</Button>
-                      <Input type="text" inputMode="numeric" aria-label={`Minimum for ${item.name}`} aria-invalid={invalid || undefined} value={value} disabled={saving} onChange={(event) => setDrafts((current) => ({ ...current, [keyFor(group, item)]: event.target.value }))} className={`h-11 w-[4.5rem] text-center tabular-nums ${invalid ? "border-destructive" : ""}`} />
-                      <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-full" aria-label={`Increase minimum for ${item.name}`} disabled={saving || invalid || Number(value) >= 100000} onClick={() => setDrafts((current) => ({ ...current, [keyFor(group, item)]: String(Math.min(100000, Number(value) + 1)) }))}>+</Button>
+                      <Button type="button" variant="outline" size="icon" className="fp-hod-stepper h-11 w-11 shrink-0 rounded-full" aria-label={`Decrease minimum for ${item.name}`} disabled={saving || invalid || Number(value) <= 0} onClick={() => setDrafts((current) => ({ ...current, [keyFor(group, item)]: String(Math.max(0, Number(value) - 1)) }))}>−</Button>
+                      <Input type="text" inputMode="numeric" aria-label={`Minimum for ${item.name}`} aria-invalid={invalid || undefined} value={value} disabled={saving} onChange={(event) => setDrafts((current) => ({ ...current, [keyFor(group, item)]: event.target.value }))} className={`h-11 w-[3.5rem] shrink-0 px-1 text-center tabular-nums ${invalid ? "border-destructive" : ""}`} />
+                      <Button type="button" variant="outline" size="icon" className="fp-hod-stepper h-11 w-11 shrink-0 rounded-full" aria-label={`Increase minimum for ${item.name}`} disabled={saving || invalid || Number(value) >= 100000} onClick={() => setDrafts((current) => ({ ...current, [keyFor(group, item)]: String(Math.min(100000, Number(value) + 1)) }))}>+</Button>
                     </>}
                   </li>
                 );
               })}
-            </ul>
-            {group.items.length > 5 && <Button type="button" variant="link" className="mt-2 h-auto p-0 text-forest" onClick={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}>{expanded[group.id] ? "Show fewer" : `Show all ${group.items.length}`}</Button>}
+            </ul>}
           </section>
         );
       })}
       {!data.readOnlyConfig && <div className="sticky bottom-[calc(var(--mobile-nav-height,4.5rem)+env(safe-area-inset-bottom))] z-20 -mx-4 border-t border-line-soft bg-background/95 py-3 pl-4 pr-[4.75rem] backdrop-blur">
         {error && <p role="alert" className="mb-3 max-h-40 overflow-y-auto rounded-xl border border-status-border bg-status p-3 text-sm text-status-foreground">{error}</p>}
-        <Button type="button" className="w-full" disabled={!changes.length || hasInvalid || saving} onClick={() => setConfirmOpen(true)}>{saving ? "Saving…" : "Save minimums"}</Button>
+        <Button type="button" className="fp-btn fp-hod-primary w-full" disabled={!changes.length || hasInvalid || saving} onClick={() => setConfirmOpen(true)}>{saving ? "Saving…" : "Save minimums"}</Button>
       </div>}
       <AlertDialog open={confirmOpen} onOpenChange={(open) => { if (!saving) setConfirmOpen(open); }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="fp-hod-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>Save training minimums?</AlertDialogTitle>
             <AlertDialogDescription asChild>
