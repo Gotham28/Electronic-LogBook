@@ -121,12 +121,12 @@ export async function readOwnProfile(userId: number, impersonated = false) {
       kuhsId: row.kuhsId,
       batch: row.batch,
       dateOfJoining: row.dateOfJoining,
+      declarationAcceptedAt: row.declarationAcceptedAt ? row.declarationAcceptedAt.toISOString() : null,
       ...(extendedStudentProfile ? {
         councilRegistrationNumber: row.councilRegistrationNumber,
         contactPhone: row.contactPhone,
         coGuideId: row.coGuideId,
         coGuideName,
-        declarationAcceptedAt: row.declarationAcceptedAt ? row.declarationAcceptedAt.toISOString() : null,
         declarationText: row.declarationText,
       } : {}),
     } : null,
@@ -356,10 +356,6 @@ router.post("/declaration", requireAuth, validate(declarationAcceptBody), async 
   }
   if (req.user!.role !== "student") {
     res.status(403).json({ code: "STUDENT_ONLY", message: "Only students can accept the student declaration" });
-    return;
-  }
-  if (!(await isExtendedStudentProfileEnabled(req.user!.departmentId ?? null))) {
-    res.status(403).json({ code: "FEATURE_DISABLED", message: "Extended student profile is not enabled for your department" });
     return;
   }
 

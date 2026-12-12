@@ -2,7 +2,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { setup, request, accounts as a, departmentIds } from "./support.js";
-import { engine, db, departmentConfigsTable } from "./database.js";
+import jwt from "jsonwebtoken";
+import { engine, db, departmentConfigsTable, usersTable, auditTable } from "./database.js";
 import { DATA_RESPONSIBILITY_DECLARATION_TEXT } from "../src/lib/legal-disclaimer.js";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
@@ -29,8 +30,55 @@ test("extended student profile is disabled by default and does not affect other 
   });
   assert.equal(patchDisabled.status, 403);
 
-  const declDisabled = await call("/profile/declaration", "student1", "POST", { accepted: true });
-  assert.equal(declDisabled.status, 403);
+  // Declaration is recorded in every department, extended profile OFF included (student1 is in such a department).
+  const unauthDecl = await call("/profile/declaration", undefined, "POST", { accepted: true });
+  assert.equal(unauthDecl.status, 401);
+  console.log("OFF dept: unauthenticated POST /profile/declaration ->", unauthDecl.status);
+
+  const nonStudentDecl = await call("/profile/declaration", "faculty1", "POST", { accepted: true });
+  assert.equal(nonStudentDecl.status, 403);
+  assert.equal(nonStudentDecl.body.code, "STUDENT_ONLY");
+  console.log("OFF dept: professor POST ->", nonStudentDecl.status, nonStudentDecl.body.code);
+
+  const [noRowUser] = await db.insert(usersTable).values({
+    fullName: "Declaration Test NoRow", email: "norow-declaration@example.test", role: "student", status: "approved",
+    departmentId: departmentIds[1], passwordHash: "unused-test-hash",
+  }).returning();
+  const noRowToken = jwt.sign({ id: noRowUser.id, sessionVersion: 0 }, process.env.JWT_SECRET!, { expiresIn: "1h" });
+  const noRowDecl = await request(runtime.base, "/profile/declaration",
+    { id: noRowUser.id, email: noRowUser.email, role: "student", departmentId: departmentIds[1], token: noRowToken }, "POST", { accepted: true });
+  assert.equal(noRowDecl.status, 409);
+  assert.equal(noRowDecl.body.code, "PROFILE_INCOMPLETE");
+  console.log("OFF dept: student user without a student row POST ->", noRowDecl.status, noRowDecl.body.code);
+
+  const beforeGet = await call("/profile", "student1");
+  assert.equal(beforeGet.body.student.declarationAcceptedAt, null);
+  assert.equal("declarationText" in beforeGet.body.student, false);
+  console.log("OFF dept: GET /profile before ->", beforeGet.status, "declarationAcceptedAt =", beforeGet.body.student.declarationAcceptedAt);
+
+  const okDeclOff = await call("/profile/declaration", "student1", "POST", { accepted: true });
+  assert.equal(okDeclOff.status, 200);
+  assert.equal(okDeclOff.body.changed, true);
+  assert.ok(okDeclOff.body.profile.student.declarationAcceptedAt);
+  assert.equal("declarationText" in okDeclOff.body.profile.student, false);
+  console.log("OFF dept: student POST ->", okDeclOff.status, "changed =", okDeclOff.body.changed,
+    "declarationAcceptedAt set =", Boolean(okDeclOff.body.profile.student.declarationAcceptedAt));
+
+  const auditRows = (await db.select().from(auditTable)).filter((r) => r.tableName === "students"
+    && r.recordId === String(a.student1.studentId) && (r.afterState as any)?.eventType === "student_declaration_accept");
+  assert.equal(auditRows.length, 1);
+  assert.equal(auditRows[0].performedById, a.student1.id);
+  console.log("OFF dept: audit rows written =", auditRows.length);
+
+  const afterGet = await call("/profile", "student1");
+  assert.equal(afterGet.status, 200);
+  assert.ok(afterGet.body.student.declarationAcceptedAt);
+  assert.equal("councilRegistrationNumber" in afterGet.body.student, false);
+  console.log("OFF dept: GET /profile after -> declarationAcceptedAt set =", Boolean(afterGet.body.student.declarationAcceptedAt));
+
+  const repeatOff = await call("/profile/declaration", "student1", "POST", { accepted: true });
+  assert.equal(repeatOff.status, 200);
+  assert.equal(repeatOff.body.changed, false);
 
   const coGuideDisabled = await call(`/admin/students/${a.student1.studentId}/co-guide`, "hod1", "PATCH", {
     coGuideId: a.faculty1.id,
