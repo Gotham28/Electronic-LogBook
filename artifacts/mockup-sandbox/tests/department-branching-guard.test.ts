@@ -17,8 +17,34 @@ const DEPARTMENT_WORD = /psychiatr|pa?ediatr|forensic|physiolog|microbiolog|surg
 // Matches a department id access compared against a numeric literal.
 const ID_LITERAL = /\b(?:departmentId|department\??\.id|deptId)\b\s*[!=]==?\s*\d+|\b\d+\s*[!=]==?\s*(?:departmentId|department\??\.id|deptId)\b/;
 
+const COLLEGE_ACCESSOR = /\b(?:\w*college\??\.(?:id|name|code)|\w*college(?:Id|Name|Code))\b/i;
+const COLLEGE_VALUE = new RegExp(
+  String.raw`(?:[\w$]+\??\.)*${COLLEGE_ACCESSOR.source}(?:\??\.(?:toLowerCase|toUpperCase|trim)\(\))*`,
+  "i",
+);
+const COLLEGE_LITERAL = /(?:"[^"\n]*"|'[^'\n]*'|`[^`\n]*`|-?\d+\b)/;
+const COLLEGE_COMPARISON = new RegExp(
+  String.raw`${COLLEGE_VALUE.source}\s*[!=]==?\s*${COLLEGE_LITERAL.source}|${COLLEGE_LITERAL.source}\s*[!=]==?\s*${COLLEGE_VALUE.source}`,
+  "i",
+);
+const COLLEGE_STRING_MATCH = new RegExp(
+  String.raw`${COLLEGE_VALUE.source}\??\.(?:match|search|includes|startsWith|endsWith|localeCompare)\(\s*(?:${COLLEGE_LITERAL.source}|/)`,
+  "i",
+);
+const COLLEGE_WORD = /kannur|kozhikode|pariyaram|calicut|thrissur|medical[-\s]+college/i;
+const COLLEGE_REGEX_TEST = new RegExp(
+  String.raw`/[^/\r\n]*(?:${COLLEGE_WORD.source})[^/\r\n]*/[a-z]*\.test\(\s*${COLLEGE_VALUE.source}\s*\)`,
+  "i",
+);
+
 // Add an entry only with the developer's approval; each entry names the task that removes it.
-const EXCEPTIONS: { file: string; violatingLines: number; removedBy: string }[] = [];
+const EXCEPTIONS: { file: string; violatingLines: number; removedBy: string }[] = [
+  {
+    file: "lib/demoDepartments.ts",
+    violatingLines: 2,
+    removedBy: "never (demo data loader, developer-approved Part G)",
+  },
+];
 
 function collectSourceFiles(rootDir: string): string[] {
   const files: string[] = [];
@@ -60,6 +86,9 @@ function findViolations(source: string): { line: number; rule: string; text: str
     if (ID_LITERAL.test(lineText)) {
       matchedRules.push("id-literal");
     }
+    if (COLLEGE_COMPARISON.test(lineText) || COLLEGE_STRING_MATCH.test(lineText) || COLLEGE_REGEX_TEST.test(lineText)) {
+      matchedRules.push("college-literal");
+    }
 
     if (matchedRules.length > 0) {
       violations.push({
@@ -73,7 +102,7 @@ function findViolations(source: string): { line: number; rule: string; text: str
   return violations;
 }
 
-test("the detector catches department branching and ignores config flags", () => {
+test("the detector catches department and college branching and ignores config flags", () => {
   const positiveFixtures = [
     'if (department.code === "PSY") {',
     'const isPsy = /psychiatry/i.test(department.name);',
@@ -81,6 +110,13 @@ test("the detector catches department branching and ignores config flags", () =>
     'if (departmentId === 1) {',
     'if ("PSY" === data.department.code) {',
     'const ped = departmentName.startsWith("Pediatrics");',
+    'if (configuration?.sourceCollege?.code !== "kannur-medical-college") {',
+    'if (collegeId === 1) {',
+    'if (12 !== currentUser?.college?.id) {',
+    'if (collegeName.toLowerCase().includes("pariyaram")) {',
+    'if (college.name === "New Campus") {',
+    'if (collegeCode?.startsWith("KMC")) {',
+    'if (/medical college/i.test(configuration?.sourceCollege?.name)) {',
   ];
   for (const line of positiveFixtures) {
     assert.ok(findViolations(line).length >= 1, `Expected violation for: ${line}`);
@@ -91,14 +127,16 @@ test("the detector catches department branching and ignores config flags", () =>
     'const title = department.name.toLowerCase().startsWith("department of") ? department.name : "x";',
     'if (role === "student") {',
     'const label = department.name;',
-    'if (configuration?.sourceCollege?.code !== "kannur-medical-college") {',
+    'if (selectedCollegeId !== null) {',
+    'if (stored.collegeId !== fresh.collegeId || stored.collegeName !== fresh.collegeName) {',
+    'const result = departments.filter(department => department.collegeId === selectedCollegeId);',
   ];
   for (const line of negativeFixtures) {
     assert.deepEqual(findViolations(line), [], `Expected no violation for: ${line}`);
   }
 });
 
-test("no file under src branches on department id, name or code", () => {
+test("no file under src branches on department or college id, name or code", () => {
   const exceptedFiles = new Set(EXCEPTIONS.map((entry) => entry.file));
   const found: string[] = [];
 
@@ -113,7 +151,7 @@ test("no file under src branches on department id, name or code", () => {
   assert.deepEqual(
     found,
     [],
-    "Found department id/name/code branching under src. See docs/MOBILE_UI_CONTRACT.md and drive the behaviour from department configuration instead.",
+    "Found department or college id/name/code branching under src. See docs/MOBILE_UI_CONTRACT.md and drive the behaviour from department configuration instead.",
   );
 });
 
@@ -126,7 +164,7 @@ test("each exception still matches exactly its recorded count", () => {
       assert.fail(`${entry.file} now has 0 violations; task ${entry.removedBy} must delete this entry from EXCEPTIONS.`);
     }
     if (count > entry.violatingLines) {
-      assert.fail(`New department branching was added to excepted file ${entry.file} (expected ${entry.violatingLines}, found ${count}).`);
+      assert.fail(`New department or college branching was added to excepted file ${entry.file} (expected ${entry.violatingLines}, found ${count}).`);
     }
     assert.equal(count, entry.violatingLines, `${entry.file} violation count changed (expected ${entry.violatingLines}, found ${count}).`);
   }

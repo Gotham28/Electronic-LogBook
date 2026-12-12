@@ -79,5 +79,5 @@ A log type without both is not done.
 ## Where the code is today, and changing the contract
 
 - Today's code does not match this contract yet. Roadmap tasks R1–R11 bring it in line.
-- Psychiatry's separate student shell is transitional; task R7 folds it into the standard shell.
+- Every college and department, now and future, renders through the shared Fresh Path phone design. Department configuration may change content (sections, fields, labels) only. The guard is `tests/fresh-path-coverage.test.ts`.
 - Any change to a role's tabs, or to this doc, is a halt condition (AGENTS.md §14.5). It needs the developer's explicit approval, and the doc is updated in the same task.
