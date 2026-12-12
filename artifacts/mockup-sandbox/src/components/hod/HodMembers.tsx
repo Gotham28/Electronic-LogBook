@@ -564,7 +564,7 @@ export function HodMembers({
               </button>
             )}
           </div>
-          <HodFeatureIcon src={segment === "residents" ? "/fresh/icon-residents.png" : "/mochi/clipboard.png"}><Users /></HodFeatureIcon>
+          <HodFeatureIcon src={segment === "residents" ? `${import.meta.env.BASE_URL}fresh/icon-residents.png` : `${import.meta.env.BASE_URL}mochi/clipboard.png`}><Users /></HodFeatureIcon>
           {segment === "residents" && residentAverage !== undefined && (
             <div className="fp-hod-members-average">
               <span>Average progress</span>

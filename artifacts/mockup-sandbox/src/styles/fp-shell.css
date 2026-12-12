@@ -10,7 +10,11 @@
   html body [data-slot="sidebar-inset"] > header.canopy-bar {
     background: transparent;
     color: var(--gothos-forest);
-    transition: background-color 180ms ease, box-shadow 180ms ease;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html body [data-slot="sidebar-inset"] > header.canopy-bar {
+      transition: background-color 180ms ease, box-shadow 180ms ease;
+    }
   }
   html body [data-slot="sidebar-inset"] > header.canopy-bar[data-header-collapsed="true"] {
     background: rgb(247 246 241 / 86%);
@@ -35,7 +39,4 @@
     --tw-ring-color: var(--gothos-bg);
   }
   .canopy-body:not(:has(.px-4 > *)) { display: none; }
-  .mochi-nav-fly-up { animation: mochi-fly-up 350ms cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes mochi-fly-up { from { transform: translateY(0) scale(1); } to { transform: translateY(-0.7rem) scale(1.08); } }
-  @media (prefers-reduced-motion: reduce) { .mochi-nav-fly-up { animation: none; } }
 }

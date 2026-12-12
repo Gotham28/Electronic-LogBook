@@ -615,7 +615,7 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
                   <button type="button" className={section.id === "minimums" ? "fp-hod-section fp-feature" : "fp-hod-section fp-card"}
                     ref={section.id === returnSectionRef.current ? sectionButtonRef : undefined}
                     onClick={() => openMobileSection(section)}>
-                    <HodFeatureIcon src={"/fresh/icon-" + sectionAssets[section.id] + ".png"}><Icon /></HodFeatureIcon>
+                    <HodFeatureIcon src={`${import.meta.env.BASE_URL}fresh/icon-${sectionAssets[section.id]}.png`}><Icon /></HodFeatureIcon>
                     <span>
                       <strong>{section.title}</strong>
                       {section.status && <span className="fp-hod-section-status">{section.status}</span>}
@@ -658,7 +658,7 @@ export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOp
       {isMobile && (
         <div hidden={selectedMobileSection?.id !== "minimums"}>
           <TrainingMinimums groups={minimumGroups} onAddType={openProcedureAdder}
-            illustration={<HodFeatureIcon src="/fresh/icon-minimums.png"><ClipboardCheck /></HodFeatureIcon>}
+            illustration={<HodFeatureIcon src={`${import.meta.env.BASE_URL}fresh/icon-minimums.png`}><ClipboardCheck /></HodFeatureIcon>}
             status={mobileSections.find(({ id }) => id === "minimums")?.status} />
         </div>
       )}

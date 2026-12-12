@@ -49,9 +49,9 @@ import { batchVerifyBody, routineBatch, summarizeBatchResponse } from "@/lib/bat
 import { CanopyExtension } from "@/components/layout/CanopyHeader";
 
 const reviewTypeIcons = new Map([
-  ["case", { src: "/fresh/icon-case.png", Icon: ClipboardList }],
-  ["procedure", { src: "/fresh/icon-procedure.png", Icon: Stethoscope }],
-  ["academic", { src: "/fresh/icon-academic.png", Icon: BookOpen }],
+  ["case", { src: `${import.meta.env.BASE_URL}fresh/icon-case.png`, Icon: ClipboardList }],
+  ["procedure", { src: `${import.meta.env.BASE_URL}fresh/icon-procedure.png`, Icon: Stethoscope }],
+  ["academic", { src: `${import.meta.env.BASE_URL}fresh/icon-academic.png`, Icon: BookOpen }],
 ]);
 
 function ReviewTypeIcon({ logType }: { logType: string }) {

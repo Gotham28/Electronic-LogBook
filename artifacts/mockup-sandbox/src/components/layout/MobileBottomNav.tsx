@@ -91,12 +91,12 @@ function TabIcon({ icon: Icon, active = false }: { icon: NavIcon; active?: boole
   );
 }
 
-function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction | "fly" }) {
+function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction }) {
   const base = import.meta.env.BASE_URL;
   const [imageFailed, setImageFailed] = React.useState(false);
-  const asset = action === "blink" ? "mochi-blink.png" : action === "yawn" ? "mochi-yawn.png" : action === "fly" ? "mochi-fly.png" : active ? "mochi-risen.png" : "mochi-peep.png";
+  const asset = action === "blink" ? "mochi-blink.png" : action === "yawn" ? "mochi-yawn.png" : active ? "mochi-risen.png" : "mochi-peep.png";
   return (
-    <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""} ${action === "fly" ? "mochi-nav-fly-up" : ""}`}>
+    <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""}`}>
       <img
         src={imageFailed ? `${base}mochi/${active ? "risen" : "peep"}.png` : `${base}fresh/${asset}`}
         alt=""
@@ -131,7 +131,7 @@ export function MobileBottomNav({
   const isMobile = useIsMobile();
   const reducedMotion = useReducedMotion();
   const [addOpen, setAddOpen] = React.useState(false);
-  const [mochiAction, setMochiAction] = React.useState<MochiIdleAction | "fly" | undefined>();
+  const [mochiAction, setMochiAction] = React.useState<MochiIdleAction | undefined>();
   const activeMochi = role === "Student" && navigationTabsForRole(role).some((tab) => tab.id === "mochi" && mobileTabRoute(role, tab.id) && navigationIsActive(location, mobileTabRoute(role, tab.id)!));
   const attendanceUnavailableId = React.useId();
   React.useEffect(() => {
@@ -172,12 +172,6 @@ export function MobileBottomNav({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [activeMochi, isMobile, reducedMotion, role, switching]);
-  React.useEffect(() => {
-    if (!activeMochi || reducedMotion) return;
-    setMochiAction("fly");
-    const timer = window.setTimeout(() => setMochiAction(undefined), 350);
-    return () => window.clearTimeout(timer);
-  }, [activeMochi, reducedMotion]);
   React.useEffect(() => {
     const open = (event: Event) => {
       if (role !== "Student" || switching || !addLogOptions.length) return;

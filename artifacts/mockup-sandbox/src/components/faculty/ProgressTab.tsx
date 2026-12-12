@@ -76,7 +76,7 @@ export function LogbookCategoryCards({ categories, summaries, onSelect }: {
                   <Icon size={23} />
                   {"asset" in visual && (
                     <img
-                      src={`/fresh/icon-${visual.asset}.png`}
+                      src={`${import.meta.env.BASE_URL}fresh/icon-${visual.asset}.png`}
                       alt=""
                       onError={(event) => { event.currentTarget.hidden = true; }}
                     />

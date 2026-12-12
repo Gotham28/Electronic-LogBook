@@ -238,7 +238,7 @@ function FacultyHomeMobile({ activeReviews, pendingCount, residentsByPriority, t
   openReview: () => void;
 }) {
   const name = useCurrentUser()?.name?.trim();
-  const greeting = name ? `Hello, ${/^Dr\.?\s/i.test(name) ? name : `Dr. ${name}`}` : "Hello";
+  const greeting = name ? `Hello, ${name}` : "Hello";
   const oldestDays = oldestClinicalDateInDays(activeReviews);
   const attentionResidents = residentsByPriority.filter(
     (resident) => resident.shortfallStatus === "behind" || resident.shortfallStatus === "at_risk",
@@ -257,7 +257,7 @@ function FacultyHomeMobile({ activeReviews, pendingCount, residentsByPriority, t
         </div>
         <img
           className="fp-faculty-home-mochi"
-          src="/fresh/mochi-clipboard.png"
+          src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`}
           alt=""
           width={92}
           height={92}

@@ -661,7 +661,7 @@ export function CaseLogsPage() {
                   )}
                 </Button>
               }
-              secondaryLabel="Save draft"
+              secondaryLabel={isMobile ? "Cancel" : "Save draft"}
               submitting={isSubmitting}
             >
               <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[0]}>

@@ -23,7 +23,7 @@ const getCurrentDemoRole = (): DemoRole => {
 };
 
 export function DemoBanner() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const [controlsOpen, setControlsOpen] = React.useState(false);
   const [role, setRole] = React.useState<DemoRole>(getCurrentDemoRole);
   const [, refreshResident] = React.useReducer((value) => value + 1, 0);
@@ -122,7 +122,7 @@ export function DemoBanner() {
       {controls}
 
     </aside>
-    <Drawer open={controlsOpen} onOpenChange={setControlsOpen}>
+    {location !== "/print" && <Drawer open={controlsOpen} onOpenChange={setControlsOpen}>
       <DrawerTrigger asChild>
         <button type="button" className="demo-controls-bubble md:hidden" aria-label="Demo controls">
           <img src="/mochi/peep.png" alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
@@ -136,7 +136,7 @@ export function DemoBanner() {
         </DrawerHeader>
         <div className="demo-controls-sheet-content">{controls}</div>
       </DrawerContent>
-    </Drawer>
+    </Drawer>}
     </>
   );
 }

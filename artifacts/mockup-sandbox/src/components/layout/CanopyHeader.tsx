@@ -1,6 +1,5 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { useReducedMotion } from "framer-motion";
 import { BotanicalBackground } from "@/components/BotanicalBackground";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { shouldCollapseHeader } from "@/lib/header-collapse";
@@ -29,7 +28,6 @@ export function CanopyHeader({ title, subtitle, leading, actions }: {
 }) {
   const context = React.useContext(CanopyContext);
   const leavesRef = React.useRef<HTMLDivElement>(null);
-  const reducedMotion = useReducedMotion();
   const ownsTitle = Boolean(context?.titleOwner);
 
   const [collapsed, setCollapsed] = React.useState(false);

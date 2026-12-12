@@ -57,9 +57,9 @@ const FALLBACK_TYPE_ROUTES: Record<EntryType, string> = {
   case: "/cases", procedure: "/procedures", "clinical-work": "/clinical-works", conference: "/conferences", academic: "/academics",
 };
 const TYPE_ART: Partial<Record<EntryType, string>> = {
-  case: "/fresh/icon-case.png",
-  procedure: "/fresh/icon-procedure.png",
-  academic: "/fresh/icon-academic.png",
+  case: `${import.meta.env.BASE_URL}fresh/icon-case.png`,
+  procedure: `${import.meta.env.BASE_URL}fresh/icon-procedure.png`,
+  academic: `${import.meta.env.BASE_URL}fresh/icon-academic.png`,
 };
 const ENTRY_COLLECTIONS = ["caseLogs", "procedureLogs", "academicLogs", "clinicalWorkLogs", "conferenceLogs"] as const;
 const statusChipVariant: Record<string, string> = {
@@ -311,7 +311,7 @@ export function LogbookPage() {
             {typeFilter !== "all" && <button type="button" className="fp-icon-btn" aria-label="Back to log types" onClick={() => openType("all")}>
               <ArrowLeft size={20} aria-hidden="true" />
             </button>}
-            {typeFilter === "all" && <img className="fp-logbook-mochi" src="/fresh/mochi-clipboard.png" alt=""
+            {typeFilter === "all" && <img className="fp-logbook-mochi" src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`} alt=""
               onError={(event) => {
                 const image = event.currentTarget;
                 if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
