@@ -12,6 +12,14 @@
 @import "./styles/fp-faculty-logbook.css";
 @import "./styles/fp-hod.css";
 
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito-latin-wght.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
