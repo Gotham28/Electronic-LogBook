@@ -72,7 +72,6 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
                   <div className="min-w-0">
                     <h3 className="fp-resident-name">{m.name}</h3>
                     <p className="fp-resident-registration">{m.registrationNumber}</p>
-                    {renderShortfallBadge(m.shortfallStatus)}
                   </div>
                   {!hideTargets && typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
                     <ResidentProgressRing value={m.overallCompletion} />
