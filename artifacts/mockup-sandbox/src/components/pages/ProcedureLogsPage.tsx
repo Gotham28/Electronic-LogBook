@@ -15,12 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ResponsiveModal,
-  ResponsiveModalClose,
   ResponsiveModalContent,
-  ResponsiveModalDescription,
-  ResponsiveModalFooter,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -43,6 +38,7 @@ import {
 } from "@/lib/procedure-log-fields";
 import { ProcedureClinicalDetails } from "@/components/ProcedureClinicalDetails";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormSection, FreshFormShell } from "@/components/forms/FreshFormShell";
 import { mergeProcedureVoiceFields } from "@/lib/voiceLogMerge";
 import type { VoiceLogExtractResponse } from "@workspace/api-zod";
 type ProcedureGroup = string;
@@ -68,6 +64,11 @@ type ProcedureLog = {
 
 
 
+
+const FORM_SECTIONS = [
+  { id: "procedure-details", label: "Procedure" },
+  { id: "procedure-review", label: "Review" },
+] as const;
 
 export function ProcedureLogsPage() {
   const isMobile = useIsMobile();
@@ -650,258 +651,45 @@ export function ProcedureLogsPage() {
           }
         }}>
           <ResponsiveModalTrigger asChild><Button><PlusCircle className="h-4 w-4" /> Log procedure</Button></ResponsiveModalTrigger>
-          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
-            <ResponsiveModalHeader>
-              <ResponsiveModalTitle>{editLogStatus === "rejected" ? "Resubmit procedure entry" : editLogId ? "Edit procedure entry" : "New procedure entry"}</ResponsiveModalTitle>
-              <ResponsiveModalDescription>{editLogStatus === "rejected" ? "Review the faculty feedback below, update the entry details, and resubmit for faculty verification." : hideUhid && isFreeTextProcedures ? "Enter the procedure name and record the level of exposure." : "Select the required procedure and record the level of exposure."}</ResponsiveModalDescription>
-            </ResponsiveModalHeader>
-            <form onSubmit={submit} className="space-y-4">
-              <VoiceLogRecorder
-                studentId={user?.studentProfileId}
-                logType="procedure"
-                disabled={isSubmitting}
-                onExtracted={handleVoiceExtracted}
-                skippedEditedCount={skippedEditedCount}
-                onOverwriteEdited={handleOverwriteEdited}
-                missingRequiredLabels={missingRequiredLabels}
-                resetKey={voiceResetKey}
-              />
-              {editLogStatus === "rejected" && (
-                <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
-                  <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-status-foreground" />
-                    <span>Faculty Feedback / Revision Reason:</span>
-                  </div>
-                  <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-card p-2.5 text-ink border border-status-border font-medium leading-relaxed">
-                    {editLogRemarks || "No specific feedback was provided. Please verify the entry details and resubmit."}
-                  </p>
-                </div>
-              )}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Date" isAiFilled={aiFilledFields.has("date")}><Input type="date" value={form.date} onChange={(e) => { setForm({ ...form, date: e.target.value }); recordManualEdit("date"); }} required /></Field>
-                {showProcedureGroups && (
-                <Field label="Procedure group" isAiFilled={aiFilledFields.has("group")}>
-                  <Select value={form.group} onValueChange={(value: ProcedureGroup) => setGroup(value)}>
-                    <SelectTrigger><SelectValue placeholder="Select a procedure group" /></SelectTrigger>
-                    <SelectContent>{Object.keys(PROCEDURE_GROUPS).map((group) => <SelectItem key={group} value={group}>{group}</SelectItem>)}</SelectContent>
-                  </Select>
-                </Field>
-                )}
-              </div>
-              {showCatalogSuggestions && PROCEDURE_REQUIREMENTS.length > 0 && (
-                <Field label="Laboratory activity">
-                  <Select value="" onValueChange={(id) => {
-                    const procedure = PROCEDURE_REQUIREMENTS.find((item) => String(item.id) === id);
-                    if (procedure) {
-                      setForm((previous) => ({ ...previous, procedureName: procedure.name }));
-                      recordManualEdit("procedureName");
-                    }
-                  }}>
-                    <SelectTrigger aria-label="Laboratory activity"><SelectValue placeholder="Choose an activity or enter one below" /></SelectTrigger>
-                    <SelectContent>
-                      {PROCEDURE_REQUIREMENTS.map((item) => (
-                        <SelectItem key={item.id} value={String(item.id)}>{item.group} · {item.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              )}
-              <Field label="Procedure" isAiFilled={aiFilledFields.has("procedureName")}>
-                {isFreeTextProcedures ? (
-                  <Input value={form.procedureName} onChange={(e) => { setForm({ ...form, procedureName: e.target.value }); recordManualEdit("procedureName"); }} placeholder="Enter procedure name" required />
-                ) : (
-                <Select value={form.procedureName} onValueChange={(value) => { setForm({ ...form, procedureName: value }); recordManualEdit("procedureName"); }}>
-                  <SelectTrigger><SelectValue placeholder="Select a required procedure" /></SelectTrigger>
-                  <SelectContent>{(PROCEDURE_GROUPS[form.group] || []).map((procedure) => <SelectItem key={procedure} value={procedure}>{procedure}</SelectItem>)}</SelectContent>
-                </Select>
-                )}
-              </Field>
-              {procedureDetailsField ? (
-                <Field label="Details" isAiFilled={aiFilledFields.has("diagnosis")}>
-                  <Textarea
-                    value={form.diagnosis}
-                    onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }}
-                    placeholder="Enter procedure details"
-                    rows={3}
-                    required
-                  />
-                </Field>
-              ) : dynamicProcedureFields ? (
-                activeProcedureFields.length > 0 && (
-                  <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                    {activeProcedureFields.map((field) => {
-                      const isReq = requires(field.id);
-                      const val = getDynamicFieldValue(field.id);
-                      const origVal = editLogId ? getOriginalDynamicFieldValue(field.id) : "";
-                      const baseOptions = field.options ?? [];
-                      const displayOptions = origVal && !baseOptions.includes(origVal)
-                        ? [...baseOptions, origVal]
-                        : baseOptions;
-                      const spanFull = field.type === "textarea" || field.type === "radio";
-                      const label = `${field.label}${isReq ? " *" : " (optional)"}`;
-                      const keyMap: Record<string, string> = {
-                        patientAge: "age",
-                        sex: "sex",
-                        patientUhid: "patientUhid",
-                        diagnosis: "diagnosis",
-                        setting: "setting",
-                        competencyLevel: "experience",
-                      };
-                      const editKey = keyMap[field.id] || ("customFields." + field.id);
-                      const isAi = aiFilledFields.has(editKey);
-
-                      return (
-                        <div key={field.id} className={spanFull ? "sm:col-span-2" : undefined}>
-                          <Field label={label} isAiFilled={isAi}>
-                            {field.type === "textarea" ? (
-                              <Textarea
-                                aria-label={field.label}
-                                value={val}
-                                onChange={(e) => setDynamicFieldValue(field.id, e.target.value)}
-                                maxLength={8000}
-                                rows={3}
-                                required={isReq}
-                              />
-                            ) : field.type === "select" ? (
-                              <Select
-                                value={val}
-                                onValueChange={(next) => setDynamicFieldValue(field.id, next === "__none__" ? "" : next)}
-                              >
-                                <SelectTrigger aria-label={field.label}>
-                                  <SelectValue placeholder={`Select ${field.label.toLowerCase()}`} />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {!isReq && <SelectItem value="__none__">Not recorded</SelectItem>}
-                                  {displayOptions.map((opt) => (
-                                    <SelectItem key={opt} value={opt}>
-                                      {opt === origVal && !baseOptions.includes(opt) ? `${opt} (previous)` : opt}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            ) : field.type === "radio" ? (
-                              <div role="radiogroup" aria-label={field.label} className="flex flex-wrap items-center gap-2 pt-0.5">
-                                {displayOptions.map((opt) => {
-                                  const checked = val === opt;
-                                  return (
-                                    <label
-                                      key={opt}
-                                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                                        checked
-                                          ? "border-forest bg-mist text-forest"
-                                          : "border-line-soft bg-white text-ink hover:bg-mist"
-                                      }`}
-                                    >
-                                      <input
-                                        type="radio"
-                                        name={`proc-field-${field.id}`}
-                                        checked={checked}
-                                        onChange={() => setDynamicFieldValue(field.id, opt)}
-                                        className="h-3.5 w-3.5 accent-forest"
-                                      />
-                                      <span>{opt === origVal && !baseOptions.includes(opt) ? `${opt} (previous)` : opt}</span>
-                                    </label>
-                                  );
-                                })}
-                                {!isReq && val && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDynamicFieldValue(field.id, "")}
-                                    className="ml-1 text-xs font-medium text-helper underline hover:text-ink"
-                                  >
-                                    Clear
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <Input
-                                aria-label={field.label}
-                                value={val}
-                                onChange={(e) => setDynamicFieldValue(field.id, e.target.value)}
-                                inputMode={field.id === "patientUhid" ? "numeric" : undefined}
-                                maxLength={isBuiltInProcedureField(field.id) ? 160 : 500}
-                                placeholder={field.id === "patientAge" ? "Age with unit" : undefined}
-                                required={isReq}
-                              />
-                            )}
-                          </Field>
-                        </div>
-                      );
-                    })}
+          <ResponsiveModalContent className="fp-form-dialog max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-xl">
+            <FreshFormShell
+              mobile={isMobile}
+              title={editLogStatus === "rejected" ? "Resubmit procedure entry" : editLogId ? "Edit procedure entry" : "New procedure entry"}
+              description={editLogStatus === "rejected" ? "Review the faculty feedback below, update the entry details, and resubmit for faculty verification." : hideUhid && isFreeTextProcedures ? "Enter the procedure name and record the level of exposure." : "Select the required procedure and record the level of exposure."}
+              sections={FORM_SECTIONS}
+              onSubmit={submit}
+              formClassName="space-y-4"
+              voice={
+                <VoiceLogRecorder
+                  studentId={user?.studentProfileId}
+                  logType="procedure"
+                  disabled={isSubmitting}
+                  onExtracted={handleVoiceExtracted}
+                  skippedEditedCount={skippedEditedCount}
+                  onOverwriteEdited={handleOverwriteEdited}
+                  missingRequiredLabels={missingRequiredLabels}
+                  resetKey={voiceResetKey}
+                  freshForm={isMobile}
+                />
+              }
+              beforeSections={
+                editLogStatus === "rejected" && (
+                  <div className="rounded-xl border border-status-border bg-status p-3.5 text-xs text-status-foreground">
+                    <div className="flex items-center gap-1.5 font-semibold text-status-foreground">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-status-foreground" />
+                      <span>Faculty Feedback / Revision Reason:</span>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-card p-2.5 text-ink border border-status-border font-medium leading-relaxed">
+                      {editLogRemarks || "No specific feedback was provided. Please verify the entry details and resubmit."}
+                    </p>
                   </div>
                 )
-              ) : (
-                <>
-                  <div className={`grid gap-4 ${hideUhid ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
-                    {isFreeTextProcedures && !procedureDetailsField && !recordDetailsEnabled && (
-                      <>
-                        <Field label="Diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} placeholder={showProcedureGroups ? "Enter diagnosis" : "e.g. Tinea Corporis"} required /></Field>
-                        <Field label="Sex" isAiFilled={aiFilledFields.has("sex")}><Input value={form.sex} onChange={(e) => { setForm({ ...form, sex: e.target.value }); recordManualEdit("sex"); }} placeholder="e.g. Male" required /></Field>
-                      </>
-                    )}
-                    {!hideProcedureAge && <Field label={`Age${recordDetailsEnabled ? requires("patientAge") ? " *" : " (optional)" : ""}`} isAiFilled={aiFilledFields.has("age")}><Input aria-label="Age" value={form.age} onChange={(e) => { setForm({ ...form, age: e.target.value }); recordManualEdit("age"); }} placeholder="Age with unit" maxLength={160} required={!recordDetailsEnabled || requires("patientAge")} /></Field>}
-                  </div>
-                  {recordDetailsEnabled && (
-                    <details
-                      open={!isMobile || requires("sex") || requires("patientUhid") || requires("diagnosis") || requires("setting")}
-                      className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0"
-                    >
-                      <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
-                        Additional clinical details
-                      </summary>
-                      <div className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2 md:mt-0">
-                        <Field label={`Sex${requires("sex") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("sex")}>
-                          <Select value={form.sex} onValueChange={(sex) => { setForm({ ...form, sex: sex === "__none__" ? "" : sex }); recordManualEdit("sex"); }}>
-                            <SelectTrigger aria-label="Sex"><SelectValue placeholder="Select sex" /></SelectTrigger>
-                            <SelectContent>{!requires("sex") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SEX_OPTIONS.map((sex) => <SelectItem key={sex} value={sex}>{sex}</SelectItem>)}</SelectContent>
-                          </Select>
-                        </Field>
-                        <Field label={`De-identified patient ID (IP/OP number)${requires("patientUhid") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("patientUhid")}>
-                          <Input aria-label="De-identified patient ID (IP/OP number)" inputMode="numeric" value={form.patientUhid} onChange={(e) => { setForm({ ...form, patientUhid: e.target.value }); recordManualEdit("patientUhid"); }} maxLength={160} required={requires("patientUhid")} />
-                        </Field>
-                        <div className="sm:col-span-2"><Field label={`Diagnosis or indication${requires("diagnosis") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("diagnosis")}>
-                          <Textarea aria-label="Diagnosis or indication" value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} maxLength={8000} required={requires("diagnosis")} />
-                        </Field></div>
-                        <Field label={`Setting${requires("setting") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("setting")}>
-                          <Select value={form.setting} onValueChange={(setting) => { setForm({ ...form, setting: setting === "__none__" ? "" : setting }); recordManualEdit("setting"); }}>
-                            <SelectTrigger aria-label="Setting"><SelectValue placeholder="Select setting" /></SelectTrigger>
-                            <SelectContent>{!requires("setting") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SETTINGS.map((setting) => <SelectItem key={setting} value={setting}>{setting}</SelectItem>)}</SelectContent>
-                          </Select>
-                        </Field>
-                      </div>
-                    </details>
-                  )}
-                </>
-              )}
-              {!dynamicProcedureFields && showProcedureExperience && (!procedureDetailsField || catalogLayoutEnabled) && (
-                <Field label={recordDetailsEnabled ? `Role level${requires("competencyLevel") ? " *" : " (optional)"}` : "Competency level"} isAiFilled={aiFilledFields.has("experience")}>
-                  <Select value={form.experience} onValueChange={(value) => { setForm({ ...form, experience: value }); recordManualEdit("experience"); }}>
-                    <SelectTrigger aria-label={recordDetailsEnabled ? "Role level" : "Competency level"}><SelectValue placeholder="Select a level" /></SelectTrigger>
-                    <SelectContent>
-                      {recordDetailsEnabled && !requires("competencyLevel") && <SelectItem value="N/A">Not recorded</SelectItem>}
-                      {competencyLevels.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  {competencyLevels.length === 0 && (
-                    <p className="text-sm text-soft-ink">No competency levels are set up for your department. Ask your HOD to add them in Department Settings.</p>
-                  )}
-                </Field>
-              )}
-
-              <Field label="Reviewing faculty member">
-                <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
-                  <SelectTrigger><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                  <SelectContent>
-                    {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-                <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={isSubmitting}>Cancel</Button></ResponsiveModalClose>
-                <Button 
-                  type="submit" 
+              }
+              primary={
+                <Button
+                  type="submit"
                   disabled={
-                    isSubmitting || 
+                    isSubmitting ||
                     (!dynamicProcedureFields && (requires("competencyLevel") || (!recordDetailsEnabled && Boolean(config?.enabledFeatures?.procedureExperience))) && (!competencyLevels.length || !form.experience))
                   }
                 >
@@ -916,8 +704,235 @@ export function ProcedureLogsPage() {
                     "Send to faculty"
                   )}
                 </Button>
-              </ResponsiveModalFooter>
-            </form>
+              }
+              secondaryLabel="Cancel"
+              submitting={isSubmitting}
+            >
+              <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[0]}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Date" isAiFilled={aiFilledFields.has("date")}><Input aria-label="Date" type="date" value={form.date} onChange={(e) => { setForm({ ...form, date: e.target.value }); recordManualEdit("date"); }} required /></Field>
+                  {showProcedureGroups && (
+                    <Field label="Procedure group" isAiFilled={aiFilledFields.has("group")}>
+                      <Select value={form.group} onValueChange={(value: ProcedureGroup) => setGroup(value)}>
+                        <SelectTrigger aria-label="Procedure group"><SelectValue placeholder="Select a procedure group" /></SelectTrigger>
+                        <SelectContent>{Object.keys(PROCEDURE_GROUPS).map((group) => <SelectItem key={group} value={group}>{group}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </Field>
+                  )}
+                </div>
+                {showCatalogSuggestions && PROCEDURE_REQUIREMENTS.length > 0 && (
+                  <Field label="Laboratory activity">
+                    <Select value="" onValueChange={(id) => {
+                      const procedure = PROCEDURE_REQUIREMENTS.find((item) => String(item.id) === id);
+                      if (procedure) {
+                        setForm((previous) => ({ ...previous, procedureName: procedure.name }));
+                        recordManualEdit("procedureName");
+                      }
+                    }}>
+                      <SelectTrigger aria-label="Laboratory activity"><SelectValue placeholder="Choose an activity or enter one below" /></SelectTrigger>
+                      <SelectContent>
+                        {PROCEDURE_REQUIREMENTS.map((item) => (
+                          <SelectItem key={item.id} value={String(item.id)}>{item.group} · {item.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+                <Field label="Procedure" isAiFilled={aiFilledFields.has("procedureName")}>
+                  {isFreeTextProcedures ? (
+                    <Input aria-label="Procedure" value={form.procedureName} onChange={(e) => { setForm({ ...form, procedureName: e.target.value }); recordManualEdit("procedureName"); }} placeholder="Enter procedure name" required />
+                  ) : (
+                    <Select value={form.procedureName} onValueChange={(value) => { setForm({ ...form, procedureName: value }); recordManualEdit("procedureName"); }}>
+                      <SelectTrigger aria-label="Procedure"><SelectValue placeholder="Select a required procedure" /></SelectTrigger>
+                      <SelectContent>{(PROCEDURE_GROUPS[form.group] || []).map((procedure) => <SelectItem key={procedure} value={procedure}>{procedure}</SelectItem>)}</SelectContent>
+                    </Select>
+                  )}
+                </Field>
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={FORM_SECTIONS[1]}>
+                {procedureDetailsField ? (
+                  <Field label="Details" isAiFilled={aiFilledFields.has("diagnosis")}>
+                    <Textarea
+                      aria-label="Details"
+                      value={form.diagnosis}
+                      onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }}
+                      placeholder="Enter procedure details"
+                      rows={3}
+                      required
+                    />
+                  </Field>
+                ) : dynamicProcedureFields ? (
+                  activeProcedureFields.length > 0 && (
+                    <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                      {activeProcedureFields.map((field) => {
+                        const isReq = requires(field.id);
+                        const val = getDynamicFieldValue(field.id);
+                        const origVal = editLogId ? getOriginalDynamicFieldValue(field.id) : "";
+                        const baseOptions = field.options ?? [];
+                        const displayOptions = origVal && !baseOptions.includes(origVal)
+                          ? [...baseOptions, origVal]
+                          : baseOptions;
+                        const spanFull = field.type === "textarea" || field.type === "radio";
+                        const label = `${field.label}${isReq ? " *" : " (optional)"}`;
+                        const keyMap: Record<string, string> = {
+                          patientAge: "age",
+                          sex: "sex",
+                          patientUhid: "patientUhid",
+                          diagnosis: "diagnosis",
+                          setting: "setting",
+                          competencyLevel: "experience",
+                        };
+                        const editKey = keyMap[field.id] || ("customFields." + field.id);
+                        const isAi = aiFilledFields.has(editKey);
+
+                        return (
+                          <div key={field.id} className={spanFull ? "sm:col-span-2" : undefined}>
+                            <Field label={label} isAiFilled={isAi}>
+                              {field.type === "textarea" ? (
+                                <Textarea
+                                  aria-label={field.label}
+                                  value={val}
+                                  onChange={(e) => setDynamicFieldValue(field.id, e.target.value)}
+                                  maxLength={8000}
+                                  rows={3}
+                                  required={isReq}
+                                />
+                              ) : field.type === "select" ? (
+                                <Select
+                                  value={val}
+                                  onValueChange={(next) => setDynamicFieldValue(field.id, next === "__none__" ? "" : next)}
+                                >
+                                  <SelectTrigger aria-label={field.label}>
+                                    <SelectValue placeholder={`Select ${field.label.toLowerCase()}`} />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {!isReq && <SelectItem value="__none__">Not recorded</SelectItem>}
+                                    {displayOptions.map((opt) => (
+                                      <SelectItem key={opt} value={opt}>
+                                        {opt === origVal && !baseOptions.includes(opt) ? `${opt} (previous)` : opt}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : field.type === "radio" ? (
+                                <div role="radiogroup" aria-label={field.label} className="flex flex-wrap items-center gap-2 pt-0.5">
+                                  {displayOptions.map((opt) => {
+                                    const checked = val === opt;
+                                    return (
+                                      <label
+                                        key={opt}
+                                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                                          checked
+                                            ? "border-forest bg-mist text-forest"
+                                            : "border-line-soft bg-white text-ink hover:bg-mist"
+                                        }`}
+                                      >
+                                        <input
+                                          type="radio"
+                                          name={`proc-field-${field.id}`}
+                                          checked={checked}
+                                          onChange={() => setDynamicFieldValue(field.id, opt)}
+                                          className="h-3.5 w-3.5 accent-forest"
+                                        />
+                                        <span>{opt === origVal && !baseOptions.includes(opt) ? `${opt} (previous)` : opt}</span>
+                                      </label>
+                                    );
+                                  })}
+                                  {!isReq && val && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDynamicFieldValue(field.id, "")}
+                                      className="ml-1 text-xs font-medium text-helper underline hover:text-ink"
+                                    >
+                                      Clear
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <Input
+                                  aria-label={field.label}
+                                  value={val}
+                                  onChange={(e) => setDynamicFieldValue(field.id, e.target.value)}
+                                  inputMode={field.id === "patientUhid" ? "numeric" : undefined}
+                                  maxLength={isBuiltInProcedureField(field.id) ? 160 : 500}
+                                  placeholder={field.id === "patientAge" ? "Age with unit" : undefined}
+                                  required={isReq}
+                                />
+                              )}
+                            </Field>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : (
+                  <>
+                    <div className={`grid gap-4 ${hideUhid ? "sm:grid-cols-1" : "sm:grid-cols-2"}`}>
+                      {isFreeTextProcedures && !procedureDetailsField && !recordDetailsEnabled && (
+                        <>
+                          <Field label="Diagnosis" isAiFilled={aiFilledFields.has("diagnosis")}><Input aria-label="Diagnosis" value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} placeholder={showProcedureGroups ? "Enter diagnosis" : "e.g. Tinea Corporis"} required /></Field>
+                          <Field label="Sex" isAiFilled={aiFilledFields.has("sex")}><Input aria-label="Sex" value={form.sex} onChange={(e) => { setForm({ ...form, sex: e.target.value }); recordManualEdit("sex"); }} placeholder="e.g. Male" required /></Field>
+                        </>
+                      )}
+                      {!hideProcedureAge && <Field label={`Age${recordDetailsEnabled ? requires("patientAge") ? " *" : " (optional)" : ""}`} isAiFilled={aiFilledFields.has("age")}><Input aria-label="Age" value={form.age} onChange={(e) => { setForm({ ...form, age: e.target.value }); recordManualEdit("age"); }} placeholder="Age with unit" maxLength={160} required={!recordDetailsEnabled || requires("patientAge")} /></Field>}
+                    </div>
+                    {recordDetailsEnabled && (
+                      <details
+                        open={!isMobile || requires("sex") || requires("patientUhid") || requires("diagnosis") || requires("setting")}
+                        className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0"
+                      >
+                        <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                          Additional clinical details
+                        </summary>
+                        <div className="mt-3 grid min-w-0 gap-4 sm:grid-cols-2 md:mt-0">
+                          <Field label={`Sex${requires("sex") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("sex")}>
+                            <Select value={form.sex} onValueChange={(sex) => { setForm({ ...form, sex: sex === "__none__" ? "" : sex }); recordManualEdit("sex"); }}>
+                              <SelectTrigger aria-label="Sex"><SelectValue placeholder="Select sex" /></SelectTrigger>
+                              <SelectContent>{!requires("sex") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SEX_OPTIONS.map((sex) => <SelectItem key={sex} value={sex}>{sex}</SelectItem>)}</SelectContent>
+                            </Select>
+                          </Field>
+                          <Field label={`De-identified patient ID (IP/OP number)${requires("patientUhid") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("patientUhid")}>
+                            <Input aria-label="De-identified patient ID (IP/OP number)" inputMode="numeric" value={form.patientUhid} onChange={(e) => { setForm({ ...form, patientUhid: e.target.value }); recordManualEdit("patientUhid"); }} maxLength={160} required={requires("patientUhid")} />
+                          </Field>
+                          <div className="sm:col-span-2"><Field label={`Diagnosis or indication${requires("diagnosis") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("diagnosis")}>
+                            <Textarea aria-label="Diagnosis or indication" value={form.diagnosis} onChange={(e) => { setForm({ ...form, diagnosis: e.target.value }); recordManualEdit("diagnosis"); }} maxLength={8000} required={requires("diagnosis")} />
+                          </Field></div>
+                          <Field label={`Setting${requires("setting") ? " *" : " (optional)"}`} isAiFilled={aiFilledFields.has("setting")}>
+                            <Select value={form.setting} onValueChange={(setting) => { setForm({ ...form, setting: setting === "__none__" ? "" : setting }); recordManualEdit("setting"); }}>
+                              <SelectTrigger aria-label="Setting"><SelectValue placeholder="Select setting" /></SelectTrigger>
+                              <SelectContent>{!requires("setting") && <SelectItem value="__none__">Not recorded</SelectItem>}{PROCEDURE_SETTINGS.map((setting) => <SelectItem key={setting} value={setting}>{setting}</SelectItem>)}</SelectContent>
+                            </Select>
+                          </Field>
+                        </div>
+                      </details>
+                    )}
+                  </>
+                )}
+                {!dynamicProcedureFields && showProcedureExperience && (!procedureDetailsField || catalogLayoutEnabled) && (
+                  <Field label={recordDetailsEnabled ? `Role level${requires("competencyLevel") ? " *" : " (optional)"}` : "Competency level"} isAiFilled={aiFilledFields.has("experience")}>
+                    <Select value={form.experience} onValueChange={(value) => { setForm({ ...form, experience: value }); recordManualEdit("experience"); }}>
+                      <SelectTrigger aria-label={recordDetailsEnabled ? "Role level" : "Competency level"}><SelectValue placeholder="Select a level" /></SelectTrigger>
+                      <SelectContent>
+                        {recordDetailsEnabled && !requires("competencyLevel") && <SelectItem value="N/A">Not recorded</SelectItem>}
+                        {competencyLevels.map((c) => <SelectItem key={c.id} value={c.value}>{c.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {competencyLevels.length === 0 && (
+                      <p className="text-sm text-soft-ink">No competency levels are set up for your department. Ask your HOD to add them in Department Settings.</p>
+                    )}
+                  </Field>
+                )}
+
+                <Field label="Reviewing faculty member">
+                  <Select value={form.supervisorId} onValueChange={(value) => setForm({ ...form, supervisorId: value })}>
+                    <SelectTrigger aria-label="Reviewing faculty member"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
+                    <SelectContent>
+                      {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </FreshFormSection>
+            </FreshFormShell>
           </ResponsiveModalContent>
         </ResponsiveModal>
       </div>
