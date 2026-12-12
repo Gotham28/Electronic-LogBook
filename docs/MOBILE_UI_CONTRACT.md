@@ -74,6 +74,7 @@ A log type without both is not done.
 - Students have no floating Mochi bubble; they use the Mochi tab.
 - Faculty and HOD keep the floating Mochi bubble.
 - The faculty and HOD bubble gains an **Inform the devs** action.
+- In interactive-demo mode only, a Mochi-shaped demo-controls bubble may sit at the screen edge; it opens demo controls, never chat; production has no student floating bubble.
 
 ## Where the code is today, and changing the contract
 

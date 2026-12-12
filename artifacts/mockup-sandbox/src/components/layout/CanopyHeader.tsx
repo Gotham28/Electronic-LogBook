@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useReducedMotion } from "framer-motion";
 import { BotanicalBackground } from "@/components/BotanicalBackground";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { shouldCollapseHeader } from "@/lib/header-collapse";
 
 type CanopyContextValue = {
   slot: HTMLElement | null;
@@ -31,28 +32,24 @@ export function CanopyHeader({ title, subtitle, leading, actions }: {
   const reducedMotion = useReducedMotion();
   const ownsTitle = Boolean(context?.titleOwner);
 
+  const [collapsed, setCollapsed] = React.useState(false);
   React.useEffect(() => {
-    if (reducedMotion || !leavesRef.current) return;
+    if (!leavesRef.current) return;
     const scrollContainer = leavesRef.current.closest<HTMLElement>('[data-slot="sidebar-inset"]');
     if (!scrollContainer) return;
-
-    const updateLeaves = () => {
-      if (leavesRef.current) {
-        leavesRef.current.style.transform = `translate3d(0, ${scrollContainer.scrollTop * 0.65}px, 0)`;
-      }
-    };
-    scrollContainer.addEventListener("scroll", updateLeaves, { passive: true });
-    updateLeaves();
-    return () => scrollContainer.removeEventListener("scroll", updateLeaves);
-  }, [reducedMotion]);
+    const updateHeader = () => setCollapsed((current) => shouldCollapseHeader(scrollContainer.scrollTop, current));
+    scrollContainer.addEventListener("scroll", updateHeader, { passive: true });
+    updateHeader();
+    return () => scrollContainer.removeEventListener("scroll", updateHeader);
+  }, []);
 
   return (
     <>
-      <header className="print-hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-soft bg-white/90 px-3 backdrop-blur-xl md:h-[72px] md:px-6 canopy-bar">
+      <header data-header-collapsed={collapsed} className="print-hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-soft bg-white/90 px-3 backdrop-blur-xl md:h-[72px] md:px-6 canopy-bar">
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           {leading}
           <div className="hidden h-7 w-px bg-sage max-md:hidden sm:block" />
-          <div className={`min-w-0 ${ownsTitle ? "mobile-shell-title-owned" : ""}`}>
+          <div className={`canopy-collapsible-title min-w-0 ${ownsTitle ? "mobile-shell-title-owned" : ""}`}>
             {title}
             <div className="contents max-md:hidden">{subtitle}</div>
           </div>
@@ -60,7 +57,7 @@ export function CanopyHeader({ title, subtitle, leading, actions }: {
         <div className="flex shrink-0 items-center gap-2">{actions}</div>
       </header>
       <div className="canopy-body print-hidden md:hidden">
-        <div ref={leavesRef} aria-hidden="true" className="canopy-leaves">
+        <div ref={leavesRef} aria-hidden="true" data-header-collapsed={collapsed} className="canopy-leaves">
           <BotanicalBackground variant="canopy" />
         </div>
         <div ref={context?.setSlot} className="relative z-[1]" />

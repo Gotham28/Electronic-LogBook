@@ -21,11 +21,7 @@ function getAudioContext(): AudioContext | null {
 }
 
 export function isDemoSoundMuted(): boolean {
-  try {
-    return window.localStorage.getItem(DEMO_SOUND_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
+  return true;
 }
 
 export function setDemoSoundMuted(muted: boolean): void {

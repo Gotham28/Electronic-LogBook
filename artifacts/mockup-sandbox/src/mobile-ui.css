@@ -114,6 +114,20 @@
     z-index: 21;
   }
 
+  .canopy-leaves { transform: none !important; }
+  .canopy-bar[data-header-collapsed="true"] .canopy-collapsible-title { opacity: 0; pointer-events: none; }
+
+  .demo-controls-inline { display: none; }
+  .demo-controls-bubble {
+    position: fixed; right: 0.75rem; top: 42%; z-index: 39;
+    display: flex; width: 58px; height: 70px; flex-direction: column; align-items: center; justify-content: center;
+    border: 1px solid rgb(255 255 255 / 75%); border-radius: 999px; background: #fff;
+    box-shadow: 0 8px 24px rgb(31 74 30 / 18%); color: var(--fp-forest-a); font: 700 0.65rem/1 var(--fp-font);
+  }
+  .demo-controls-bubble img { width: 42px; height: 42px; object-fit: contain; }
+  .demo-controls-sheet-content { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0 0.25rem; }
+  .demo-controls-sheet-content > * { max-width: 100%; }
+
   html {
     scrollbar-gutter: auto;
   }

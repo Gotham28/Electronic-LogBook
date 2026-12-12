@@ -656,13 +656,7 @@ export function AppLayout({
           <Sidebar collapsible="icon" className="print-hidden border-r border-line-soft bg-white/95 shadow-[0_24px_80px_color-mix(in_srgb,var(--gothos-forest)_6%,transparent)] backdrop-blur-xl">
             <SidebarHeader className="h-[74px] overflow-hidden border-b border-line-soft p-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
               <div className="relative flex h-full w-full items-center overflow-hidden group-data-[collapsible=icon]:justify-center">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest text-white shadow-[0_12px_28px_color-mix(in_srgb,var(--gothos-forest)_20%,transparent)] transition-colors duration-200" style={demoMode ? { backgroundColor: "var(--demo-accent)", color: "var(--demo-accent-foreground)" } : undefined}>
-                  <BookOpenCheck className="h-6 w-6" />
-                </div>
-                <div className="absolute left-[52px] top-1/2 w-[180px] -translate-y-1/2 whitespace-nowrap transition-opacity duration-150 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
-                  <p className="font-display text-lg font-bold leading-tight text-ink">E-Logbook</p>
-                  <p className="mt-0.5 text-[11px] font-medium text-helper">Clinical training records</p>
-                </div>
+                <img src="/gothos-logo.png" alt="Gothos Labs" className="h-10 w-auto max-w-[190px] object-contain group-data-[collapsible=icon]:max-w-[40px]" />
               </div>
             </SidebarHeader>
 
