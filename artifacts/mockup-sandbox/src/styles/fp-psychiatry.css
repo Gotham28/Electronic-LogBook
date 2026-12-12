@@ -14,6 +14,22 @@
     padding: 1rem;
   }
 
+  .fp-psychiatry-progress {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    border-radius: var(--fp-card-radius);
+    background: linear-gradient(135deg, var(--fp-forest-a), var(--fp-forest-b));
+    color: #fff;
+  }
+
+  .fp-psychiatry-progress h2,
+  .fp-psychiatry-progress p,
+  .fp-psychiatry-progress strong,
+  .fp-psychiatry-progress span {
+    color: #fff;
+  }
+
   .fp-psychiatry-progress h2 {
     font: 800 1.125rem/1.3 var(--fp-font);
   }
