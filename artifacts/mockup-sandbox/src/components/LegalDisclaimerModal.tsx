@@ -2,7 +2,8 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { ShieldAlert } from "lucide-react";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { acceptStudentDeclaration } from "@/lib/apiClient";
+import { acceptStudentDeclaration, getOwnProfile } from "@/lib/apiClient";
+import { shouldShowDeclaration } from "@/lib/declarationGate";
 
 interface Props {
   activeRole: string;
@@ -14,29 +15,45 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   const [canAccept, setCanAccept] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
   const user = getCurrentUser();
+  const userId = user?.id;
+  const isDemo = Boolean(user?.isDemoMode);
 
   React.useEffect(() => {
     // Only apply to Student (Resident) role
-    if (activeRole !== "Student" || !user) {
+    if (activeRole !== "Student" || userId == null) {
       onBlockingChange?.(false);
       return;
     }
-    
-    // Check if they've already accepted on this device
-    const accepted = localStorage.getItem(`disclaimer_accepted_${user.id}`);
-    if (!accepted) {
-      setIsOpen(true);
-      onBlockingChange?.(true);
-      // Disable scrolling on the body behind the modal
-      document.body.style.overflow = 'hidden';
-    } else {
-      onBlockingChange?.(false);
+
+    let cancelled = false;
+    setIsOpen(false);
+    setCanAccept(false);
+
+    async function checkDeclaration(studentUserId: number) {
+      const shouldShow = await shouldShowDeclaration({
+        userId: studentUserId,
+        isDemo,
+        storage: localStorage,
+        getProfile: getOwnProfile,
+      });
+      if (cancelled) return;
+
+      if (shouldShow) {
+        setIsOpen(true);
+        onBlockingChange?.(true);
+        document.body.style.overflow = 'hidden';
+      } else {
+        onBlockingChange?.(false);
+      }
     }
 
+    void checkDeclaration(userId);
+
     return () => {
+      cancelled = true;
       document.body.style.overflow = 'unset';
     };
-  }, [activeRole, user, onBlockingChange]);
+  }, [activeRole, userId, isDemo, onBlockingChange]);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
