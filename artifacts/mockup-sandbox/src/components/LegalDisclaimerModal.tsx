@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { ShieldAlert } from "lucide-react";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { acceptStudentDeclaration, getOwnProfile } from "@/lib/apiClient";
-import { shouldShowDeclaration } from "@/lib/declarationGate";
+import { startDeclarationCheck } from "@/lib/declarationGate";
 
 interface Props {
   activeRole: string;
@@ -22,59 +22,45 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   React.useEffect(() => {
     // Only apply to Student (Resident) role
     if (activeRole !== "Student" || userId == null) {
+      setIsChecking(false);
+      setIsOpen(false);
       onBlockingChange?.(false);
+      document.body.style.overflow = 'unset';
       return;
     }
 
-    let cancelled = false;
-    let timedOut = false;
-    setIsOpen(false);
     setCanAccept(false);
-
-    if (!isDemo) {
-      setIsChecking(true);
-      onBlockingChange?.(true);
-      document.body.style.overflow = 'hidden';
-    } else {
-      setIsChecking(false);
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      if (cancelled) return;
-      timedOut = true;
-      setIsChecking(false);
-      setIsOpen(true);
-      onBlockingChange?.(true);
-      document.body.style.overflow = 'hidden';
-    }, 5000);
-
-    async function checkDeclaration(studentUserId: number) {
-      const shouldShow = await shouldShowDeclaration({
-        userId: studentUserId,
-        isDemo,
-        storage: localStorage,
-        getProfile: getOwnProfile,
-      });
-      if (cancelled) return;
-      window.clearTimeout(timeoutId);
-
-      if (shouldShow) {
+    const cancel = startDeclarationCheck({
+      userId,
+      isDemo,
+      storage: localStorage,
+      getProfile: getOwnProfile,
+      timeoutMs: 5000,
+      onChecking: () => {
+        setIsChecking(true);
+        setIsOpen(false);
+        onBlockingChange?.(true);
+        document.body.style.overflow = 'hidden';
+      },
+      onShow: () => {
         setIsChecking(false);
         setIsOpen(true);
         onBlockingChange?.(true);
         document.body.style.overflow = 'hidden';
-      } else if (!timedOut) {
+      },
+      onClear: () => {
         setIsChecking(false);
+        setIsOpen(false);
         onBlockingChange?.(false);
         document.body.style.overflow = 'unset';
-      }
-    }
-
-    void checkDeclaration(userId);
+      },
+    });
 
     return () => {
-      cancelled = true;
-      window.clearTimeout(timeoutId);
+      cancel();
+      setIsChecking(false);
+      setIsOpen(false);
+      onBlockingChange?.(false);
       document.body.style.overflow = 'unset';
     };
   }, [activeRole, userId, isDemo, onBlockingChange]);
@@ -97,9 +83,9 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   }, [isOpen]);
 
   if (!isOpen) {
-    if (!isChecking || isDemo) return null;
+    if (!isChecking || activeRole !== "Student" || isDemo) return null;
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-white" role="status">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-white" role="status" aria-busy="true" aria-live="polite">
         <span className="text-sm text-helper">Checking your account...</span>
       </div>
     );
