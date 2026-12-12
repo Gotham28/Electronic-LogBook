@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
@@ -7,34 +8,60 @@ import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 type ProgressGap = { label: string; verified: number; target: number };
 type GapsState = { gaps: ProgressGap[] } | { error: string } | null;
 
-export function MochiCoachCard({ gaps, onRetry }: { gaps: GapsState; onRetry: () => void }) {
-  const hasError = Boolean(gaps && "error" in gaps);
+export function MochiCoachCard({ completion, gaps, onRetry }: { completion: number | null; gaps: GapsState; onRetry: () => void }) {
+  const error = gaps && "error" in gaps ? gaps.error : null;
   const nextStep = gaps && "gaps" in gaps ? pickNextStep(gaps.gaps) : null;
+  const pose = !gaps || nextStep ? "clipboard" : "celebrate";
   const base = import.meta.env.BASE_URL;
   return (
-    <section className="relative overflow-visible rounded-[24px] bg-sage p-5 pr-28 text-ink shadow-sm md:hidden" aria-label="Mochi coaching">
-      {!hasError && <img src={`${base}mochi/${!gaps || nextStep ? "clipboard" : "celebrate"}.png`} alt="" className="absolute -right-1 -top-5 h-24 w-24 object-contain" />}
-      <p className="text-xs font-semibold uppercase tracking-[.12em] text-forest">Mochi</p>
-      {!gaps ? (
-        <p role="status" className="mt-2 text-sm font-medium">Loading your targets…</p>
-      ) : "error" in gaps ? (
-        <div className="mt-2">
-          <MochiFetchError compact title="Unable to load shortfall breakdown" message={gaps.error} onRetry={onRetry} scope="dashboard-coach" />
+    <section className="fp-feature fp-home-coach md:hidden" aria-label="Mochi coaching">
+      {error === null && (
+        <img
+          key={pose}
+          src={`${base}fresh/mochi-${pose}.png`}
+          alt=""
+          className="fp-home-coach-mochi"
+          onError={({ currentTarget: img }) => {
+            const fallback = `${base}mochi/${pose}.png`;
+            if (img.getAttribute("src") === fallback) img.hidden = true;
+            else img.src = fallback;
+          }}
+        />
+      )}
+      <div className={error === null ? "fp-home-coach-copy" : undefined}>
+        <h2 className="fp-home-coach-title">From Mochi</h2>
+        {error !== null ? (
+          <MochiFetchError compact title="Unable to load shortfall breakdown" message={error} onRetry={onRetry} scope="dashboard-coach" />
+        ) : (
+          <p className="fp-home-coach-message" role={gaps ? undefined : "status"}>
+            {gaps ? nextStep?.message ?? "Nothing due right now" : "Loading your targets…"}
+          </p>
+        )}
+      </div>
+      {completion !== null && (
+        <div className="fp-home-completion">
+          <p>Overall completion</p>
+          <div
+            className="fp-progress fp-home-progress"
+            role="progressbar"
+            aria-label="Overall completion"
+            aria-valuenow={completion}
+            style={{ "--fp-progress": `${completion}%` } as CSSProperties}
+          >
+            <span aria-hidden="true">{completion}%</span>
+          </div>
         </div>
-      ) : !nextStep ? (
-        <p className="mt-2 text-sm font-semibold">Nothing due right now</p>
-      ) : (
-        <>
-          <p className="mt-2 text-sm font-semibold">{nextStep.message}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-forest px-4 text-sm font-semibold text-white" onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ADD_LOG_EVENT, { detail: { action: nextStep.action } }))}>
+      )}
+      {(nextStep || error !== null) && (
+        <div className="fp-home-coach-actions">
+          {nextStep && (
+            <button type="button" className="fp-btn" onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_ADD_LOG_EVENT, { detail: { action: nextStep.action } }))}>
               {nextStep.button}<ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
-            <Link href="/mochi" className="inline-flex min-h-11 items-center text-sm font-semibold text-forest underline underline-offset-2">Ask Mochi</Link>
-          </div>
-        </>
+          )}
+          <Link href="/mochi" className="fp-home-link">Ask Mochi</Link>
+        </div>
       )}
-      {gaps && "error" in gaps && <Link href="/mochi" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-forest underline underline-offset-2">Ask Mochi</Link>}
     </section>
   );
 }
