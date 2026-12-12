@@ -156,3 +156,27 @@ test("faculty pending-review counts include Psychiatry entries assigned to them"
   const other = await ask("faculty1", "What is in my review queue?");
   assert.ok(!other.body.facts.some((item: { id: string }) => item.id === "pending-psychiatry"));
 });
+
+test("Psychiatry greetings get a friendly reply with starting points; other departments are unchanged", async () => {
+  const before = providerCalls.length;
+  for (const greeting of ["hey", "Hi Mochi!", "good morning"]) {
+    const response = await ask("student0", greeting);
+    assert.equal(response.status, 200, greeting);
+    assert.match(response.body.reply, /^Hi! /, greeting);
+    assert.deepEqual(response.body.actions.map((action: { id: string }) => action.id), ["psychiatry-logbook", "psychiatry-dashboard", "psychiatry-summary"]);
+  }
+  const thanks = await ask("student0", "thanks");
+  assert.equal(thanks.body.reply, "You're welcome! Ask me any time.");
+  assert.deepEqual(thanks.body.actions, []);
+  const unclear = await ask("student0", "qwerty zxcvb");
+  assert.match(unclear.body.reply, /^I'm not sure which part of your logbook you mean\. Try "Open my OPD log"/);
+  assert.equal(unclear.body.actions.length, 3);
+  const faculty = await ask("faculty0", "hey");
+  assert.match(faculty.body.reply, /review queue/);
+  assert.deepEqual(faculty.body.actions, []);
+  assert.equal(providerCalls.length, before, "no model call for greetings");
+  // Another department keeps the existing reply.
+  const other = await ask("student1", "hey");
+  assert.equal(other.status, 200);
+  assert.equal(other.body.reply, "I couldn't match that to a supported ELogbook workflow. Which page or task do you mean?");
+});

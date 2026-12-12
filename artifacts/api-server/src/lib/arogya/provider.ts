@@ -233,7 +233,12 @@ async function executeTool(name: ToolName, input: ArogyaTurnInput): Promise<Tool
   return { data, facts: factsForTool(name, data), checkedAt };
 }
 
-const NAVIGATION_INTENT = /\b(?:take me|go to|goto|open|navigate|bring me|show me|show my|find my|link to|where (?:is|are|can i find|do i find|do i add|can i add))\b/i;
+// A message that is only a greeting or thanks, e.g. "hey", "hi mochi", "good morning", "thanks!".
+const SMALL_TALK = /^\W*(?:hi+|hey+|hello+|hai|hlo|yo|namaste|good (?:morning|afternoon|evening)|thanks|thank you|thank u|thx|ok|okay|great|cool)(?:\s+(?:there|mochi))?\W*$/i;
+// Psychiatry residents' starting points when Mochi greets them or cannot place a question.
+const PSYCHIATRY_STARTERS = ["psychiatry-logbook", "psychiatry-dashboard", "psychiatry-summary"];
+
+const NAVIGATION_INTENT =/\b(?:take me|go to|goto|open|navigate|bring me|show me|show my|find my|link to|where (?:is|are|can i find|do i find|do i add|can i add))\b/i;
 
 function diagnosticToolFor(question: string, input: ArogyaTurnInput): ToolName | undefined {
   const lower = question.toLocaleLowerCase();
@@ -435,10 +440,30 @@ export async function answerArogya(input: ArogyaTurnInput, accountNames: readonl
   const editsOn = input.actor.role === "hod" && hodEditsEnabled() && Number.isSafeInteger(input.actor.departmentId) && input.actor.departmentId! > 0;
   const editIntent = editsOn && looksLikeEditRequest(safeQuestion);
 
+  // Psychiatry workspace: a greeting or thanks gets a friendly reply and a few places to start,
+  // and a question that matches no page gets examples instead of a bare "couldn't match".
+  const psychiatryStarters = () => input.actor.role === "student"
+    ? workflowActions(PSYCHIATRY_STARTERS.flatMap((id) => roleWorkflows("student", input.features).filter((entry) => entry.id === id)))
+    : [];
+  const psychiatryExamples = input.actor.role === "student"
+    ? "Try \"Open my OPD log\", \"Tell me my progress\" or \"How do I add a long case?\""
+    : "Try \"What is in my review queue?\" or \"How do I verify an entry?\"";
+  if (input.features.psychiatryWorkspace === true && SMALL_TALK.test(safeQuestion.trim())) {
+    const thanks = /^\W*(?:thanks|thank you|thank u|thx|ok|okay|great|cool)\b/i.test(safeQuestion.trim());
+    return {
+      reply: thanks ? "You're welcome! Ask me any time." : `Hi! I can open any page of your logbook, tell you your progress, or explain how to add an entry. ${psychiatryExamples}.`,
+      kind: "help", steps: [], sources: [], facts: [], actions: thanks ? [] : psychiatryStarters(), knowledgeVersion, capabilitySignature: signature,
+    };
+  }
+
   if (retrieval.ambiguous) return {
     reply: "Which part of ELogbook do you mean? Choose a workflow and I can give the steps for your role.",
     kind: "clarification", steps: [], sources: [], facts: [], actions: [],
     clarification: { type: "workflow", choices: retrieval.choices }, knowledgeVersion, capabilitySignature: signature,
+  };
+  if (!selected.length && !editIntent && input.features.psychiatryWorkspace === true) return {
+    reply: `I'm not sure which part of your logbook you mean. ${psychiatryExamples}.`,
+    kind: "unsupported", steps: [], sources: [], facts: [], actions: psychiatryStarters(), knowledgeVersion, capabilitySignature: signature,
   };
   if (!selected.length && !editIntent) return {
     reply: "I couldn't match that to a supported ELogbook workflow. Which page or task do you mean?",
