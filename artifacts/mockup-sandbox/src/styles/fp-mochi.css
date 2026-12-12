@@ -33,9 +33,9 @@
   }
 
 
-  .fp-mochi .mochi-powered-note {
-    margin-top: 0;
-    font-size: 0.6875rem;
+  .fp-mochi .mochi-powered-note,
+  .fp-mochi .mochi-voice-notice:not([data-dictation-error="true"]) {
+    display: none;
   }
 
   .fp-mochi .mochi-input-shell input {
@@ -233,14 +233,14 @@
     text-align: left;
   }
 
-  /* One compact status line: announcements and errors stay visible (two lines at most). */
+  /* Dictation errors remain available in a single compact line. */
   .fp-mochi .mochi-voice-notice > span {
-    display: -webkit-box;
+    display: block;
     min-width: 0;
     flex: 1;
     overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .fp-mochi .mochi-voice-notice > button {
@@ -248,6 +248,10 @@
     min-height: 36px;
     padding-inline: 0.25rem;
     font-size: 0.6875rem;
+  }
+
+  .fp-mochi .mochi-page-composer {
+    padding-bottom: 0;
   }
 
   .fp-mochi :is(.fp-mochi-prompt, .fp-mochi-support):focus-visible {

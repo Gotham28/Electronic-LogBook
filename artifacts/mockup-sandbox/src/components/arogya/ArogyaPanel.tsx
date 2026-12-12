@@ -795,7 +795,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
             </Button>}
             </div>
             {(dictation.announcement || dictation.canInstall) && (
-              <div className={`flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-helper ${isPage && isMobile ? "mochi-voice-notice" : ""}`} role="status" aria-live="polite">
+              <div data-dictation-error={["error", "denied", "unsupported"].includes(dictation.status) ? "true" : "false"} className={`flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-helper ${isPage && isMobile ? "mochi-voice-notice" : ""}`} role="status" aria-live="polite">
                 <span>{dictation.announcement}</span>
                 {dictation.canInstall && (
                   <button
