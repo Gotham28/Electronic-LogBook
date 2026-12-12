@@ -8,6 +8,8 @@ import {
   Award,
   CalendarDays,
   CheckCircle2,
+  Clock,
+  FilePenLine,
   FileText,
   GraduationCap,
   Stethoscope,
@@ -36,6 +38,7 @@ import { CanopyExtension } from "@/components/layout/CanopyHeader";
 import { HomeHero } from "@/components/home/HomeHero";
 import { MochiCoachCard } from "@/components/home/MochiCoachCard";
 import { overallCompletion, visibleCompletionCategories } from "@/lib/overall-completion";
+import { parseEntryDate } from "@/lib/log-periods";
 import { gapsFromTargets } from "@/lib/logbook-minimums";
 import { useOutbox } from "@/lib/offline/outbox";
 
@@ -238,6 +241,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     <>
       {mobileView === "home" && (
         <HomeSummary
+          completion={completion}
           targets={configured}
           entries={summaryEntries}
           rejectedCount={rejectedCount}
@@ -616,22 +620,28 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   );
 }
 
-type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number; createdAt?: string | number; supervisorName?: string; href: string };
+type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number; supervisorName?: string; href: string };
 type SummaryTarget = { label: string; logged: number; verified: number; required: number; href: string };
 
-function relativeCreatedDate(value?: string | number) {
-  if (value === undefined || value === null) return "…";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "…";
-  const today = new Date();
-  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const entryDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  if (entryDay === dayStart) return "Today";
-  if (entryDay === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).getTime()) return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+const homeEntryIcons: Record<string, { asset?: string; fallback: typeof FileText }> = {
+  Case: { asset: "icon-case", fallback: FileText },
+  Procedure: { asset: "icon-procedure", fallback: Stethoscope },
+  Academic: { asset: "icon-academic", fallback: GraduationCap },
+  "Clinical work": { fallback: Stethoscope },
+  Conference: { fallback: Award },
+};
+
+function HomeRowIcon({ asset, fallback: Icon }: { asset?: string; fallback: typeof FileText }) {
+  return (
+    <span className="fp-home-row-icon" aria-hidden="true">
+      {asset && <img src={`${import.meta.env.BASE_URL}fresh/${asset}.png`} alt="" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}
+      <Icon />
+    </span>
+  );
 }
 
-function HomeSummary({ targets, entries, rejectedCount, gaps, onRetryGaps }: {
+function HomeSummary({ completion, targets, entries, rejectedCount, gaps, onRetryGaps }: {
+  completion: number | null;
   targets: SummaryTarget[];
   entries: SummaryEntry[];
   rejectedCount: number;
@@ -660,38 +670,57 @@ function HomeSummary({ targets, entries, rejectedCount, gaps, onRetryGaps }: {
 
   return (
     <section aria-label="Summary" className="flex flex-col gap-4">
-      <div className="max-md:order-0 md:hidden"><MochiCoachCard gaps={gaps} onRetry={onRetryGaps} /></div>
-      {fixesCount > 0 && <div className="space-y-2 md:hidden">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-ink">Fix these first</h2>
-          <span className="grid h-6 min-w-6 place-items-center rounded-full bg-canopy-terracotta px-2 text-xs font-bold text-deep">{fixesCount}</span>
+      <div className="max-md:order-0 md:hidden"><MochiCoachCard completion={completion} gaps={gaps} onRetry={onRetryGaps} /></div>
+      {fixesCount > 0 && <div className="fp-home-group md:hidden">
+        <div className="fp-home-group-heading">
+          <h2 className="fp-section-title">Fix these first</h2>
+          <span className="fp-home-count">{fixesCount}</span>
         </div>
-        <ul className="space-y-2">
+        <ul className="fp-card fp-home-list">
           {returned.map((entry) => <li key={`returned-${entry.type}-${entry.number}`}>
-            <Link href={entry.href} className={row}>
-              <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{entry.title}</span><span className="block text-xs text-helper">{entry.type} · {formatLogbookDate(entry.date)}</span></span>
-              <Badge className={statusBadgeClasses("rejected")}>Revision</Badge>
+            <Link href={entry.href} className="fp-home-row">
+              <HomeRowIcon asset="icon-returned" fallback={FilePenLine} />
+              <span className="fp-home-row-copy"><span className="fp-home-row-title">{entry.title}</span><span className="fp-home-row-detail">{entry.type} · {formatLogbookDate(entry.date)}</span></span>
+              <span className="fp-home-row-status fp-chip--returned">Revision</span>
             </Link>
           </li>)}
           {drafts.map((draft) => {
             const stateLabel = draft.status === "unreadable" ? "Can't be read" : draft.status === "failed" ? "Not sent" : "Waiting to send";
             const title = draft.summary?.label ?? "Saved draft";
-            const content = <><span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{title}</span><span className="block text-xs text-helper">{draft.kind === "case" ? "Case" : "Procedure"} · {stateLabel}</span></span><Badge variant="outline" className="border-line-soft bg-mist text-forest">Draft</Badge></>;
+            const content = <>
+              <HomeRowIcon asset="icon-new-entry" fallback={Clock} />
+              <span className="fp-home-row-copy"><span className="fp-home-row-title">{title}</span><span className="fp-home-row-detail">{draft.kind === "case" ? "Case" : "Procedure"} · {stateLabel}</span></span>
+              <span className="fp-home-row-status fp-chip--draft">Draft</span>
+            </>;
             return <li key={`draft-${draft.id}`}>
-              {draft.status === "failed" ? <button type="button" className={`${row} w-full text-left`} onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_EDIT_DRAFT_EVENT, { detail: { kind: draft.kind, id: draft.id } }))}>{content}</button> : <div className={row}>{content}</div>}
+              {draft.status === "failed" ? <button type="button" className="fp-home-row" onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_EDIT_DRAFT_EVENT, { detail: { kind: draft.kind, id: draft.id } }))}>{content}</button> : <div className="fp-home-row">{content}</div>}
             </li>;
           })}
         </ul>
-        {returnedEntries.length > 3 && <Link href="/logbook?status=rejected" className="flex min-h-11 items-center text-sm font-semibold text-forest">View all {returnedEntries.length} returned</Link>}
+        {returnedEntries.length > 3 && <Link href="/logbook?status=rejected" className="fp-home-link">View all {returnedEntries.length} returned</Link>}
       </div>}
-      {pending.length > 0 && <div className="space-y-2 md:hidden">
-        <div className="flex items-center justify-between"><div className="flex items-center gap-2"><h2 className="text-sm font-semibold text-ink">Waiting on faculty</h2><span className="grid h-6 min-w-6 place-items-center rounded-full bg-canopy-terracotta px-2 text-xs font-bold text-deep">{pending.length}</span></div>{pending.length > 3 && <Link href="/logbook?status=pending" className="flex min-h-11 items-center text-sm font-semibold text-forest">View all {pending.length} pending</Link>}</div>
-        <ul className="space-y-2">{pending.slice(0, 3).map((entry) => <li key={`pending-${entry.type}-${entry.number}`}>
-          <Link href={entry.href} className={row}>
-            <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{entry.title}</span><span className="block truncate text-xs text-helper">{entry.supervisorName ? `With ${entry.supervisorName} · ${relativeCreatedDate(entry.createdAt)}` : `${entry.type} · ${formatLogbookDate(entry.date)}`}</span></span>
-            <Status value="pending" />
-          </Link>
-        </li>)}</ul>
+      {pending.length > 0 && <div className="fp-home-group md:hidden">
+        <div className="fp-home-group-heading">
+          <h2 className="fp-section-title">Waiting on faculty</h2>
+          <span className="fp-home-count">{pending.length}</span>
+        </div>
+        <ul className="fp-card fp-home-list">
+          {pending.slice(0, 3).map((entry) => {
+            const date = parseEntryDate(entry.date);
+            return <li key={`pending-${entry.type}-${entry.number}`}>
+              <Link href={entry.href} className="fp-home-row">
+                <HomeRowIcon {...(homeEntryIcons[entry.type] ?? { fallback: FileText })} />
+                <span className="fp-home-row-copy">
+                  <span className="fp-home-row-title">{entry.title}</span>
+                  <span className="fp-home-row-detail">{entry.supervisorName?.trim() || entry.type}</span>
+                </span>
+                {date && <span className="fp-home-row-date">Dated {formatLogbookDate(date)}</span>}
+                <span className="sr-only">Pending</span>
+              </Link>
+            </li>;
+          })}
+        </ul>
+        {pending.length > 3 && <Link href="/logbook?status=pending" className="fp-home-link">View all {pending.length} pending</Link>}
       </div>}
       {targets.length > 0 && (
         <ul aria-label="Progress against targets" className="order-0 grid grid-cols-2 gap-3 sm:grid-cols-4 max-md:hidden">

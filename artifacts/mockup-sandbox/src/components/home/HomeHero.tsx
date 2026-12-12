@@ -31,17 +31,14 @@ export function HomeHero({ name, caseLogs, procedureLogs, academicLogs, clinical
   const counts = countItems.filter((item): item is readonly [number | null, string] => item !== null);
   const unavailable = counts.some(([count]) => count === null);
   const hasEntries = counts.some(([count]) => count !== null && count > 0);
-  const displayName = name?.trim() || "Resident";
-  const hour = now.getHours();
-  const greeting = hour < 12 ? "Good morning," : hour < 17 ? "Good afternoon," : "Good evening,";
+  const firstName = name?.trim().split(/\s+/)[0] || "Resident";
 
   return (
     <>
     <CanopyExtension ownsTitle>{null}</CanopyExtension>
-    <section className="text-left text-white" aria-label="Resident home">
-      <p className="text-sm font-medium text-white/75">{greeting}</p>
-      <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white!">{displayName}</h1>
-      <p className="mt-2 text-sm text-white/80">
+    <section className="fp-home-hero" aria-label="Resident home">
+      <h1 className="fp-greeting">Hey, {firstName}!</h1>
+      <p className="fp-subtle">
         {unavailable ? "This week's entries are unavailable." : !hasEntries ? "No entries yet this week" : <>{counts.filter(([count]) => count !== null).map(([count, label]) => label === "cases" ? pluralize(count, "case", "cases") : label === "procedures" ? pluralize(count, "procedure", "procedures") : label === "clinical work" ? pluralize(count, "clinical work", "clinical work") : `${count} ${label}`).join(" · ")} this week</>}
       </p>
     </section>
