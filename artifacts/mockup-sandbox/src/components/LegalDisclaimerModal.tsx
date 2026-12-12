@@ -12,6 +12,7 @@ interface Props {
 
 export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [isChecking, setIsChecking] = React.useState(false);
   const [canAccept, setCanAccept] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
   const user = getCurrentUser();
@@ -26,8 +27,26 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
     }
 
     let cancelled = false;
+    let timedOut = false;
     setIsOpen(false);
     setCanAccept(false);
+
+    if (!isDemo) {
+      setIsChecking(true);
+      onBlockingChange?.(true);
+      document.body.style.overflow = 'hidden';
+    } else {
+      setIsChecking(false);
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      if (cancelled) return;
+      timedOut = true;
+      setIsChecking(false);
+      setIsOpen(true);
+      onBlockingChange?.(true);
+      document.body.style.overflow = 'hidden';
+    }, 5000);
 
     async function checkDeclaration(studentUserId: number) {
       const shouldShow = await shouldShowDeclaration({
@@ -37,13 +56,17 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
         getProfile: getOwnProfile,
       });
       if (cancelled) return;
+      window.clearTimeout(timeoutId);
 
       if (shouldShow) {
+        setIsChecking(false);
         setIsOpen(true);
         onBlockingChange?.(true);
         document.body.style.overflow = 'hidden';
-      } else {
+      } else if (!timedOut) {
+        setIsChecking(false);
         onBlockingChange?.(false);
+        document.body.style.overflow = 'unset';
       }
     }
 
@@ -51,6 +74,7 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
       document.body.style.overflow = 'unset';
     };
   }, [activeRole, userId, isDemo, onBlockingChange]);
@@ -72,7 +96,14 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen) {
+    if (!isChecking || isDemo) return null;
+    return (
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-white" role="status">
+        <span className="text-sm text-helper">Checking your account...</span>
+      </div>
+    );
+  }
 
   const handleAccept = () => {
     if (user) {

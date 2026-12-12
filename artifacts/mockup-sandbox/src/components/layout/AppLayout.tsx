@@ -22,6 +22,7 @@ import {
   SidebarTrigger,
   SidebarRail,
   SidebarInset,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -268,6 +269,26 @@ function assistantWorkflowForPath(path: string, role: RoleType): string | undefi
     "/professors": "faculty-management", "/requirements": "requirements",
   };
   return map[page];
+}
+
+function SupportMenuItem() {
+  const { setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarMenuItem className="md:hidden">
+      <SidebarMenuButton
+        type="button"
+        onClick={(event) => {
+          setOpenMobile(false);
+          openSupportWidget({ trigger: event.currentTarget });
+        }}
+        className="h-11 w-full rounded-xl px-3 text-soft-ink hover:border hover:border-card-edge hover:bg-card hover:text-forest"
+      >
+        <LifeBuoy className="h-4 w-4" />
+        <span className="flex-1 truncate text-[13px]">Help &amp; support</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 }
 
 export function AppLayout({
@@ -669,20 +690,7 @@ export function AppLayout({
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu className="gap-1">
-                    <SidebarMenuItem className="md:hidden">
-                      <SidebarMenuButton
-                        type="button"
-                        onClick={(event) => {
-                          openSupportWidget({ trigger: event.currentTarget });
-                          // The support dialog is rendered outside the drawer.
-                          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-                        }}
-                        className="h-11 w-full rounded-xl px-3 text-soft-ink hover:border hover:border-card-edge hover:bg-card hover:text-forest"
-                      >
-                        <LifeBuoy className="h-4 w-4" />
-                        <span className="flex-1 truncate text-[13px]">Help &amp; support</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
+                    <SupportMenuItem />
                     <AnimatePresence>
                     {visibleNavigationItems.map((item, index) => {
                       const isActive = navigationIsActive(location, item);
