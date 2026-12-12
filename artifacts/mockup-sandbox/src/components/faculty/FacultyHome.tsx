@@ -14,9 +14,25 @@ import {
   BookOpen,
   ArrowRight,
 } from "lucide-react";
+import { differenceInCalendarDays, parseISO } from "date-fns";
+import type { CSSProperties } from "react";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { renderShortfallBadge } from "./badges";
+
+function oldestClinicalDateInDays(reviews: readonly { date?: unknown }[]) {
+  let oldest: Date | undefined;
+  for (const { date } of reviews) {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    const clinicalDate = parseISO(date);
+    if (Number.isNaN(clinicalDate.getTime())) return null;
+    if (!oldest || clinicalDate < oldest) oldest = clinicalDate;
+  }
+  if (!oldest) return null;
+  const days = differenceInCalendarDays(new Date(), oldest);
+  return days >= 0 ? days : null;
+}
 
 export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, setSelectedMentee }: {
   reviews: any[];
@@ -49,7 +65,6 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
       return (a.overallCompletion ?? 999) - (b.overallCompletion ?? 999);
     });
   const residentSnapshot = residentsByPriority.slice(0, 6);
-  const attentionResidents = residentsByPriority.filter((s: any) => s.shortfallStatus === "at_risk" || s.shortfallStatus === "behind");
 
   const openLogbook = (mentee: any) => {
     setSelectedMentee(mentee);
@@ -58,66 +73,15 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
 
   return (
     <>
-      {/* Phone lead summary. Built only from the loaded review-queue payload. */}
       {isMobile && (
-        <div className="space-y-3">
-          <Card className="border-line-soft bg-white shadow-xs">
-            <CardContent className="space-y-3 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-bold text-ink">Pending reviews</h3>
-                <p className="text-2xl font-black text-ink"><DemoCount value={pendingCount} /></p>
-              </div>
-              {activeReviews.length === 0 ? (
-                <p className="text-xs text-helper">There are no pending entries in your evaluation queue.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {typeCounts.map((tc) => (
-                    <Badge key={tc.label} variant="secondary" className="bg-mist text-ink border border-line-soft text-xs font-semibold">
-                      {tc.label}: {tc.count}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-              <Button onClick={() => setLocation("/review-queue")} className="min-h-[44px] w-full bg-forest hover:bg-forest text-white text-xs font-semibold gap-1.5">
-                Open Review <ArrowRight className="h-3.5 w-3.5" />
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card className="border-line-soft bg-white shadow-xs">
-            <CardContent className="space-y-3 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-bold text-ink">Residents needing attention</h3>
-                <p className="text-2xl font-black text-ink"><DemoCount value={attentionCount} /></p>
-              </div>
-              {attentionResidents.length === 0 ? (
-                <p className="text-xs text-helper">
-                  {allStudents.length === 0 ? "No approved residents found in this department." : "No residents are behind or at risk."}
-                </p>
-              ) : (
-                <ul className="space-y-2">
-                  {attentionResidents.map((m: any) => (
-                    <li key={m.id}>
-                      <button
-                        type="button"
-                        onClick={() => openLogbook(m)}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg border border-line-soft px-3 py-2 text-left"
-                      >
-                        <span className="min-w-0">
-                          <span className="block truncate text-xs font-bold text-ink">{m.name}</span>
-                          <span className="block text-[11px] text-helper">
-                            Progress: {m.overallCompletion !== null && m.overallCompletion !== undefined ? `${m.overallCompletion}%` : "Not configured"}
-                          </span>
-                        </span>
-                        <span className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+        <FacultyHomeMobile
+          activeReviews={activeReviews}
+          pendingCount={pendingCount}
+          residentsByPriority={residentsByPriority}
+          typeCounts={typeCounts}
+          openLogbook={openLogbook}
+          openReview={() => setLocation("/review-queue")}
+        />
       )}
 
       <div className="mobile-stats-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -213,7 +177,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
           </CardContent>
         </Card>
 
-        <Card className="border border-line-soft bg-white shadow-xs">
+        <Card className="fp-faculty-home-snapshot border border-line-soft bg-white shadow-xs">
           <CardHeader className="pb-3 border-b border-line-soft flex flex-row items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base font-bold text-ink">Resident Progress Snapshot</CardTitle>
@@ -262,5 +226,100 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
         </Card>
       </div>
     </>
+  );
+}
+
+function FacultyHomeMobile({ activeReviews, pendingCount, residentsByPriority, typeCounts, openLogbook, openReview }: {
+  activeReviews: { date?: unknown }[];
+  pendingCount: number;
+  residentsByPriority: any[];
+  typeCounts: { label: string; count: number }[];
+  openLogbook: (mentee: any) => void;
+  openReview: () => void;
+}) {
+  const name = useCurrentUser()?.name?.trim();
+  const greeting = name ? `Hello, ${/^Dr\.?\s/i.test(name) ? name : `Dr. ${name}`}` : "Hello";
+  const oldestDays = oldestClinicalDateInDays(activeReviews);
+  const attentionResidents = residentsByPriority.filter(
+    (resident) => resident.shortfallStatus === "behind" || resident.shortfallStatus === "at_risk",
+  );
+
+  return (
+    <div className="fp-faculty-home">
+      <h2 className="fp-greeting">{greeting}</h2>
+      <section className="fp-feature fp-faculty-home-queue" aria-label="Review queue">
+        <div className="fp-faculty-home-queue-copy">
+          <h3>{pendingCount.toLocaleString("en-IN")} waiting</h3>
+          {oldestDays !== null && (
+            <p>Oldest entry dated {oldestDays} {oldestDays === 1 ? "day" : "days"} ago</p>
+          )}
+          {activeReviews.length === 0 && <p>There are no pending entries in your evaluation queue.</p>}
+        </div>
+        <img
+          className="fp-faculty-home-mochi"
+          src="/fresh/mochi-clipboard.png"
+          alt=""
+          width={92}
+          height={92}
+          onError={(event) => {
+            const image = event.currentTarget;
+            if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
+            else image.src = "/mochi/clipboard.png";
+          }}
+        />
+        <button type="button" className="fp-btn fp-faculty-home-review-button" onClick={openReview}>
+          Start reviewing
+        </button>
+      </section>
+
+      <section aria-label="Residents needing attention">
+        <h3 className="fp-section-title">Residents behind or at risk ({attentionResidents.length})</h3>
+        {attentionResidents.length === 0 ? (
+          <p className="fp-card fp-faculty-home-empty">
+            {residentsByPriority.length === 0 ? "No approved residents found in this department." : "No residents are behind or at risk."}
+          </p>
+        ) : (
+          <ul className="fp-card fp-faculty-home-residents">
+            {attentionResidents.map((resident) => {
+              const completion = resident.overallCompletion;
+              return (
+                <li key={resident.id}>
+                  <button
+                    type="button"
+                    onClick={() => openLogbook(resident)}
+                    className="fp-faculty-home-resident"
+                  >
+                    <span className="sr-only">View logbook for </span>
+                    <span className="fp-faculty-home-resident-copy">
+                      <strong>{resident.name}</strong>
+                      {renderShortfallBadge(resident.shortfallStatus)}
+                    </span>
+                    {typeof completion === "number" && Number.isFinite(completion) ? (
+                      <span className="fp-faculty-home-ring" style={{ "--fp-resident-completion": `${completion}%` } as CSSProperties}>
+                        <span className="sr-only">Progress </span>
+                        <span>{completion}%</span>
+                      </span>
+                    ) : (
+                      <span className="fp-faculty-home-unconfigured">Progress not configured</span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {typeCounts.length > 0 && (
+        <section className="fp-card fp-faculty-home-queue-breakdown" aria-label="Pending entries by type">
+          <h3 className="fp-section-title">Pending entries by type</h3>
+          <ul>
+            {typeCounts.map(({ label, count }) => (
+              <li key={label} className="fp-chip fp-chip--pending">{label}: {count}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
