@@ -61,10 +61,11 @@ export function FreshFormShell({
 
 export function FreshFormSection({ mobile, section, children }: {
   mobile: boolean;
-  section: FormSection;
+  section?: FormSection;
   children: ReactNode;
 }) {
   if (!mobile) return <>{children}</>;
+  if (!section) return <div className="fp-card fp-form-section">{children}</div>;
 
   return (
     <section className="fp-card fp-form-section" aria-labelledby={section.id}>
@@ -72,6 +73,13 @@ export function FreshFormSection({ mobile, section, children }: {
       {children}
     </section>
   );
+}
+
+export function FreshFormNavigation({ mobile, sections }: {
+  mobile: boolean;
+  sections: readonly FormSection[];
+}) {
+  return mobile ? <FormSectionNavigation sections={sections} /> : null;
 }
 
 function FormSectionNavigation({ sections }: { sections: readonly FormSection[] }) {

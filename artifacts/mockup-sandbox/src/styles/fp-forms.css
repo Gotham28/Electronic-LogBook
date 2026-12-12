@@ -47,6 +47,19 @@
     scroll-behavior: auto;
   }
 
+  .fp-form-entry[data-mobile-form] > form:not(:has(> .fp-form-nav)) {
+    scroll-padding-block-start: 0.75rem;
+  }
+
+  .fp-form-entry [data-form-posting-dates] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fp-form-entry > form > div > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   .fp-form-nav {
     position: sticky;
     top: 0;
