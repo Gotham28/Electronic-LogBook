@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, ClipboardCheck, HelpCircle, Mic, MicOff, SendHorizontal, X } from "lucide-react";
 import { ArogyaCharacter, type ArogyaState } from "./ArogyaCharacter";
+import { MochiAnimation } from "./MochiAnimation";
 import { apiGet, apiPost, applyMochiAction, submitSupportTicket, undoMochiAction, type ArogyaAnswer, type ArogyaContextResponse } from "@/lib/apiClient";
 import { openSupportWidget, registerArogyaPanelMount } from "@/components/SupportWidget";
 import { useMochiDictation } from "@/hooks/use-mochi-dictation";
@@ -594,7 +595,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           {isPhonePage && !hasMessages && (
             <div className="fp-mochi-welcome">
               <div className="fp-mochi-scene">
-                <FreshMochiArt asset="mochi-wave" className="fp-mochi-wave-on-open" fallback={<img src={`${import.meta.env.BASE_URL}mochi/wave.png`} alt="" className="fp-mochi-wave-on-open" />} />
+                <MochiAnimation clip="wave" still={`${import.meta.env.BASE_URL}fresh/mochi-wave.png`} fallback={`${import.meta.env.BASE_URL}mochi/wave.png`} play={true} />
               </div>
               <h1 className="fp-greeting">Hi{firstName ? ` ${firstName}` : ""}! What are we checking or logging today?</h1>
             </div>
@@ -674,7 +675,14 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               <div key={idx} data-mochi-role={msg.role} className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
                 {msg.role === "arogya" && (
                   isPage && isMobile ? <div className="mt-1 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-line-soft">
-                    <img src={`${import.meta.env.BASE_URL}mochi/${idx === messages.length - 1 && characterState === "thinking" ? "thinking" : "risen"}.png`} alt="" className="h-full w-full object-cover" />
+                    <MochiAnimation
+                      clip="thinking"
+                      still={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                      fallback={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                      play={idx === messages.length - 1 && characterState === "thinking"}
+                      loop
+                      className="h-full w-full"
+                    />
                   </div> : <div className="mt-1 shrink-0">
                     <ArogyaCharacter state={idx === messages.length - 1 ? characterState : "idle"} size={28} />
                   </div>

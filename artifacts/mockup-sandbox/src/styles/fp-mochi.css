@@ -68,22 +68,24 @@
       linear-gradient(var(--fp-mint-bottom), rgb(255 255 255 / 50%));
   }
 
-  .fp-mochi-scene img {
+  .fp-mochi-scene .mochi-animation {
     width: min(75%, 14rem);
     height: 100%;
+  }
+
+  .mochi-animation {
+    position: relative;
+    display: inline-grid;
+    vertical-align: middle;
+  }
+
+  .mochi-animation > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    grid-area: 1 / 1;
     object-fit: contain;
     object-position: center bottom;
-  }
-
-  .fp-mochi-wave-on-open {
-    transform-origin: 50% 90%;
-    animation: fp-mochi-wave 1.2s ease-in-out 1 both;
-  }
-
-  @keyframes fp-mochi-wave {
-    0%, 100% { transform: rotate(0deg); }
-    20%, 60% { transform: rotate(-8deg); }
-    40%, 80% { transform: rotate(8deg); }
   }
 
   .fp-mochi-welcome h1 {
@@ -257,7 +259,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .fp-mochi-wave-on-open { animation: none; }
     .fp-mochi :is(button, a[href]) {
       transition: none;
     }

@@ -40,6 +40,7 @@ import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-crea
 import { clearRelog, queueRelog } from "@/lib/quick-relog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { nextIdleDelayMs, pickIdleAction, type MochiIdleAction } from "@/lib/mochi-idle";
+import { MochiAnimation } from "@/components/arogya/MochiAnimation";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
 export type MobileAddLogOption = {
@@ -98,19 +99,10 @@ function TabIcon({ icon: Icon, active = false }: { icon: NavIcon; active?: boole
 
 function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction }) {
   const base = import.meta.env.BASE_URL;
-  const [imageFailed, setImageFailed] = React.useState(false);
   const asset = action === "blink" ? "mochi-head-blink.png" : action === "yawn" ? "mochi-head-yawn.png" : "mochi-head-risen.png";
   return (
     <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""}`}>
-      <img
-        src={imageFailed ? `${base}mochi/risen.png` : `${base}fresh/${asset}`}
-        alt=""
-        className={active ? "mochi-nav-image mochi-nav-image-active" : "mochi-nav-image"}
-        onError={(event) => {
-          if (!imageFailed) setImageFailed(true);
-          else event.currentTarget.style.visibility = "hidden";
-        }}
-      />
+      <MochiAnimation clip="flyup" still={`${base}fresh/${asset}`} fallback={`${base}mochi/risen.png`} play={active} className={`mochi-nav-image${active ? " mochi-nav-image-active" : ""}`} />
     </span>
   );
 }
