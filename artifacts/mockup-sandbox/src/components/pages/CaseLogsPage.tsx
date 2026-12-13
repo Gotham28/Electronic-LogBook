@@ -268,6 +268,7 @@ export function CaseLogsPage() {
     resetVoiceState();
   }, {
     targetPath: "/cases",
+    open: isModalOpen,
     ready: Boolean(deptConfig),
     eligible: isLogCreateEligible({
       action: "case",

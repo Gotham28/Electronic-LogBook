@@ -124,6 +124,21 @@ function buildReviewQueue() {
   };
 }
 
+export function toDemoRosterStudent(student: any) {
+  return {
+    ...student,
+    id: student.userId,
+    studentProfileId: student.id,
+  };
+}
+
+export function buildDemoRoster() {
+  return {
+    students: demoData.students.map(toDemoRosterStudent),
+    professors: demoData.professors,
+  };
+}
+
 async function executeDemoRequest(method: string, path: string, body?: any) {
   const routePath = path.split("?")[0];
   if ((method === "POST" || method === "PATCH") && path.includes("/case-logs") && body?.psychiatryShortCase) {
@@ -235,7 +250,7 @@ async function executeDemoRequest(method: string, path: string, body?: any) {
     if (path.includes("/config") || path.includes("/catalog") || path.includes("/procedures")) return demoData.departmentCatalog;
     if (path.includes("/departments/") && path.includes("/professors")) return demoData.professors;
     if (path.includes("/analytics")) return demoData.hodAnalytics;
-    if (path.includes("/roster")) return { students: demoData.students, professors: demoData.professors };
+    if (path.includes("/roster")) return buildDemoRoster();
     
     // Professor Review Queue
     if (path.match(/\/api\/professors\/\d+\/review-queue/)) {

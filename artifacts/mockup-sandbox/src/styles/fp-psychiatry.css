@@ -94,25 +94,6 @@
     box-shadow: none;
   }
 
-  .fp-psychiatry-form .fp-form-nav {
-    z-index: 11;
-  }
-
-  .fp-psychiatry-form .fp-form-nav ul {
-    gap: 0.25rem;
-    overflow-x: auto;
-  }
-
-  .fp-psychiatry-form .fp-form-nav a {
-    border-radius: 9999px;
-    padding-inline: 0.5rem;
-    text-align: center;
-  }
-
-  .fp-psychiatry-form .fp-form-nav a[aria-current="location"] {
-    background: var(--fp-lime-pill);
-  }
-
   .fp-psychiatry-form .fp-form-section > .fp-psychiatry-section-content {
     border: 0;
     padding-top: 0;

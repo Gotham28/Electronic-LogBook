@@ -15,7 +15,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { RecentRelogList } from "@/components/RecentRelogList";
 import { useSidebar } from "@/components/ui/sidebar";
 import {
   Drawer,
@@ -36,12 +35,15 @@ import {
   type NavigationTab,
   type NavigationTabId,
 } from "@/lib/navigation-contract";
-import { getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
-import { clearRelog, queueRelog } from "@/lib/quick-relog";
+import { type LogCreateActionId } from "@/lib/log-create-navigation";
+import { clearRelog } from "@/lib/quick-relog";
+import { psychiatrySheetRank } from "@/lib/psychiatry-navigation";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { nextIdleDelayMs, pickIdleAction, type MochiIdleAction } from "@/lib/mochi-idle";
+import { MochiAnimation } from "@/components/arogya/MochiAnimation";
 
 type NavIcon = React.ComponentType<{ className?: string }>;
+export type MobileAddLogSource = "plus-sheet" | "mochi-coach";
 export type MobileAddLogOption = {
   id: string;
   label: string;
@@ -53,6 +55,10 @@ export type MobileAddLogOption = {
   group?: string;
   /** A shorter name for the option's tile. */
   shortLabel?: string;
+  /** Art key (public/fresh/icon-<art>.png) for the option's tile. */
+  art?: string;
+  /** The Psychiatry section this option opens; the sheet orders its tiles by it. */
+  psychiatrySection?: string;
 };
 
 const TAB_ICONS: Record<NavigationTabId, NavIcon> = {
@@ -98,19 +104,10 @@ function TabIcon({ icon: Icon, active = false }: { icon: NavIcon; active?: boole
 
 function MochiTabIcon({ active, action }: { active: boolean; action?: MochiIdleAction }) {
   const base = import.meta.env.BASE_URL;
-  const [imageFailed, setImageFailed] = React.useState(false);
   const asset = action === "blink" ? "mochi-head-blink.png" : action === "yawn" ? "mochi-head-yawn.png" : "mochi-head-risen.png";
   return (
     <span data-mobile-nav-icon aria-hidden="true" className={`mochi-nav-figure relative z-[1] grid h-8 w-11 place-items-center rounded-full ${active ? "is-active" : ""}`}>
-      <img
-        src={imageFailed ? `${base}mochi/risen.png` : `${base}fresh/${asset}`}
-        alt=""
-        className={active ? "mochi-nav-image mochi-nav-image-active" : "mochi-nav-image"}
-        onError={(event) => {
-          if (!imageFailed) setImageFailed(true);
-          else event.currentTarget.style.visibility = "hidden";
-        }}
-      />
+      <MochiAnimation clip="flyup" still={`${base}fresh/${asset}`} fallback={`${base}mochi/risen.png`} play={active} className={`mochi-nav-image${active ? " mochi-nav-image-active" : ""}`} />
     </span>
   );
 }
@@ -129,7 +126,7 @@ export function MobileBottomNav({
   departmentKey: number;
   switching?: boolean;
   addLogOptions?: MobileAddLogOption[];
-  onAddLogSelect?: (option: MobileAddLogOption) => void;
+  onAddLogSelect?: (option: MobileAddLogOption, source?: MobileAddLogSource) => void;
   facultyAttendanceAvailable?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
@@ -183,7 +180,7 @@ export function MobileBottomNav({
       const action = (event as CustomEvent<{ action?: string }>).detail?.action;
       const matchingOption = action ? addLogOptions.find((option) => option.action === action) : undefined;
       if (matchingOption && onAddLogSelect) {
-        onAddLogSelect(matchingOption);
+        onAddLogSelect(matchingOption, "mochi-coach");
         return;
       }
       setAddOpen(true);
@@ -289,16 +286,6 @@ export function MobileBottomNav({
             </DrawerClose>
           </DrawerHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">
-            {role === "Student" && (
-              <RecentRelogList
-                options={addLogOptions}
-                onSelect={(option, type, values) => {
-                  setAddOpen(false);
-                  queueRelog(type, values, getCurrentLogCreateScope());
-                  onAddLogSelect?.(option);
-                }}
-              />
-            )}
             {role === "Student" && addLogOptions.some((option) => option.group) ? (
               // Log types that come in groups (the Psychiatry workspace) show as small tiles under
               // their group's heading, instead of one long list.
@@ -307,7 +294,9 @@ export function MobileBottomNav({
                   <section key={group} aria-label={group || "Other"}>
                     {group && <h3 className="mb-2 px-1 text-xs font-bold uppercase tracking-[0.08em] text-helper">{group}</h3>}
                     <div className="fp-add-grid">
-                      {addLogOptions.filter((option) => (option.group ?? "") === group).map((option) => (
+                      {addLogOptions.filter((option) => (option.group ?? "") === group)
+                        .sort((a, b) => psychiatrySheetRank(a.psychiatrySection ?? "") - psychiatrySheetRank(b.psychiatrySection ?? ""))
+                        .map((option) => (
                         <button
                           type="button"
                           key={option.id}
@@ -315,12 +304,13 @@ export function MobileBottomNav({
                           onClick={() => {
                             setAddOpen(false);
                             clearRelog();
-                            onAddLogSelect?.(option);
+                            onAddLogSelect?.(option, "plus-sheet");
                           }}
                           className="fp-add-tile flex min-h-[5.5rem] flex-col items-center justify-center gap-2 rounded-2xl border border-line-soft bg-white px-1.5 py-3 text-center transition-all hover:border-forest/40 hover:bg-mist/50 active:scale-[0.97]"
                         >
-                          <span className="fp-add-icon grid h-9 w-9 place-items-center rounded-xl bg-mist text-forest">
-                            <option.icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                          <span className={`fp-add-icon grid h-14 w-14 shrink-0 place-items-center rounded-full text-forest ${option.art ? "" : "bg-sage"}`}>
+                            {option.art && <img src={`${import.meta.env.BASE_URL}fresh/icon-${option.art}.png`} alt="" aria-hidden="true" onLoad={(event) => { const fallback = event.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = "none"; }} onError={(event) => { event.currentTarget.style.display = "none"; }} />}
+                            <option.icon className="h-6 w-6" aria-hidden="true" />
                           </span>
                           <span className="line-clamp-2 text-xs font-semibold leading-tight text-ink">{option.shortLabel ?? option.label}</span>
                         </button>
@@ -339,14 +329,14 @@ export function MobileBottomNav({
                       onClick={() => {
                         setAddOpen(false);
                         clearRelog();
-                        onAddLogSelect?.(option);
+                        onAddLogSelect?.(option, "plus-sheet");
                       }}
                       className={`${sheetItem} ${role === "Student" ? "fp-add-tile" : ""}`}
                       initial={reducedMotion ? false : { opacity: 0, y: 14 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 360, damping: 28, delay: index * 0.025 }}
                     >
-                      <span className={`fp-add-icon grid h-14 w-14 shrink-0 place-items-center rounded-full ${OPTION_TINTS[index % OPTION_TINTS.length]}`}>
+                      <span className={`fp-add-icon grid h-14 w-14 shrink-0 place-items-center rounded-full ${freshIconKey(option.action) ? "text-forest" : OPTION_TINTS[index % OPTION_TINTS.length]}`}>
                         {freshIconKey(option.action) && <img src={`${import.meta.env.BASE_URL}fresh/icon-${freshIconKey(option.action)}.png`} alt="" aria-hidden="true" onLoad={(event) => { const fallback = event.currentTarget.nextElementSibling as HTMLElement | null; if (fallback) fallback.style.display = "none"; }} onError={(event) => { event.currentTarget.style.display = "none"; }} />}
                         <option.icon className="h-6 w-6" aria-hidden="true" />
                       </span>

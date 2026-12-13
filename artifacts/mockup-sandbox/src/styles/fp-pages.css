@@ -224,3 +224,609 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Phone-only layout for Postings and Milestones. Desktop keeps its existing markup. */
+@media screen and (max-width: 767px) {
+  .fp-pp-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 84px;
+    margin-block: 0.625rem 0.875rem;
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="sidebar-inset"]:has(.fp-pp-heading) {
+    background: var(--fp-mint-bottom);
+  }
+
+  .canopy-body:has(.fp-pp-heading) {
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .canopy-body:has(.fp-pp-heading) .canopy-leaves {
+    display: none;
+  }
+
+  .fp-pp-heading > div {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .fp-pp-heading h1,
+  .fp-pp-heading p {
+    overflow-wrap: anywhere;
+  }
+
+  .fp-pp-heading .fp-greeting {
+    font-size: clamp(1.375rem, 6vw, 1.625rem);
+  }
+
+  .fp-pp-heading .fp-subtle {
+    color: var(--fp-forest-a);
+  }
+
+  .fp-pp-mochi {
+    width: clamp(54px, 19vw, 96px);
+    height: auto;
+    flex: none;
+  }
+
+  .fp-pp-stack,
+  .fp-pp-list {
+    display: grid;
+    gap: 0.875rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fp-pp-add {
+    width: 100%;
+  }
+
+  .fp-pp-small {
+    min-height: 44px;
+    padding-inline: 0.875rem;
+    font-size: 0.875rem;
+  }
+
+  .fp-pp-summary {
+    display: grid;
+    gap: 0.5rem;
+    padding: 1rem;
+  }
+
+  .fp-pp-summary-text,
+  .fp-pp-summary-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 750;
+    line-height: 1.35;
+  }
+
+  .fp-pp-eyebrow,
+  .fp-pp-summary-meta {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    opacity: 0.88;
+  }
+
+  .fp-pp-summary .fp-progress {
+    margin-block: 0.25rem 0.5rem;
+  }
+
+  .fp-pp-item {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.875rem 1rem;
+  }
+
+  .fp-pp-empty {
+    text-align: center;
+  }
+
+  .fp-pp-item-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .fp-pp-item-title {
+    margin: 0;
+    color: var(--fp-ink);
+    font-size: 0.9375rem;
+    font-weight: 750;
+    line-height: 1.3;
+  }
+
+  .fp-pp-item-meta,
+  .fp-pp-muted {
+    margin: 0;
+    color: var(--fp-muted);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .fp-pp-item-remark {
+    margin: 0;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--fp-tile-radius);
+    background: var(--fp-mint-bottom);
+    color: var(--fp-ink);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .fp-pp-edit {
+    justify-self: start;
+    min-height: 44px;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+  }
+
+  .fp-pp-item-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .fp-pp-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--fp-forest-a);
+    font-weight: 700;
+  }
+
+  .fp-pp-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.25rem;
+  }
+
+  .fp-pp-timeline {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fp-pp-timeline-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5rem;
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+
+  .fp-pp-timeline-row:not(:last-child)::before {
+    position: absolute;
+    top: 50%;
+    bottom: -50%;
+    left: calc(0.375rem - 1px);
+    width: 2px;
+    background: var(--fp-lime-pill);
+    content: "";
+  }
+
+  .fp-pp-dot {
+    position: relative;
+    z-index: 1;
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 2px solid var(--fp-forest-a);
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  .fp-pp-timeline-row[data-recorded="true"] .fp-pp-dot {
+    background: var(--fp-forest-a);
+  }
+
+  .fp-pp-timeline-label {
+    color: var(--fp-ink);
+    font-weight: 650;
+  }
+
+  .fp-pp-timeline-date {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    text-align: right;
+  }
+}
+
+/* Phone-only Fresh Path layout for faculty Residents and the resident logbook sheet. */
+@media screen and (max-width: 767px) {
+  .fp-fr-stack,
+  .fp-fr-list {
+    display: grid;
+    gap: 0.875rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fp-fr-summary {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1.125rem 1.25rem;
+    border-radius: 24px;
+    background: var(--fp-forest-a);
+    color: #fff;
+  }
+
+  .fp-fr-summary:has(.fp-fr-summary-action) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+
+  /* With an action: title left and action right on one row, pills below at full width. */
+  .fp-fr-summary:has(.fp-fr-summary-action) .fp-fr-summary-main {
+    display: contents;
+  }
+
+  .fp-fr-summary:has(.fp-fr-summary-action) .fp-fr-summary-text {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .fp-fr-summary:has(.fp-fr-summary-action) .fp-fr-summary-action {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .fp-fr-summary:has(.fp-fr-summary-action) .fp-fr-summary-pills {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .fp-fr-summary-main {
+    display: grid;
+    min-inline-size: 0;
+    gap: 0.625rem;
+  }
+
+  .fp-fr-summary-sub {
+    margin: 0;
+    color: rgb(255 255 255 / 78%);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .fp-fr-summary-btn {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 0.875rem;
+    border: 1px solid rgb(255 255 255 / 45%);
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 92%);
+    color: var(--fp-forest-a);
+    font-family: var(--fp-font);
+    font-size: 0.8125rem;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .fp-fr-summary-btn:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .fp-fr-item {
+    position: relative;
+  }
+
+  .fp-fr-item--action .fp-fr-foot {
+    min-height: 44px;
+    padding-bottom: 0;
+  }
+
+  .fp-fr-item--action .fp-fr-chevron {
+    display: none;
+  }
+
+  .fp-fr-item--action .fp-fr-foot {
+    padding-inline-end: 2.75rem;
+  }
+
+  .fp-fr-item--action .fp-fr-foot > span:first-child {
+    min-inline-size: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fp-fr-card-action {
+    position: absolute;
+    inset-block-end: 0.25rem;
+    inset-inline-end: 0.5rem;
+    z-index: 1;
+  }
+
+  .fp-fr-summary-text {
+    margin: 0;
+    font-size: 1.375rem;
+    font-weight: 800;
+    line-height: 1.2;
+  }
+
+  .fp-fr-summary-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .fp-fr-sum-pill {
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 16%);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .fp-fr-sum-pill--behind {
+    background: #f6c978;
+    color: #5a3a05;
+  }
+
+  .fp-fr-chips {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+  }
+
+  .fp-fr-chip {
+    min-height: 44px;
+    flex: none;
+    padding: 0 1rem;
+    border: 1px solid var(--gothos-line-soft);
+    border-radius: 9999px;
+    background: #fff;
+    color: var(--fp-forest-a);
+    font-family: var(--fp-font);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .fp-fr-chip[aria-pressed="true"] {
+    border-color: var(--fp-forest-a);
+    background: var(--fp-forest-a);
+    color: #fff;
+  }
+
+  .fp-fr-chip:focus-visible,
+  .fp-fr-card:focus-visible {
+    outline: 2px solid var(--fp-forest-a);
+    outline-offset: 3px;
+  }
+
+  .fp-fr-card {
+    display: grid;
+    inline-size: 100%;
+    gap: 0.75rem;
+    padding: 1rem 1.125rem 0.75rem;
+    border: 0;
+    border-inline-start: 4px solid var(--fp-verified-ink);
+    border-radius: 28px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgb(18 61 43 / 8%);
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .fp-fr-card:active {
+    background: var(--fp-mint-bottom);
+  }
+
+  .fp-fr-card[data-shortfall="behind"] {
+    border-inline-start-color: var(--fp-returned-ink);
+  }
+
+  .fp-fr-card[data-shortfall="at_risk"] {
+    border-inline-start-color: var(--fp-pending-ink);
+  }
+
+  .fp-fr-card[data-shortfall="not_tracked"] {
+    border-inline-start-color: transparent;
+  }
+
+  .fp-fr-card-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .fp-fr-avatar {
+    display: grid;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    flex: none;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--fp-mint-bottom);
+    color: var(--fp-forest-a);
+    font-size: 0.9375rem;
+    font-weight: 800;
+  }
+
+  .fp-fr-id {
+    display: grid;
+    min-inline-size: 0;
+    flex: 1;
+    justify-items: start;
+  }
+
+  .fp-fr-name {
+    overflow-wrap: anywhere;
+    color: var(--fp-ink);
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1.25;
+  }
+
+  .fp-fr-reg {
+    margin-top: 0.125rem;
+    overflow-wrap: anywhere;
+    color: var(--fp-muted);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .fp-fr-pill {
+    display: flex;
+    margin-top: 0.375rem;
+  }
+
+  .fp-fr-card .fp-resident-ring {
+    inline-size: 3.25rem;
+    flex: none;
+    font-size: 0.75rem;
+  }
+
+  .fp-fr-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.625rem;
+    border-top: 1px solid var(--gothos-line-soft);
+    color: var(--fp-muted);
+    font-size: 0.75rem;
+  }
+
+  .fp-fr-chevron {
+    margin-inline-start: auto;
+    flex: none;
+  }
+
+  /* The sheet scrolls in one scroller. vaul adds a 200%-tall ::after below a bottom
+     drawer (to hide the page while dragging); inside an overflow-y:auto sheet it
+     counts as scrollable overflow and shows as a giant blank area under the content. */
+  .fp-logbook-inspector[data-vaul-drawer][data-vaul-drawer-direction="bottom"]::after {
+    display: none;
+  }
+
+  .fp-logbook-inspector .fp-logbook-resident {
+    padding: 1rem 1.125rem;
+  }
+
+  .fp-logbook-inspector .fp-logbook-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .fp-logbook-inspector .fp-logbook-stats > div {
+    min-width: 0;
+    padding: 0.625rem 0.25rem;
+    border: 0;
+    border-radius: var(--fp-tile-radius);
+    background: #fff;
+    box-shadow: var(--fp-card-shadow);
+    text-align: center;
+  }
+
+  .fp-logbook-inspector .fp-logbook-stats .metric-value {
+    font-size: 1.375rem;
+    line-height: 1.1;
+  }
+
+  .fp-logbook-inspector .fp-logbook-stats .metric-label {
+    margin-top: 0.125rem;
+    font-size: 0.6875rem;
+    line-height: 1.25;
+  }
+
+  .fp-logbook-inspector .fp-logbook-stats > div > p:last-child {
+    font-size: 0.625rem;
+    line-height: 1.25;
+  }
+
+  .fp-logbook-inspector .fp-logbook-categories ul {
+    margin: 0.625rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fp-logbook-inspector .fp-logbook-category {
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--gothos-line-soft);
+    border-radius: var(--fp-tile-radius);
+    background: #fff;
+  }
+
+  /* Row: art | left-aligned text column | chevron at the far right. Explicit grid
+     placement keeps rows without counts from collapsing to the right. */
+  .fp-logbook-inspector .fp-logbook-categories .fp-logbook-category {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+    align-items: center;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .fp-logbook-inspector .fp-logbook-category > .fp-logbook-category-icon {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .fp-logbook-inspector .fp-logbook-category > .fp-logbook-category-copy {
+    display: flex;
+    flex-direction: column;
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+  }
+
+  /* "N logged" sits above the title. */
+  .fp-logbook-inspector .fp-logbook-category-copy > strong {
+    order: 1;
+  }
+
+  /* The "x / y verified" line is the span right before the meter: it goes below the title. */
+  .fp-logbook-inspector .fp-logbook-category-copy > span:has(+ .fp-logbook-meter) {
+    order: 2;
+  }
+
+  .fp-logbook-inspector .fp-logbook-category-copy > .fp-logbook-meter {
+    order: 3;
+    width: 100%;
+  }
+
+  .fp-logbook-inspector .fp-logbook-category > .fp-logbook-chevron {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .fp-logbook-inspector .fp-logbook-meter {
+    height: 0.3125rem;
+  }
+
+  .fp-logbook-inspector :is(.fp-logbook-entry, .fp-logbook-mobile-records > *) {
+    border-radius: var(--fp-tile-radius);
+    background: #fff;
+  }
+}

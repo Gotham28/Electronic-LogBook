@@ -82,6 +82,7 @@ export function ClinicalWorksPage() {
     setOpen(true);
   }, {
     targetPath: "/clinical-works",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "clinical-work",

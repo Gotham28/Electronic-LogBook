@@ -16,7 +16,9 @@ import {
 } from "@/components/ui/table";
 import { DemoCount, DemoProgress } from "@/components/DemoMotion";
 import { toast } from "sonner";
-import { BookOpen } from "lucide-react";
+import { BookOpen, ChevronRight } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 import { isDemoMode } from "@/lib/session";
 import { renderShortfallBadge } from "./badges";
 import { useDepartment } from "@/lib/department-context";
@@ -34,13 +36,135 @@ export function ResidentProgressRing({ value }: { value: number }) {
   );
 }
 
-export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
+export function FacultyResidents({ facultyRole, mentees, setSelectedMentee, hideHeading = false, summaryAction, renderCardAction }: {
   facultyRole: string | undefined;
   mentees: any[];
   setSelectedMentee: (mentee: any) => void;
+  /** Phone only: the HOD Members page owns the heading. */
+  hideHeading?: boolean;
+  /** Phone only: rendered inside the dark summary card (HOD Members "Add resident"). */
+  summaryAction?: React.ReactNode;
+  /** Phone only: per-card account menu. Rendered beside, never inside, the card button. */
+  renderCardAction?: (mentee: any) => React.ReactNode;
 }) {
   // hideTrainingTargets: list residents without progress percentages or behind/at-risk badges.
   const hideTargets = Boolean(useDepartment().config?.enabledFeatures?.hideTrainingTargets);
+  const isMobile = useIsMobile();
+
+  const [filter, setFilter] = React.useState<"all" | "behind" | "at_risk" | "on_track">("all");
+
+  if (isMobile) {
+    // AGENTS.md sec 7: counts and chips only when every row carries a real status; never zeros on failure.
+    const allHaveStatus = mentees.length > 0 && mentees.every((m: any) => typeof m.shortfallStatus === "string");
+    const showStatus = !hideTargets && allHaveStatus
+      && mentees.some((m: any) => m.shortfallStatus !== "not_tracked");
+    const behindCount = mentees.filter((m: any) => m.shortfallStatus === "behind").length;
+    const atRiskCount = mentees.filter((m: any) => m.shortfallStatus === "at_risk").length;
+    const onTrackCount = mentees.filter((m: any) => m.shortfallStatus === "on_track").length;
+    const activeFilter = showStatus ? filter : "all";
+    const visible = activeFilter === "all" ? mentees : mentees.filter((m: any) => m.shortfallStatus === activeFilter);
+    const chips: { key: typeof filter; label: string }[] = [
+      { key: "all", label: "All" },
+      { key: "behind", label: "Behind" },
+      { key: "at_risk", label: "At risk" },
+      { key: "on_track", label: "On track" },
+    ];
+    return (
+      <>
+        {!hideHeading && <CanopyExtension ownsTitle>
+          <div className="fp-pp-heading">
+            <img className="fp-pp-mochi" src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`} alt=""
+              onError={(event) => {
+                const image = event.currentTarget;
+                if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
+                else image.src = "/mochi/clipboard.png";
+              }} />
+            <div className="min-w-0 flex-1">
+              <h1 className="fp-greeting">Residents</h1>
+              <p className="fp-subtle">Progress toward training minimums.</p>
+            </div>
+          </div>
+        </CanopyExtension>}
+        <div data-tour="faculty-progress-list" className="fp-fr-stack">
+          {(mentees.length > 0 || summaryAction) && (
+            <section className="fp-fr-summary" aria-label="Residents summary">
+              <div className="fp-fr-summary-main">
+                <p className="fp-fr-summary-text">{mentees.length > 0 ? `${mentees.length} resident${mentees.length === 1 ? "" : "s"}` : "No residents yet"}</p>
+                {showStatus && (
+                  <div className="fp-fr-summary-pills">
+                    <span className="fp-fr-sum-pill fp-fr-sum-pill--behind">{behindCount} behind</span>
+                    <span className="fp-fr-sum-pill">{atRiskCount} at risk</span>
+                    <span className="fp-fr-sum-pill">{onTrackCount} on track</span>
+                  </div>
+                )}
+              </div>
+              {summaryAction && <div className="fp-fr-summary-action">{summaryAction}</div>}
+            </section>
+          )}
+          {showStatus && (
+            <div className="fp-fr-chips" role="group" aria-label="Filter residents by status">
+              {chips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className="fp-fr-chip"
+                  aria-pressed={activeFilter === chip.key}
+                  onClick={() => setFilter(chip.key)}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <ul className="fp-fr-list" aria-label="Residents">
+            {visible.map((m: any, index: number) => {
+              const counts = m.logCounts;
+              const hasCounts = counts && [counts.cases, counts.procs, counts.acad].every((n: any) => typeof n === "number" && Number.isFinite(n));
+              const initials = String(m.name ?? "").split(/\s+/).filter(Boolean).slice(0, 2).map((p: string) => p[0]).join("").toUpperCase();
+              const cardAction = renderCardAction?.(m);
+              return (
+                <li
+                  key={m.id}
+                  className={`fp-fr-item${cardAction ? " fp-fr-item--action" : ""}${isDemoMode() ? " demo-stagger-item" : ""}`}
+                  style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
+                >
+                  <button
+                    type="button"
+                    data-tour={index === 0 ? "faculty-view-logbook" : undefined}
+                    data-shortfall={m.shortfallStatus}
+                    className="fp-fr-card"
+                    onClick={() => setSelectedMentee(m)}
+                    aria-label={`View logbook for ${m.name}`}
+                  >
+                    <span className="fp-fr-card-head">
+                      <span className="fp-fr-avatar" aria-hidden="true">{initials}</span>
+                      <span className="fp-fr-id">
+                        <span className="fp-fr-name">{m.name}</span>
+                        <span className="fp-fr-reg">{m.registrationNumber}</span>
+                        {!hideTargets && <span className="fp-fr-pill">{renderShortfallBadge(m.shortfallStatus)}</span>}
+                        {!hideTargets && m.overallCompletion == null && (
+                          <span className="fp-fr-reg">Requirement progress: Not configured</span>
+                        )}
+                      </span>
+                      {!hideTargets && typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
+                        <ResidentProgressRing value={m.overallCompletion} />
+                      )}
+                    </span>
+                    <span className="fp-fr-foot">
+                      <span>{hasCounts ? `${counts.cases} verified cases · ${counts.procs} procedures · ${counts.acad} academic` : ""}</span>
+                      <ChevronRight aria-hidden="true" className="fp-fr-chevron" size={18} />
+                    </span>
+                  </button>
+                  {cardAction && <div className="fp-fr-card-action">{cardAction}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <Card className="fp-residents-notice border-line-soft bg-mist">
@@ -60,42 +184,7 @@ export function FacultyResidents({ facultyRole, mentees, setSelectedMentee }: {
           <CardTitle className="text-base font-bold text-ink">{hideTargets ? "All PG Students" : "All PG Students Progress"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="space-y-3 p-3 md:hidden">
-            {mentees.map((m: any, index: number) => (
-              <article
-                key={m.id}
-                className={`fp-resident-card fp-card ${isDemoMode() ? "demo-stagger-item" : ""}`}
-                data-shortfall={m.shortfallStatus}
-                style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
-              >
-                <div className="fp-resident-card-heading">
-                  <div className="min-w-0">
-                    <h3 className="fp-resident-name">{m.name}</h3>
-                    <p className="fp-resident-registration">{m.registrationNumber}</p>
-                  </div>
-                  {!hideTargets && typeof m.overallCompletion === "number" && Number.isFinite(m.overallCompletion) && (
-                    <ResidentProgressRing value={m.overallCompletion} />
-                  )}
-                  {!hideTargets && <div className="shrink-0">{renderShortfallBadge(m.shortfallStatus)}</div>}
-                </div>
-                {!hideTargets && m.overallCompletion == null && (
-                  <p className="fp-resident-registration">Requirement Progress: Not configured</p>
-                )}
-                <Button
-                  data-tour={index === 0 ? "faculty-view-logbook" : undefined}
-                  onClick={() => {
-                    setSelectedMentee(m);
-                    toast.info(`Opening Logbook for ${m.name}`);
-                  }}
-                  aria-label={`View logbook for ${m.name}`}
-                  className="fp-btn w-full gap-2"
-                >
-                  <BookOpen aria-hidden="true" className="h-4 w-4" /> View logbook
-                </Button>
-              </article>
-            ))}
-          </div>
-          <div className="hidden md:block">
+          <div>
             <Table>
             <TableHeader className="bg-mist">
               <TableRow>

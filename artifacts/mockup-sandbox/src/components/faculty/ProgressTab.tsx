@@ -44,7 +44,7 @@ const categoryVisuals = {
   thesis: { icon: GraduationCap, asset: "thesis" },
   certifications: { icon: Award, asset: "certificate" },
   awards: { icon: Award },
-  assessments: { icon: ClipboardCheck },
+  assessments: { icon: ClipboardCheck, asset: "assessment" },
   attendance: { icon: CalendarDays },
 };
 

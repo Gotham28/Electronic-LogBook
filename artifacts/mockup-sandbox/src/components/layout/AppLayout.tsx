@@ -74,7 +74,9 @@ import { MaintenanceNoticeBubble } from "@/components/arogya/MaintenanceNoticeBu
 import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
-import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
+import { MobileBottomNav, type MobileAddLogOption, type MobileAddLogSource } from "@/components/layout/MobileBottomNav";
+import { navigationTabsForRole } from "@/lib/navigation-contract";
+import { mobileTabRoute } from "@/lib/mobile-nav-routes";
 import { OutboxPill } from "@/components/offline/OutboxPill";
 import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
 import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
@@ -542,6 +544,11 @@ export function AppLayout({
     return ordered;
   }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
+  const hodMobileTabTitle = activeRole === "HOD"
+    ? navigationTabsForRole("HOD").find((tab) =>
+      (tab.id === "members" || tab.id === "department") && mobileTabRoute("HOD", tab.id)?.href === location,
+    )?.label ?? null
+    : null;
   const studentAddLogOptions = React.useMemo<MobileAddLogOption[]>(() => {
     if (activeRole !== "Student" || isDepartmentSwitching || !config) return [];
     return studentLogTypes({
@@ -550,23 +557,37 @@ export function AppLayout({
     });
   }, [activeRole, isDepartmentSwitching, config, demoMode, navigationItems, academicLogbook, academics, clinicalWorkCategories.length]);
 
-  const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption) => {
+  const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption, source: MobileAddLogSource = "mochi-coach") => {
     if (isDepartmentSwitching || !config) return;
     const scope = getCurrentLogCreateScope();
     if (!scope) return;
-    if (option.action === "psychiatry-entry") { setLocation(logTypeCreateHref(option.href, option.action)); return; }
+    const isPhoneViewport = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(max-width: 767px)").matches;
+    const returnTo = source === "plus-sheet" && isPhoneViewport && typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+      : undefined;
+    if (option.action === "psychiatry-entry") {
+      const targetHref = logTypeCreateHref(option.href, option.action);
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
+      if (currentPath !== targetHref) {
+        setLocation(targetHref);
+      }
+      attachCreateIntentScopeToHistory(option.action, scope, returnTo);
+      return;
+    }
     const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
     if (currentPath === option.href) {
       if (typeof window !== "undefined") {
         const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         window.history.replaceState(window.history.state, "", buildCreateIntentHref(currentUrl, option.action));
-        attachCreateIntentScopeToHistory(option.action, scope);
+        attachCreateIntentScopeToHistory(option.action, scope, returnTo);
       }
       dispatchLogCreateIntent(option.action, option.href, scope);
       return;
     }
     setLocation(buildCreateIntentHref(option.href, option.action));
-    attachCreateIntentScopeToHistory(option.action, scope);
+    attachCreateIntentScopeToHistory(option.action, scope, returnTo);
   }, [config, isDepartmentSwitching, location, setLocation]);
 
   const handleEditDraft = React.useCallback((kind: "case" | "procedure", id: string) => {
@@ -796,7 +817,7 @@ export function AppLayout({
               leading={<SidebarTrigger aria-label="Open navigation menu" data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />}
               title={<p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
                 <span className="hidden md:inline">Department of {department.name}</span>
-                <span className="md:hidden">{location === "/progress" ? "Your progress" : visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
+                <span className="md:hidden">{location === "/progress" ? "Your progress" : hodMobileTabTitle || visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
               </p>}
               subtitle={<p className="truncate text-[11px] font-medium text-helper">
                 <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
@@ -909,7 +930,7 @@ export function AppLayout({
             facultyAttendanceAvailable={navigationItems.some((item) => item.href === "/daily-attendance")}
           />
           <CanopySplash />
-          <Toaster position="top-right" mobilePosition="bottom-center" mobileOffset="calc(4.25rem + env(safe-area-inset-bottom))" richColors />
+          <Toaster position="top-right" mobilePosition="top-center" richColors />
 
           {!studentMochi && mochiPanel}
 

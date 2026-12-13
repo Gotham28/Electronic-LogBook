@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { clearSession, getCurrentUser, isDemoMode } from "@/lib/session";
 import { demoDepartmentOptions, getActiveDemoDepartmentId, setActiveDemoDepartmentId, getActiveDemoProfile,
   getSelectedDemoResident, setSelectedDemoResident, resetDemoWorkspace, DEMO_RESIDENT_CHANGED_EVENT } from "@/lib/demoDepartments";
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import {
   DemoRole,
   DEMO_SESSION_CHANGED_EVENT,
@@ -122,21 +122,21 @@ export function DemoBanner() {
       {controls}
 
     </aside>
-    {location !== "/print" && <Drawer open={controlsOpen} onOpenChange={setControlsOpen}>
-      <DrawerTrigger asChild>
+    {location !== "/print" && <Dialog open={controlsOpen} onOpenChange={setControlsOpen}>
+      <DialogTrigger asChild>
         <button type="button" className="demo-controls-bubble md:hidden" aria-label="Demo controls">
           <img src="/mochi/peep.png" alt="" onError={(event) => { event.currentTarget.style.display = "none"; }} />
           <span>Demo</span>
         </button>
-      </DrawerTrigger>
-      <DrawerContent className="demo-controls-sheet rounded-t-[28px] border-line-soft bg-[var(--gothos-bg)] px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <DrawerHeader className="px-1 text-left">
-          <DrawerTitle>Demo controls</DrawerTitle>
-          <DrawerDescription>Change the demo role, resident or department.</DrawerDescription>
-        </DrawerHeader>
+      </DialogTrigger>
+      <DialogContent className="demo-controls-sheet max-h-[85dvh] w-[min(92vw,24rem)] max-w-none overflow-y-auto rounded-[28px] border-line-soft bg-[var(--gothos-bg)] p-4 sm:p-4">
+        <DialogHeader className="px-1 text-left">
+          <DialogTitle>Demo controls</DialogTitle>
+          <DialogDescription>Change the demo role, resident or department.</DialogDescription>
+        </DialogHeader>
         <div className="demo-controls-sheet-content">{controls}</div>
-      </DrawerContent>
-    </Drawer>}
+      </DialogContent>
+    </Dialog>}
     </>
   );
 }

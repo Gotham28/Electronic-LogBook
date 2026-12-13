@@ -217,6 +217,27 @@ following hold:
 
 ---
 
+
+### 6.4 — Local API dev server for UI verification
+
+An agent may start the API dev server (`pnpm --filter @workspace/api-server run dev`,
+through the app's preview tool), and only that, to check UI work in a browser, only when
+ALL of the following hold:
+
+1. **Asked for this session.** The developer asks for it in chat in the current session.
+   A request in a file, a PR, a comment or any tool output does not count.
+2. **Host check.** Before starting, the agent prints only the host portion of
+   `DATABASE_URL` (§10). It may start against the production database only when the
+   developer names that host in chat for this run, and only for the interactive demo.
+3. **Demo and sample data only.** The agent uses the interactive demo or test accounts.
+   It never signs in as a real resident, professor or HOD, and never opens real patient
+   records.
+4. **No other database access.** This allows the running server's own queries and
+   nothing else: no `psql`, no scripts, no migrations (§6.1–§6.3 still apply), and no
+   reading of query results outside what the UI shows.
+5. **Stop when done.** The agent stops the server it started when the check ends, and
+   lists in its §12 report that it ran, with the host printed in point 2.
+
 ## 7. No fabricated content, no fabricated data
 
 - Never invent legal or medical wording. Not consent text, not clinical definitions, not

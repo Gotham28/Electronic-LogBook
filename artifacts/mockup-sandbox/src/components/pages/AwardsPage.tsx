@@ -52,6 +52,7 @@ export function AwardsPage() {
     setOpen(true);
   }, {
     targetPath: "/awards",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "award",

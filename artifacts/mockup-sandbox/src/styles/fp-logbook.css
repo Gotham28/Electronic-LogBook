@@ -71,13 +71,6 @@
     color: #fff;
   }
 
-  .fp-logbook-range {
-    margin-top: 0.625rem;
-    text-align: center;
-    font-size: 0.8125rem;
-    font-weight: 700;
-  }
-
   .fp-logbook-mobile,
   .fp-logbook-tiles,
   .fp-logbook-minimums,
@@ -176,12 +169,6 @@
   .fp-logbook-retry {
     margin-inline-start: 0.5rem;
     text-decoration: underline;
-  }
-
-  .fp-logbook-all-time {
-    margin-top: 0.5rem;
-    padding-inline: 1rem;
-    color: var(--fp-ink);
   }
 
   .fp-logbook-path {

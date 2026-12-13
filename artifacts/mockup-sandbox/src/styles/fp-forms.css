@@ -60,61 +60,8 @@
     min-height: 44px;
   }
 
-  .fp-form-nav {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin-inline: -0.25rem;
-    padding: 0.625rem 0.5rem 0;
-    border-radius: 1rem;
-    background: var(--fp-mint-bottom);
-  }
-
-  .fp-form-nav .fp-progress {
-    height: 5px;
-  }
-
-  .fp-form-nav .fp-progress::after {
-    width: 11px;
-    height: 11px;
-  }
-
-  .fp-form-nav ul {
-    display: flex;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .fp-form-nav li {
-    flex: 1;
-  }
-
-  .fp-form-nav a {
-    display: grid;
-    min-width: 44px;
-    min-height: 44px;
-    place-items: center;
-    border-radius: 1rem;
-    color: var(--fp-ink);
-    font-size: 0.875rem;
-    font-weight: 700;
-  }
-
-  .fp-form-nav a[aria-current="location"] {
-    color: var(--fp-forest-a);
-    text-decoration: underline;
-    text-decoration-color: var(--fp-green-edge);
-    text-decoration-thickness: 2px;
-    text-underline-offset: 0.25em;
-  }
-
   html[data-mobile-keyboard] .fp-form-dialog[data-mobile-form] > form {
     scroll-padding-block-start: 0.75rem;
-  }
-
-  html[data-mobile-keyboard] .fp-form-nav {
-    position: static;
   }
 
   .fp-form-section {
@@ -130,6 +77,12 @@
     font-size: 1.125rem;
     font-weight: 800;
     line-height: 1.25;
+  }
+
+  #case-review:focus:not(:focus-visible) { outline: none; }
+  #case-review:focus-visible {
+    outline: 3px solid var(--fp-forest-a);
+    outline-offset: 3px;
   }
 
   .fp-form-section [data-tour="caselog-patient-info"] {

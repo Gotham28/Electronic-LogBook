@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BookOpen, ChartNoAxesColumnIncreasing, CircleHelp, ClipboardCheck, HelpCircle, Mic, MicOff, SendHorizontal, X } from "lucide-react";
 import { ArogyaCharacter, type ArogyaState } from "./ArogyaCharacter";
+import { MochiAnimation } from "./MochiAnimation";
 import { apiGet, apiPost, applyMochiAction, submitSupportTicket, undoMochiAction, type ArogyaAnswer, type ArogyaContextResponse } from "@/lib/apiClient";
 import { openSupportWidget, registerArogyaPanelMount } from "@/components/SupportWidget";
 import { useMochiDictation } from "@/hooks/use-mochi-dictation";
@@ -84,7 +85,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   const composerRef = React.useRef<HTMLElement>(null);
   const wasOpen = React.useRef(false);
   const { refresh: refreshDepartment, config } = useDepartment();
-  const [launcherHidden, setLauncherHidden] = React.useState(false);
   // Departments that hide training targets get no "My gaps" button and a plain progress prompt.
   const targetsHidden = config?.enabledFeatures?.hideTrainingTargets === true;
   // The Psychiatry workspace's Mochi tab uses a phone-first layout: one swipeable row of prompts, a
@@ -142,34 +142,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
     });
     return () => window.cancelAnimationFrame(frame);
   }, [isPage, isMobile, messages.length]);
-
-  React.useEffect(() => {
-    if (isPage || !isMobile || typeof window === "undefined") {
-      setLauncherHidden(false);
-      return;
-    }
-    const scroller = document.querySelector<HTMLElement>('[data-slot="sidebar-inset"]');
-    if (!scroller) return;
-    let previousTop = scroller.scrollTop;
-    const onScroll = () => {
-      if (open) {
-        setLauncherHidden(false);
-        previousTop = scroller.scrollTop;
-        return;
-      }
-      const top = scroller.scrollTop;
-      if (top < 72) setLauncherHidden(false);
-      else if (top > previousTop + 4) setLauncherHidden(true);
-      else if (top < previousTop - 4) setLauncherHidden(false);
-      previousTop = top;
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
-  }, [isPage, isMobile, open]);
-
-  React.useEffect(() => {
-    if (open) setLauncherHidden(false);
-  }, [open]);
 
   const appendDictatedText = React.useCallback((transcript: string) => {
     const nextPart = transcript.trim();
@@ -532,14 +504,6 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
   // One conversation surface, shared by the bubble popover and the student page.
   const conversation = (
       <>
-        {isPhonePage && hasMessages && (
-          <header className="fp-mochi-heading fp-card">
-            <span className="fp-mochi-avatar">
-              <FreshMochiArt asset="mochi-peep" fallback={<img src={`${import.meta.env.BASE_URL}mochi/risen.png`} alt="" />} />
-            </span>
-            <h1 className="fp-section-title">Mochi</h1>
-          </header>
-        )}
         <header className={`flex shrink-0 items-center justify-between border-b border-line-soft bg-white px-4 py-3 ${isPhonePage ? "max-md:hidden" : ""}`}>
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-2xl border border-line-soft">
@@ -594,7 +558,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           {isPhonePage && !hasMessages && (
             <div className="fp-mochi-welcome">
               <div className="fp-mochi-scene">
-                <FreshMochiArt asset="mochi-wave" className="fp-mochi-wave-on-open" fallback={<img src={`${import.meta.env.BASE_URL}mochi/wave.png`} alt="" className="fp-mochi-wave-on-open" />} />
+                <MochiAnimation clip="wave" still={`${import.meta.env.BASE_URL}fresh/mochi-wave.png`} fallback={`${import.meta.env.BASE_URL}mochi/wave.png`} play={true} />
               </div>
               <h1 className="fp-greeting">Hi{firstName ? ` ${firstName}` : ""}! What are we checking or logging today?</h1>
             </div>
@@ -674,7 +638,14 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
               <div key={idx} data-mochi-role={msg.role} className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
                 {msg.role === "arogya" && (
                   isPage && isMobile ? <div className="mt-1 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-line-soft">
-                    <img src={`${import.meta.env.BASE_URL}mochi/${idx === messages.length - 1 && characterState === "thinking" ? "thinking" : "risen"}.png`} alt="" className="h-full w-full object-cover" />
+                    <MochiAnimation
+                      clip="thinking"
+                      still={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                      fallback={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                      play={false}
+                      loop
+                      className="h-full w-full"
+                    />
                   </div> : <div className="mt-1 shrink-0">
                     <ArogyaCharacter state={idx === messages.length - 1 ? characterState : "idle"} size={28} />
                   </div>
@@ -729,14 +700,23 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
                 </div>
               </div>
             ))}
+            {isPhonePage && isMobile && characterState === "thinking" && (
+              <div aria-label="Mochi is thinking" role="status" className="mt-1 h-8 w-8 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-line-soft">
+                <MochiAnimation
+                  clip="thinking"
+                  still={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                  fallback={`${import.meta.env.BASE_URL}mochi/risen.png`}
+                  play={true}
+                  loop
+                  className="h-full w-full"
+                />
+              </div>
+            )}
           </div>
         </div>
 
         <footer ref={isPhonePage ? composerRef : undefined} className={`shrink-0 border-t border-line-soft bg-white px-4 pb-3 ${compact ? "pt-2.5 md:pt-3.5" : "pt-3.5"} ${isPhonePage ? "mochi-page-composer" : ""}`}>
-          {isPage && isMobile && messages.length > 0 && <div aria-label="Sample prompts" className="mochi-prompt-chips mb-3 flex gap-2 overflow-x-auto pb-1">
-            {promptItems.map((prompt) => <Button key={prompt.label} type="button" variant="outline" data-tour={prompt.dataTour} onClick={prompt.onClick} className="fp-chip shrink-0 rounded-full border-line-soft bg-white px-3 text-xs font-semibold text-forest">{prompt.label}</Button>)}
-          </div>}
-          {messages.length > 0 && <div className={`mb-2 flex justify-end ${compact && !isPhonePage ? "max-md:hidden" : ""}`}><button type="button" onClick={clearConversation} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">{compact && isPhonePage ? "Clear" : "Clear conversation"}</button></div>}
+          {messages.length > 0 && !isPhonePage && <div className={`mb-2 flex justify-end ${compact ? "max-md:hidden" : ""}`}><button type="button" onClick={clearConversation} className="text-xs font-medium text-helper underline decoration-input underline-offset-2 hover:text-ink">Clear conversation</button></div>}
           <form
             onSubmit={(e) => {
               if (dictation.isListening) {
@@ -857,7 +837,7 @@ export function ArogyaPanel({ open, onOpenChange, role, actorKey, workflowId, st
           type="button"
           data-tour="arogya-launcher"
           aria-label={open ? "Close Mochi assistant" : "Open Mochi assistant"}
-          className={`print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-[opacity,transform,background-color] duration-200 hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6 ${isMobile && launcherHidden && !open ? "translate-y-20 opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}
+          className={`print:hidden fixed bottom-[calc(76px+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-forest bg-white shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_12%,transparent)] transition-[opacity,transform,background-color] duration-200 hover:bg-mist focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:bottom-6 md:right-6`}
         >
           <ArogyaCharacter state={characterState} size={44} closeUp />
         </button>

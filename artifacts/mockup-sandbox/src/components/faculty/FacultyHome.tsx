@@ -97,7 +97,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
             <p className="mt-1 text-xs text-soft-ink">Entries awaiting verification</p>
           </CardContent>
         </Card>
-        <Card className="border-line-soft bg-white shadow-xs">
+        <Card className="border-line-soft bg-white shadow-xs max-md:hidden">
           <CardContent className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-helper">Approved Residents</p>
             <p className="mt-2 text-2xl font-black text-ink"><DemoCount value={allStudents.length} /></p>
@@ -105,7 +105,7 @@ export function FacultyHome({ reviews, evaluatedLogs, allStudents, setLocation, 
           </CardContent>
         </Card>
         {!hideTargets && <>
-        <Card className="border-line-soft bg-white shadow-xs">
+        <Card className="border-line-soft bg-white shadow-xs max-md:hidden">
           <CardContent className="p-5">
             <p className="text-xs font-semibold uppercase tracking-wide text-helper">Average Progress</p>
             <p className="mt-2 text-2xl font-black text-ink">
@@ -280,6 +280,13 @@ function FacultyHomeMobile({ hideTargets, activeReviews, pendingCount, residents
         <button type="button" className="fp-btn fp-faculty-home-review-button" onClick={openReview}>
           Start reviewing
         </button>
+        {typeCounts.length > 0 && (
+          <ul className="fp-faculty-home-queue-types" aria-label="Pending entries by type">
+            {typeCounts.map(({ label, count }) => (
+              <li key={label}>{count} {label.toLowerCase()}</li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {!hideTargets && <section aria-label="Residents needing attention">
@@ -319,17 +326,6 @@ function FacultyHomeMobile({ hideTargets, activeReviews, pendingCount, residents
           </ul>
         )}
       </section>}
-
-      {typeCounts.length > 0 && (
-        <section className="fp-card fp-faculty-home-queue-breakdown" aria-label="Pending entries by type">
-          <h3 className="fp-section-title">Pending entries by type</h3>
-          <ul>
-            {typeCounts.map(({ label, count }) => (
-              <li key={label} className="fp-chip fp-chip--pending">{label}: {count}</li>
-            ))}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

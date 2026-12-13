@@ -43,6 +43,7 @@ export function CertificationsPage() {
     setCertificateOpen(true);
   }, {
     targetPath: "/certifications",
+    open: certificateOpen,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "certification",

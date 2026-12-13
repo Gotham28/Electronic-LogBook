@@ -28,7 +28,13 @@ import { FacultyDailyAttendanceSection, FacultyYearlyAttendanceSection } from ".
 
 const PsychiatryReviewPage = React.lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryReviewPage })));
 
-export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; embedded?: boolean }) {
+export type ResidentsEmbedProps = {
+  hideHeading?: boolean;
+  summaryAction?: React.ReactNode;
+  renderCardAction?: (mentee: any) => React.ReactNode;
+};
+
+export function ProfessorPortal({ activeTab, embedded, residentsProps }: { activeTab?: string; embedded?: boolean; residentsProps?: ResidentsEmbedProps }) {
   const currentUser = useCurrentUser();
   const hideUhid = isDemoMode();
   const { config, competencyLevels, procedures: deptProcedures, procedureFields,
@@ -370,6 +376,7 @@ export function ProfessorPortal({ activeTab, embedded }: { activeTab?: string; e
             facultyRole={data?.faculty?.role}
             mentees={mentees}
             setSelectedMentee={setSelectedMentee}
+            {...residentsProps}
           />
         </TabsContent>
 
