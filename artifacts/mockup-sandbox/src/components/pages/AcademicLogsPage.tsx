@@ -145,6 +145,7 @@ export function AcademicLogsPage({ categoryId }: { categoryId?: string } = {}) {
     if (relog) setForm((current) => ({ ...current, ...relog }));
   }, {
     targetPath: academicTargetPath,
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "academic",

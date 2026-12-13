@@ -22,6 +22,27 @@ export function psychiatrySectionIcon(section: string) {
   return FileText;
 }
 
+/** The project's own art (public/fresh/icon-<key>.png) for a Psychiatry section's (+) tile. */
+export function psychiatrySectionArt(section: string): string {
+  if (["short-cases", "long"].includes(section)) return "case";
+  if (["opd", "ward", "postings"].includes(section)) return "posting";
+  if (["cl", "emer", "proc", "comm"].includes(section)) return "procedure";
+  if (section === "psy" || section.startsWith("psy-")) return "residents";
+  if (section.startsWith("a_")) return "academic";
+  if (section === "thesis" || section === "research") return "thesis";
+  if (section === "ach") return "certificate";
+  return "sections";
+}
+
+// Clinical tiles in the (+) sheet: cases together, then logs, then services, then psychology.
+const SHEET_ORDER = ["short-cases", "long", "opd", "ward", "cl", "emer", "proc", "comm", "psy-intervention", "psy-assessment", "psy-month"];
+
+/** Sort key for the (+) sheet only; sections not listed keep their sidebar order. */
+export function psychiatrySheetRank(section: string): number {
+  const index = SHEET_ORDER.indexOf(section);
+  return index === -1 ? SHEET_ORDER.length : index;
+}
+
 export interface PsychiatryLogEntry {
   key: string;
   label: string;

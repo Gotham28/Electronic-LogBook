@@ -34,6 +34,7 @@ import { UnitChiefsPanel } from "@/components/pages/PsychiatryUnitChiefs";
 import { ReviewRatingFields } from "@/components/ReviewRatingFields";
 import { PsychiatryReport, reportDate, reportMonth, type ReportEntry } from "@/components/pages/PsychiatryReport";
 import { PSYCHIATRY_GROUPS, psychiatryGroupLinks, psychiatrySectionIcon, psychiatryShortLabel } from "@/lib/psychiatry-navigation";
+import { executePendingCreateReturn, readPendingCreateReturn, type PendingCreateReturn } from "@/lib/log-create-navigation";
 
 type Diagnosis = { code: string; title: string; uri: string };
 type StoredRow = Partial<PsychiatryDiagnosisRow> & { diagnosis: Diagnosis; additionalDiagnoses?: Diagnosis[] };
@@ -500,9 +501,14 @@ function initialValues(page: PsychiatryPage, entry?: Entry): PsychiatryValues {
   }));
 }
 
-function EntryForm({ section, page, entry, existing = [], onSaved }: { section: string; page: PsychiatryPage; entry?: Entry; existing?: Entry[]; onSaved: () => void }) {
+function EntryForm({ section, page, entry, existing = [], createReturn = null, onSaved }: { section: string; page: PsychiatryPage; entry?: Entry; existing?: Entry[]; createReturn?: PendingCreateReturn | null; onSaved: () => void }) {
   const user = useCurrentUser();
   const isMobile = useIsMobile();
+  const [, navigate] = useLocation();
+  const defaultCancelHref = entryLink(parentSection(section));
+  const [pendingCreateReturn] = useState<PendingCreateReturn | null>(() => (
+    isMobile && !entry ? createReturn : null
+  ));
   const [values, setValues] = useState(() => initialValues(page, entry));
   const [shownDiagnosisFields, setShownDiagnosisFields] = useState(() => longCaseAdditionalDiagnosisFields
     .filter(({ key }) => values[key]).map(({ key }) => key));
@@ -605,7 +611,22 @@ function EntryForm({ section, page, entry, existing = [], onSaved }: { section: 
     }
   }
 
-  const cancel = <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={entryLink(parentSection(section))}>Cancel</Link></Button>;
+  const cancel = isMobile && !entry && pendingCreateReturn ? (
+    <Button
+      type="button"
+      variant="outline"
+      className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist"
+      onClick={() => {
+        if (executePendingCreateReturn(pendingCreateReturn) === "skipped") {
+          navigate(defaultCancelHref);
+        }
+      }}
+    >
+      Cancel
+    </Button>
+  ) : (
+    <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={defaultCancelHref}>Cancel</Link></Button>
+  );
   const hasDiagnosisRows = page.monthly && page.monthly !== "signoff";
 
   return <FreshFormShell
@@ -1370,6 +1391,7 @@ function GroupPage({ groupId, records, data }: { groupId: string; records: Entry
 export function PsychiatryStudentPages() {
   const [location, navigate] = useLocation();
   const user = useCurrentUser();
+  const isMobile = useIsMobile();
   const studentId = user?.studentProfileId;
   const [bundle, setBundle] = useState<{ records: Entry[]; data: ResidentData } | null>(null);
   const [error, setError] = useState("");
@@ -1402,7 +1424,13 @@ export function PsychiatryStudentPages() {
   function content() {
     if (section === "home") return <Redirect to="/" replace />;
     if (!studentId) return <p role="alert" className="text-sm text-terracotta">An active resident profile is required.</p>;
-    if (section === "short-cases") return <PsychiatryShortCasesPage key={location} mode={action === "new" ? "add" : extra === "edit" ? "edit" : "list"} entryId={Number(action)} onSave={() => void refresh()} />;
+    if (section === "short-cases") {
+      const shortCasesMode = action === "new" ? "add" : extra === "edit" ? "edit" : "list";
+      const shortCasesCreateReturn = isMobile && action === "new" && !extra
+        ? readPendingCreateReturn("psychiatry-entry", `${SHORT_CASES_PATH}/new`)
+        : null;
+      return <PsychiatryShortCasesPage key={location} mode={shortCasesMode} entryId={Number(action)} createReturn={shortCasesCreateReturn} onSave={() => void refresh()} />;
+    }
     if (section === "postings") return <PostingsPage />;
     if (error) return <div className={box}><p role="alert" className="text-sm text-terracotta">{error}</p><Button className="mt-3" variant="outline" onClick={() => void refresh()}>Try again</Button></div>;
     if (!bundle) return <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>;
@@ -1413,7 +1441,12 @@ export function PsychiatryStudentPages() {
     const page = psychiatryPages[section];
     if (!Object.hasOwn(psychiatryPages, section) || !page) return <p role="alert" className="text-sm text-ink">This Psychiatry page was not found. <Link href={entryLink("home")} className="font-semibold text-forest underline">Go to Home</Link></p>;
     const list = records.filter((entry) => entry.section === section);
-    if (action === "new") return <EntryForm key={location} section={section} page={page} existing={list} onSaved={saved} />;
+    if (action === "new") {
+      const entryCreateReturn = isMobile && !extra
+        ? readPendingCreateReturn("psychiatry-entry", `${entryLink(section)}/new`)
+        : null;
+      return <EntryForm key={location} section={section} page={page} existing={list} createReturn={entryCreateReturn} onSaved={saved} />;
+    }
     if (action) {
       const record = list.find((entry) => entry.id === Number(action));
       if (!record && page.shared && /^\d+$/.test(action)) return <DepartmentSession key={location} section={section} id={Number(action)} page={page} />;

@@ -114,6 +114,7 @@ export function ConferencesPage() {
     setOpen(true);
   }, {
     targetPath: "/conferences",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "conference",

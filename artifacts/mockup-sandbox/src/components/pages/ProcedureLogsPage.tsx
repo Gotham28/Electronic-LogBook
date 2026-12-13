@@ -207,6 +207,7 @@ export function ProcedureLogsPage() {
     setOpen(true);
   }, {
     targetPath: "/procedures",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "procedure",

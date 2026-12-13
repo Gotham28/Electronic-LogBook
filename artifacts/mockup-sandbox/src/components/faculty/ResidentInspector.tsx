@@ -662,7 +662,12 @@ export function ResidentInspector({
                           badge={log.status ? renderLogStatusBadge(log.status) : <Badge variant="outline">Unknown status</Badge>}
                           fields={[
                             !hideUhid && [label("caseLog.caseId"), log.patientUhid || "—"],
-                            ["Patient Info", `${log.patientAge ?? ""} / ${log.patientGender ?? ""}`],
+                            log.patientAge?.trim() || log.patientGender?.trim()
+                              ? [
+                                  "Patient Info",
+                                  [log.patientAge?.trim(), log.patientGender?.trim()].filter(Boolean).join(" / "),
+                                ]
+                              : false,
                           ]}
                         >
                           <Button type="button" variant="outline" className="min-h-[44px] w-full text-xs" aria-expanded={expanded}
@@ -771,7 +776,11 @@ export function ResidentInspector({
                         badge={renderLogStatusBadge(log.status)}
                         fields={[
                           !hideUhid && ["Case No.", log.caseNumber],
-                          ["Patient Info", <span className="capitalize">{log.patientAge} / {log.patientSex}</span>],
+                          typeof log.patientAge === "string" && log.patientAge.trim() || typeof log.patientSex === "string" && log.patientSex.trim()
+                            ? ["Patient Info", <span className="capitalize">{[log.patientAge, log.patientSex]
+                                .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+                                .join(" / ")}</span>]
+                            : false,
                         ]}
                       />
                     ))}

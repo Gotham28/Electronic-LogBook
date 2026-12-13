@@ -19,6 +19,7 @@ import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
 import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const dateFields = [
@@ -78,6 +79,7 @@ export function MilestonesPage() {
     }
   }, {
     targetPath: "/milestones",
+    open: thesisOpen || certificateOpen,
     ready: Boolean(config) && !loading && !error,
     isActionEligible: (action) => isLogCreateEligible({
       action,
@@ -182,8 +184,30 @@ export function MilestonesPage() {
     } finally { setBusy(false); }
   }
   const guideName = (id: number | null) => faculty.find((person) => person.id === id)?.fullName || (id ? "Inactive faculty member" : "Not selected");
-  return <div className="space-y-6 pb-12">
-    <div><p className="page-eyebrow">Research and training</p><h2 className="page-title mt-1">{pageTitle}</h2>
+  const openCertificateEdit = (item: Certificate) => {
+    setEditId(item.id);
+    setMode(!item.certificateFileType && item.certificateUrl ? "link" : "file");
+    setCertificate({ title: item.title, provider: item.provider || "", issueDate: item.issueDate.split('T')[0], expiryDate: item.expiryDate.split('T')[0], certificateUrl: item.certificateUrl || "" });
+    setCertificateOpen(true);
+  };
+  const recordedCount = dateFields.filter(([key]) => Boolean(thesis?.[key])).length;
+  const certStatusLabel = (status: string | undefined) => status === "verified" ? "Verified" : status === "rejected" ? "Rejected" : "Pending review";
+  return <div className="fp-shared-page fp-milestones-page space-y-6 pb-12">
+    <CanopyExtension ownsTitle>
+      <div className="fp-pp-heading">
+        <img className="fp-pp-mochi" src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`} alt=""
+          onError={(event) => {
+            const image = event.currentTarget;
+            if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
+            else image.src = "/mochi/clipboard.png";
+          }} />
+        <div className="min-w-0 flex-1">
+          <h1 className="fp-greeting">{pageTitle}</h1>
+          <p className="fp-subtle">Record your research timeline and completed training.</p>
+        </div>
+      </div>
+    </CanopyExtension>
+    <div className="hidden md:block"><p className="page-eyebrow">Research and training</p><h2 className="page-title mt-1">{pageTitle}</h2>
       <p className="mt-2 text-sm text-helper">Record your research timeline and completed training.</p></div>
     {error && (
       <MochiFetchError
@@ -196,6 +220,63 @@ export function MilestonesPage() {
       />
     )}
     {loading ? <p role="status">Loading milestones…</p> : !error && <>
+      <div className="fp-pp-stack md:hidden">
+        <section className="fp-feature fp-pp-summary" aria-label="Thesis milestone tracker">
+          <p className="fp-pp-eyebrow">Thesis milestone tracker</p>
+          <p className="fp-pp-summary-title">{thesis?.thesisTitle || "No thesis recorded yet"}</p>
+          {thesis && <p className="fp-pp-summary-meta">Guide: {guideName(thesis.guideId)} · Co-guide: {guideName(thesis.coGuideId)}</p>}
+          <p className="fp-pp-summary-meta">{recordedCount} of {dateFields.length} milestones recorded</p>
+          <div className="fp-progress" role="progressbar" aria-label="Milestones recorded" aria-valuemin={0} aria-valuemax={dateFields.length} aria-valuenow={recordedCount}
+            style={{ "--fp-progress": `${(recordedCount / dateFields.length) * 100}%` } as React.CSSProperties} />
+          <button type="button" className="fp-btn fp-pp-add" onClick={openThesisEditor}>
+            <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" /> {thesis ? "Edit thesis" : "Add thesis"}
+          </button>
+        </section>
+        <section className="fp-card fp-pp-item" aria-label="Thesis milestones">
+          <ol className="fp-pp-timeline">
+            {dateFields.map(([key, label]) => {
+              const recorded = Boolean(thesis?.[key]);
+              return <li key={key} className="fp-pp-timeline-row" data-recorded={recorded}>
+                <span className="fp-pp-dot" aria-hidden="true" />
+                <span className="fp-pp-timeline-label">{label}</span>
+                <span className={recorded ? "fp-pp-timeline-date" : "fp-pp-timeline-date fp-pp-muted"}>{recorded ? formatLogbookDate(thesis![key]!) : "Not recorded"}</span>
+              </li>;
+            })}
+          </ol>
+        </section>
+        <div className="fp-pp-section-head">
+          <h2 className="fp-section-title">Certifications</h2>
+          <button type="button" className="fp-btn fp-pp-small" onClick={openCertificateEditor}>
+            <PlusCircle className="mr-1.5 h-4 w-4" aria-hidden="true" /> Add certificate
+          </button>
+        </div>
+        {!certificates.length ? <p className="fp-card fp-pp-item fp-subtle">No certificates recorded yet.</p> : <ul className="fp-pp-list" aria-label="Certifications">
+          {certificates.map((item) => <li key={item.id} className="fp-card fp-pp-item">
+            <div className="fp-pp-item-head">
+              <h3 className="fp-pp-item-title">{item.title}</h3>
+              <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClasses((item as any).status)}`}>
+                {certStatusLabel((item as any).status)}
+              </span>
+            </div>
+            <p className="fp-pp-item-meta">{item.provider || "Not recorded"}</p>
+            <p className="fp-pp-item-meta">{formatLogbookDate(item.issueDate)} – {formatLogbookDate(item.expiryDate)}</p>
+            {(item as any).facultyRemarks && <p className="fp-pp-item-remark">{(item as any).facultyRemarks}</p>}
+            <div className="fp-pp-item-actions">
+              {item.certificateFileType
+                ? <button type="button" className="fp-pp-link" onClick={() => viewFile(item.id)}>View certificate ↗</button>
+                : item.certificateUrl
+                  ? <a href={item.certificateUrl} target="_blank" rel="noopener noreferrer" className="fp-pp-link">View certificate ↗</a>
+                  : <span className="fp-pp-muted">No file attached</span>}
+              {(item as any).status === "pending" && (
+                <button type="button" className="fp-icon-btn" aria-label={`Edit certificate ${item.title}`} onClick={() => openCertificateEdit(item)}>
+                  <Edit3 size={18} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </li>)}
+        </ul>}
+      </div>
+      <div className="hidden space-y-6 md:block">
       <Card className="overflow-hidden border-card-edge bg-card">
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
           <div><p className="page-eyebrow">Thesis milestone tracker</p>
@@ -238,12 +319,7 @@ export function MilestonesPage() {
               </TableCell>
               <TableCell className="text-right">
                 {(item as any).status === "pending" && (
-                  <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {
-                    setEditId(item.id);
-                    setMode(!item.certificateFileType && item.certificateUrl ? "link" : "file");
-                    setCertificate({ title: item.title, provider: item.provider || "", issueDate: item.issueDate.split('T')[0], expiryDate: item.expiryDate.split('T')[0], certificateUrl: item.certificateUrl || "" });
-                    setCertificateOpen(true);
-                  }}>
+                  <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => openCertificateEdit(item)}>
                     <Edit3 className="h-4 w-4" />
                   </Button>
                 )}
@@ -252,6 +328,7 @@ export function MilestonesPage() {
           </Table>}
         </CardContent>
       </Card>
+      </div>
     </>}
     <Dialog open={thesisOpen} onOpenChange={(open) => { if (!busy) setThesisOpen(open); }}>
       <DialogContent data-mobile-form={isMobile || undefined} onInteractOutside={(event) => event.preventDefault()} className="fp-form-dialog fp-form-entry max-h-[90vh] overflow-y-auto bg-white sm:max-w-2xl">

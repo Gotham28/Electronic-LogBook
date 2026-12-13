@@ -17,6 +17,7 @@ import { localDateValue } from "@/lib/quarterly-appraisal";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { executePendingCreateReturn, readPendingCreateReturn, type PendingCreateReturn } from "@/lib/log-create-navigation";
 
 export const SHORT_CASES_PATH = "/psychiatry/short-cases";
 
@@ -147,9 +148,12 @@ function formFor(entry?: CaseEntry): Form {
   };
 }
 
-function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: CaseEntry; studentId: number; departmentId: number; onSave: () => void }) {
+function ShortCaseForm({ entry, studentId, departmentId, createReturn = null, onSave }: { entry?: CaseEntry; studentId: number; departmentId: number; createReturn?: PendingCreateReturn | null; onSave: () => void }) {
   const [, navigate] = useLocation();
   const isMobile = useIsMobile();
+  const [pendingCreateReturn] = useState<PendingCreateReturn | null>(() => (
+    isMobile && !entry ? createReturn : null
+  ));
   const [form, setForm] = useState(() => formFor(entry));
   const [faculty, setFaculty] = useState<Array<{ id: number; name?: string; fullName?: string }> | null>(null);
   const [error, setError] = useState("");
@@ -209,7 +213,22 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
     }
   }
 
-  const cancel = <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>;
+  const cancel = isMobile && !entry && pendingCreateReturn ? (
+    <Button
+      type="button"
+      variant="outline"
+      className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist"
+      onClick={() => {
+        if (executePendingCreateReturn(pendingCreateReturn) === "skipped") {
+          navigate(SHORT_CASES_PATH);
+        }
+      }}
+    >
+      Cancel
+    </Button>
+  ) : (
+    <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>
+  );
 
   return <FreshFormShell
     mobile={isMobile}
@@ -300,8 +319,9 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
   </FreshFormShell>;
 }
 
-export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { mode?: "list" | "add" | "edit"; entryId?: number; onSave: () => void }) {
+export function PsychiatryShortCasesPage({ mode = "list", entryId, createReturn, onSave }: { mode?: "list" | "add" | "edit"; entryId?: number; createReturn?: PendingCreateReturn | null; onSave: () => void }) {
   const user = useCurrentUser();
+  const isMobile = useIsMobile();
   const studentId = user?.studentProfileId;
   const departmentId = user?.departmentId;
   const [entries, setEntries] = useState<CaseEntry[] | null>(null);
@@ -327,8 +347,11 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
 
   if (!studentId || !departmentId || user?.isDemoMode) return <p role="alert" className="text-terracotta">An active resident account is required.</p>;
   const entry = entries?.find((row) => row.id === entryId);
+  const resolvedCreateReturn = mode === "add" && isMobile
+    ? (createReturn !== undefined ? createReturn : readPendingCreateReturn("psychiatry-entry", `${SHORT_CASES_PATH}/new`))
+    : null;
   return <section className="text-ink">
-    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} onSave={onSave} /> : error ? <div className="space-y-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4"><p role="alert" className="text-sm text-terracotta">{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load()}>Retry</Button></div> : mode === "edit" ? (
+    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} createReturn={resolvedCreateReturn} onSave={onSave} /> : error ? <div className="space-y-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4"><p role="alert" className="text-sm text-terracotta">{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load()}>Retry</Button></div> : mode === "edit" ? (
       entries === null ? <p role="status" className="text-sm text-helper">Loading short case…</p> : entry ?
         <ShortCaseForm key={entry.id} entry={entry} studentId={studentId} departmentId={departmentId} onSave={onSave} /> :
         <p role="alert" className="text-sm text-ink">This short case is unavailable for editing. <Link className="font-semibold text-forest underline" href={SHORT_CASES_PATH}>Return to Short cases</Link></p>

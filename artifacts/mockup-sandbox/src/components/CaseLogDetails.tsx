@@ -29,15 +29,26 @@ export type CaseLogDetailRecord = {
   customFields?: Record<string, string> | null;
 };
 
+const SHORT_LABELS = new Set(["Date", "Attempt", "Category", "Sample category", "Patient age", "Patient gender", "UHID", "Status", "Faculty grade", "Reviewed at"]);
+
+function isBlank(value?: string | number | null) {
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+}
+
 function DetailField({ label, value }: { label: string; value?: string | number | null }) {
+  const blank = isBlank(value);
   return (
-    <div className="min-w-0">
+    <div className="cld-field min-w-0" data-empty={blank ? "true" : "false"} data-wide={SHORT_LABELS.has(label) ? "false" : "true"}>
       <dt className="text-[11px] font-semibold uppercase tracking-wide text-helper">{label}</dt>
       <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
         {value === null || value === undefined || value === "" ? <span className="text-helper">Not recorded</span> : value}
       </dd>
     </div>
   );
+}
+
+function EmptySectionNote() {
+  return <p className="cld-empty-note md:hidden">Nothing recorded in this section</p>;
 }
 
 export function CaseLogDetails({
@@ -57,8 +68,8 @@ export function CaseLogDetails({
 }) {
   const shortCase = isPsychiatryShortCase(caseLog);
   return (
-    <div className="space-y-4 rounded-xl border border-line-soft bg-white p-4 sm:p-5">
-      <section aria-labelledby="case-context-heading">
+    <div className="cld space-y-4 rounded-xl border border-line-soft bg-white p-4 sm:p-5">
+      <section className="cld-section" aria-labelledby="case-context-heading">
         <h4 id="case-context-heading" className="mb-3 text-xs font-bold uppercase tracking-wide text-forest">Case and patient context</h4>
         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <DetailField label="Date" value={formatLogbookDate(caseLog.date)} />
@@ -68,8 +79,9 @@ export function CaseLogDetails({
           <DetailField label="Patient gender" value={caseLog.patientGender} />
           {!hideUhid && !shortCase && <DetailField label="UHID" value={caseLog.patientUhid} />}
         </dl>
+        <EmptySectionNote />
       </section>
-      {shortCase ? <section aria-label="Short-case details">
+      {shortCase ? <section className="cld-section" aria-label="Short-case details">
         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <DetailField label="Seen in" value={caseLog.customFields?.psychiatrySeenIn} />
           <DetailField label="Diagnosis" value={caseLog.diagnosisFinal} />
@@ -80,24 +92,27 @@ export function CaseLogDetails({
           <DetailField label="Referred from" value={caseLog.customFields?.psychiatryReferredFrom} />
           <DetailField label="Learning point" value={caseLog.learningPoints} />
         </dl>
+        <EmptySectionNote />
       </section> : microbiologyCaseFields ? (
-        <section aria-labelledby="case-microbiology-heading">
+        <section className="cld-section" aria-labelledby="case-microbiology-heading">
           <h4 id="case-microbiology-heading" className="mb-3 text-xs font-bold uppercase tracking-wide text-forest">Laboratory and diagnostic details</h4>
           <dl className="grid grid-cols-1 gap-4">
             <DetailField label="Provisional diagnosis" value={caseLog.diagnosisProvisional || caseLog.diagnosisFinal} />
             <DetailField label="Sample processing in lab" value={caseLog.investigations || caseLog.managementPlan} />
           </dl>
+          <EmptySectionNote />
         </section>
       ) : (
         <>
           {medicalSummaryCaseFields && (
-            <section aria-label="Medical Summary">
+            <section className="cld-section" aria-label="Medical Summary">
               <dl>
                 <DetailField label="Medical Summary" value={getCaseMedicalSummary(caseLog)} />
               </dl>
+              <EmptySectionNote />
             </section>
           )}
-          <section aria-labelledby="case-clinical-heading">
+          <section className="cld-section" aria-labelledby="case-clinical-heading">
             <h4 id="case-clinical-heading" className="mb-3 text-xs font-bold uppercase tracking-wide text-forest">Clinical details</h4>
             <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {!medicalSummaryCaseFields && <DetailField label="Chief complaints" value={caseLog.chiefComplaints} />}
@@ -111,12 +126,13 @@ export function CaseLogDetails({
               <DetailField label="Outcome" value={caseLog.outcome} />
               <DetailField label="Learning points" value={caseLog.learningPoints} />
             </dl>
+            <EmptySectionNote />
           </section>
         </>
       )}
       {!shortCase && <LogCustomFieldValues fields={customFieldDefinitions} values={caseLog.customFields} />}
       {showReview && (caseLog.status !== "pending" || caseLog.facultyRemarks || caseLog.facultyGrade || caseLog.reviewedAt) && (
-        <section aria-labelledby="case-review-heading" className="border-t border-line-soft pt-4">
+        <section aria-labelledby="case-review-heading" className="cld-section border-t border-line-soft pt-4">
           <h4 id="case-review-heading" className="mb-3 text-xs font-bold uppercase tracking-wide text-forest">Faculty review</h4>
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DetailField label="Status" value={caseLog.status} />
@@ -124,6 +140,7 @@ export function CaseLogDetails({
             <DetailField label="Faculty remarks" value={caseLog.facultyRemarks} />
             <DetailField label="Reviewed at" value={caseLog.reviewedAt ? new Date(caseLog.reviewedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : null} />
           </dl>
+          <EmptySectionNote />
         </section>
       )}
     </div>

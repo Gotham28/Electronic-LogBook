@@ -1,4 +1,27 @@
 @media screen and (max-width: 767px) {
+  /* The Mochi workspace owns its phone header and collapses its canopy space. */
+  html body [data-slot="sidebar-inset"]:has(> main > .fp-mochi) > header.canopy-bar {
+    display: none;
+  }
+
+  /* The demo control floats in front at the right screen edge and reserves no space. */
+  body:has(.demo-controls-bubble) .demo-controls-bubble {
+    right: 0.25rem;
+    top: 40%;
+    width: 46px;
+    height: 56px;
+  }
+
+  body:has(.demo-controls-bubble) .demo-controls-bubble img {
+    width: 32px;
+    height: 32px;
+  }
+
+  /* Leave room for the separate floating Mochi launcher at the end of lists. */
+  body:has(button[data-tour="arogya-launcher"]) main[data-demo-page] {
+    padding-bottom: calc(9rem + env(safe-area-inset-bottom)) !important;
+  }
+
   .mobile-nav-mochi .mochi-nav-image.mochi-animation { overflow: hidden; width: 30px; height: 30px; }
   .fp-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; padding: 0 0.25rem 0.5rem; }
   .fp-add-tile {
@@ -7,6 +30,8 @@
     color: var(--fp-ink); font-family: var(--fp-font); text-align: center;
   }
   .fp-add-icon { position: relative; overflow: hidden; background: #fff; box-shadow: var(--fp-card-shadow); }
+  /* Project art stands alone: no badge background or shadow. */
+  .fp-add-icon:has(img:not([style*="none"])) { background: transparent; box-shadow: none; border: 0; }
   .fp-add-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   html body [data-slot="sidebar-inset"] > header.canopy-bar {
     background: transparent;
@@ -35,23 +60,49 @@
       linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 6px / 20px 2px no-repeat,
       linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 12px / 20px 2px no-repeat;
   }
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar,
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .mobile-shell-title,
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .mobile-shell-title + p,
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar .canopy-eyebrow,
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-slot="sidebar-trigger"],
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-demo-sidebar-trigger],
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-tour-id="notifications"],
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-tour-id="print-logbook"] {
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar .mobile-shell-title,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar .mobile-shell-title + p,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar .canopy-eyebrow,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar [data-slot="sidebar-trigger"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar [data-demo-sidebar-trigger],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar [data-tour-id="notifications"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar [data-tour-id="print-logbook"] {
     color: var(--gothos-bg);
   }
-  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting)) > header.canopy-bar [data-demo-sidebar-trigger]::before {
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-home-hero, .fp-greeting, .fp-review-pending-pill)) > header.canopy-bar [data-demo-sidebar-trigger]::before {
     background: linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 0 / 20px 2px no-repeat,
       linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 6px / 20px 2px no-repeat,
       linear-gradient(var(--gothos-bg), var(--gothos-bg)) 0 12px / 20px 2px no-repeat;
   }
+  /* Light canopies (Logbook, Postings, Milestones) contain .fp-greeting but sit on a light page: keep forest icons. */
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar,
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar [data-slot="sidebar-trigger"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar [data-demo-sidebar-trigger],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar [data-tour-id="notifications"],
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar [data-tour-id="print-logbook"] {
+    color: var(--gothos-forest);
+    opacity: 1;
+  }
+  html body [data-slot="sidebar-inset"]:has(.canopy-body :is(.fp-logbook-canopy, .fp-pp-heading)) > header.canopy-bar [data-demo-sidebar-trigger]::before {
+    background: linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 0 / 20px 2px no-repeat,
+      linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 6px / 20px 2px no-repeat,
+      linear-gradient(var(--gothos-forest), var(--gothos-forest)) 0 12px / 20px 2px no-repeat;
+  }
   html body [data-slot="sidebar-inset"] > header.canopy-bar [data-tour-id="notifications"] span {
     --tw-ring-color: var(--gothos-bg);
+  }
+  /* No page title text in the phone top bar; kept for screen readers. */
+  html body [data-slot="sidebar-inset"] > header.canopy-bar .canopy-collapsible-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
   .canopy-body:not(:has(.px-4 > *)) { display: none; }
 }

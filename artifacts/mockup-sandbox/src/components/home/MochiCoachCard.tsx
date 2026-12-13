@@ -7,14 +7,19 @@ import { pickNextStep } from "@/lib/next-step";
 import { decideMochiCelebrate } from "@/lib/mochi-animation";
 import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { MochiAnimation } from "@/components/arogya/MochiAnimation";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 type ProgressGap = { label: string; verified: number; target: number };
 type GapsState = { gaps: ProgressGap[] } | { error: string } | null;
 
 export function MochiCoachCard({ completion, gaps, onRetry }: { completion: number | null; gaps: GapsState; onRetry: () => void }) {
+  const isMobile = useIsMobile();
   const error = gaps && "error" in gaps ? gaps.error : null;
-  const nextStep = gaps && "gaps" in gaps ? pickNextStep(gaps.gaps) : null;
-  const decision = React.useMemo(() => {
+  const successfulGaps = gaps && "gaps" in gaps ? gaps.gaps : null;
+  const nextStep = successfulGaps ? pickNextStep(successfulGaps) : null;
+  const [celebrateLabel, setCelebrateLabel] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!isMobile || !successfulGaps) return;
     const pointedKey = "mochi-coach-pointed";
     let pointedLabel: string | null = null;
     const celebrated = new Set<string>();
@@ -26,25 +31,22 @@ export function MochiCoachCard({ completion, gaps, onRetry }: { completion: numb
         if (window.localStorage.getItem(`mochi-celebrated:${pointedLabel}`) === "1") celebrated.add(pointedLabel);
       } catch { /* Storage is optional. */ }
     }
-    return decideMochiCelebrate(gaps && "gaps" in gaps ? gaps.gaps : null, pointedLabel, celebrated);
-  }, [gaps]);
-  const celebrateLabel = decision.celebrateLabel;
-  React.useEffect(() => {
-    if (!gaps || "error" in gaps) return;
+    const decision = decideMochiCelebrate(successfulGaps, pointedLabel, celebrated);
+    if (decision.celebrateLabel) setCelebrateLabel(decision.celebrateLabel);
     try {
-      if (celebrateLabel) window.localStorage.setItem(`mochi-celebrated:${celebrateLabel}`, "1");
+      if (decision.celebrateLabel) window.localStorage.setItem(`mochi-celebrated:${decision.celebrateLabel}`, "1");
       const currentLabel = decision.nextPointed;
       if (currentLabel) window.localStorage.setItem("mochi-coach-pointed", currentLabel);
       else window.localStorage.removeItem("mochi-coach-pointed");
     } catch { /* Storage is optional. */ }
-  }, [gaps, decision, celebrateLabel]);
+  }, [successfulGaps, isMobile]);
   const pose = !gaps || nextStep ? "clipboard" : "celebrate";
   const base = import.meta.env.BASE_URL;
   return (
     <section className="fp-feature fp-home-coach md:hidden" aria-label="Mochi coaching">
       {error === null && (
-          decision.celebrate || pose === "clipboard" ? (
-          <MochiAnimation clip={decision.celebrate ? "celebrate" : "clipboard"} still={`${base}fresh/mochi-${decision.celebrate ? "celebrate" : "clipboard"}.png`} fallback={`${base}mochi/${decision.celebrate ? "celebrate" : "clipboard"}.png`} play={decision.celebrate ? `celebrate:${celebrateLabel}` : true} className="fp-home-coach-mochi" />
+          celebrateLabel || pose === "clipboard" ? (
+          <MochiAnimation clip={celebrateLabel ? "celebrate" : "clipboard"} still={`${base}fresh/mochi-${celebrateLabel ? "celebrate" : "clipboard"}.png`} fallback={`${base}mochi/${celebrateLabel ? "celebrate" : "clipboard"}.png`} play={celebrateLabel ? `celebrate:${celebrateLabel}` : true} className="fp-home-coach-mochi" />
         ) : (
           <img
             key={pose}

@@ -219,8 +219,18 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-    background: var(--fp-lime-pill);
+    background: transparent;
     border-radius: inherit;
+  }
+
+  /* Project art stands alone: drop the badge background and shadow when the art loaded. */
+  .fp-logbook-category-icon:has(img:not([hidden])) {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fp-logbook-category-icon:has(img:not([hidden])) svg {
+    visibility: hidden;
   }
 
   .fp-logbook-category-icon img[hidden] {

@@ -1,5 +1,11 @@
 @media screen and (max-width: 767px) {
-  .fp-hod-members,
+  /* Members sits directly on the page background: no panel behind the pill and cards. */
+  .fp-hod-members {
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    padding: 0;
+  }
+
   .fp-hod-department,
   .mobile-portal:has(> .fp-hod-home-feature) {
     background: var(--fp-page-gradient);
@@ -105,6 +111,12 @@
     position: absolute;
   }
 
+  /* Project art stands alone: no badge background or shadow. */
+  .fp-hod-illustration:has(> img:not([hidden])) {
+    background: transparent;
+    box-shadow: none;
+  }
+
   .fp-hod-illustration > img:not([hidden]) + svg {
     visibility: hidden;
   }
@@ -146,6 +158,145 @@
 
   .fp-hod-primary:hover {
     background: var(--fp-forest-a);
+  }
+
+  .fp-hod-members > nav.fp-hod-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--gothos-line-soft);
+    border-radius: 9999px;
+    background: #fff;
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  .fp-hod-members > nav.fp-hod-seg a {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    color: var(--fp-ink);
+    font-size: 0.875rem;
+    font-weight: 700;
+  }
+
+  .fp-hod-members > nav.fp-hod-seg a[aria-current="page"] {
+    background: var(--fp-forest-a);
+    color: #fff;
+  }
+
+  .fp-hod-members > nav.fp-hod-seg a:focus-visible {
+    outline: 2px solid var(--fp-forest-a);
+    outline-offset: 2px;
+  }
+
+  .fp-hod-seg-count {
+    min-width: 1.25rem;
+    padding: 0 0.375rem;
+    border-radius: 9999px;
+    background: #f6c978;
+    color: #5a3a05;
+    font-size: 0.75rem;
+    font-weight: 800;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+
+  .fp-hod-flist,
+  .fp-hod-plist {
+    display: grid;
+    gap: 0.875rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .fp-hod-fcard {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem 1.125rem;
+    border-radius: 24px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgb(18 61 43 / 8%);
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+  }
+
+  .fp-hod-status {
+    margin-top: 0.375rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    background: #e3f1e7;
+    color: var(--fp-forest-b);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .fp-hod-status:not([data-status="approved"]) {
+    background: #eceeed;
+    color: var(--fp-muted);
+  }
+
+  .fp-hod-fcard .fp-fr-card-head .fp-hod-menu-btn {
+    margin-block: -0.375rem;
+    margin-inline-end: -0.5rem;
+    align-self: flex-start;
+  }
+
+  .fp-hod-menu-btn {
+    display: grid;
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--fp-muted);
+  }
+
+  .fp-hod-menu-btn:focus-visible {
+    outline: 2px solid var(--fp-forest-a);
+    outline-offset: 2px;
+  }
+
+  .fp-hod-pending-actions {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 0.625rem;
+  }
+
+  .fp-hod-pending-actions button {
+    min-height: 48px;
+    border-radius: 9999px;
+    font-family: var(--fp-font);
+    font-size: 0.9375rem;
+    font-weight: 800;
+  }
+
+  .fp-hod-reject {
+    border: 1.5px solid var(--fp-forest-a);
+    background: #fff;
+    color: var(--fp-forest-a);
+  }
+
+  .fp-hod-approve {
+    border: 0;
+    background: var(--fp-forest-a);
+    color: #fff;
+  }
+
+  .fp-hod-pending-actions button:focus-visible {
+    outline: 2px solid var(--fp-forest-a);
+    outline-offset: 2px;
+  }
+
+  .fp-hod-sub-heading {
+    color: var(--fp-muted);
+    font-size: 0.875rem;
+    font-weight: 800;
   }
 
   .fp-hod-members .fp-hod-person-card,

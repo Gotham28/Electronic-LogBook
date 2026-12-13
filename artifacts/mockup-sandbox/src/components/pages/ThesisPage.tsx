@@ -60,6 +60,7 @@ export function ThesisPageView({ hiddenMilestones, mochiWrite = false }: { hidde
   }, [thesis]);
   useLogCreateIntent(["thesis"], openThesisEditor, {
     targetPath: "/thesis",
+    open: thesisOpen,
     ready: Boolean(config) && !loading && !error,
     eligible: isLogCreateEligible({
       action: "thesis",

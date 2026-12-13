@@ -69,6 +69,92 @@ function ReviewTypeIcon({ logType }: { logType: string }) {
   );
 }
 
+function DesktopBatchVerifyBar({
+  reviews,
+  evaluatedLogs,
+  policy,
+  isSubmitting,
+  onBatchVerified,
+}: {
+  reviews: any[];
+  evaluatedLogs: Record<string, any>;
+  policy: { enrolled: boolean; roles?: string[] } | undefined;
+  isSubmitting: boolean;
+  onBatchVerified?: () => void | Promise<void>;
+}) {
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [batchBusy, setBatchBusy] = React.useState(false);
+  // Entries verified in bulk this session, hidden from the routine count until the parent reloads.
+  const [batchDone, setBatchDone] = React.useState<ReadonlySet<string>>(new Set());
+  const routineItems = routineBatch(
+    reviews.filter((item) => !batchDone.has(String(item?.id))),
+    { evaluatedIds: new Set(Object.keys(evaluatedLogs)), policy },
+  );
+  if (routineItems.length === 0) return null;
+
+  const runBatchVerify = async () => {
+    if (batchBusy || routineItems.length === 0) return;
+    const sent = routineItems;
+    setBatchBusy(true);
+    try {
+      const outcome = summarizeBatchResponse(await apiPost("/api/logs/batch-verify", batchVerifyBody(sent)));
+      if (!outcome) {
+        toast.error("Could not confirm the batch result. Reload the queue to check.");
+        return;
+      }
+      const sentKeys = new Set(sent.map((entry) => `${entry.logType}:${entry.logId}`));
+      setBatchDone((prev) => new Set([...prev, ...reviews
+        .filter((item) => sentKeys.has(`${item?.logType}:${Number(item?.dbId)}`)).map((item) => String(item.id))]));
+      toast.success(outcome.needIndividual > 0
+        ? `Verified ${outcome.verified}. ${outcome.needIndividual} need individual review.`
+        : `Verified ${outcome.verified}`);
+      await onBatchVerified?.();
+    } catch (err) {
+      // Status code only (no row data) and a visible error, never a made-up count.
+      const status = err instanceof ApiError ? err.status : undefined;
+      console.error("Batch verify failed", status);
+      toast.error(status === 403 || status === 404
+        ? "Some entries are no longer yours to verify. Nothing was changed. Reload the queue."
+        : err instanceof Error && err.message ? err.message : "Batch verify failed. Nothing was changed.");
+    } finally {
+      setBatchBusy(false);
+      setConfirmOpen(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="fp-review-bulk flex justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={batchBusy || isSubmitting}
+          onClick={() => setConfirmOpen(true)}
+          className="fp-btn min-h-[44px] border-line text-forest text-xs font-semibold gap-1"
+        >
+          <CheckCircle2 className="h-4 w-4" /> Verify all routine ({routineItems.length})
+        </Button>
+      </div>
+      <AlertDialog open={confirmOpen} onOpenChange={(open) => { if (!batchBusy) setConfirmOpen(open); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Verify {routineItems.length} routine {routineItems.length === 1 ? "entry" : "entries"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Each entry is verified without remarks or grades. Procedures that need a role confirmation are left for individual review.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={batchBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={batchBusy} onClick={(e) => { e.preventDefault(); void runBatchVerify(); }}>
+              {batchBusy ? "Verifying..." : `Verify ${routineItems.length}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 export function FacultyReviewQueue({
   reviews,
   currentIndex,
@@ -131,78 +217,10 @@ export function FacultyReviewQueue({
     ? [...new Set((currentItem.reviewFlags as unknown[]).filter((flag): flag is string =>
       typeof flag === "string" && Object.prototype.hasOwnProperty.call(PROFESSOR_REVIEW_FLAG_LABELS, flag)))]
     : [];
-  const [confirmOpen, setConfirmOpen] = React.useState(false);
-  const [batchBusy, setBatchBusy] = React.useState(false);
-  // Entries verified in bulk this session, hidden from the routine count until the parent reloads.
-  const [batchDone, setBatchDone] = React.useState<ReadonlySet<string>>(new Set());
-  const routineItems = routineBatch(
-    reviews.filter((item) => !batchDone.has(String(item?.id))),
-    { evaluatedIds: new Set(Object.keys(evaluatedLogs)), policy },
-  );
-  const runBatchVerify = async () => {
-    if (batchBusy || routineItems.length === 0) return;
-    const sent = routineItems;
-    setBatchBusy(true);
-    try {
-      const outcome = summarizeBatchResponse(await apiPost("/api/logs/batch-verify", batchVerifyBody(sent)));
-      if (!outcome) {
-        toast.error("Could not confirm the batch result. Reload the queue to check.");
-        return;
-      }
-      const sentKeys = new Set(sent.map((entry) => `${entry.logType}:${entry.logId}`));
-      setBatchDone((prev) => new Set([...prev, ...reviews
-        .filter((item) => sentKeys.has(`${item?.logType}:${Number(item?.dbId)}`)).map((item) => String(item.id))]));
-      toast.success(outcome.needIndividual > 0
-        ? `Verified ${outcome.verified}. ${outcome.needIndividual} need individual review.`
-        : `Verified ${outcome.verified}`);
-      await onBatchVerified?.();
-    } catch (err) {
-      // Status code only (no row data) and a visible error, never a made-up count.
-      const status = err instanceof ApiError ? err.status : undefined;
-      console.error("Batch verify failed", status);
-      toast.error(status === 403 || status === 404
-        ? "Some entries are no longer yours to verify. Nothing was changed. Reload the queue."
-        : err instanceof Error && err.message ? err.message : "Batch verify failed. Nothing was changed.");
-    } finally {
-      setBatchBusy(false);
-      setConfirmOpen(false);
-    }
-  };
-  const batchVerifyBar = routineItems.length > 0 && (
-    <>
-      <div className="fp-review-bulk flex justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={batchBusy || isSubmitting}
-          onClick={() => setConfirmOpen(true)}
-          className="fp-btn min-h-[44px] border-line text-forest text-xs font-semibold gap-1"
-        >
-          <CheckCircle2 className="h-4 w-4" /> Verify all routine ({routineItems.length})
-        </Button>
-      </div>
-      <AlertDialog open={confirmOpen} onOpenChange={(open) => { if (!batchBusy) setConfirmOpen(open); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Verify {routineItems.length} routine {routineItems.length === 1 ? "entry" : "entries"}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Each entry is verified without remarks or grades. Procedures that need a role confirmation are left for individual review.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={batchBusy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={batchBusy} onClick={(e) => { e.preventDefault(); void runBatchVerify(); }}>
-              {batchBusy ? "Verifying..." : `Verify ${routineItems.length}`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
-  );
   const pendingCount = Math.max(0, reviews.length - Object.keys(evaluatedLogs).length);
   const pendingExtension = (
     <CanopyExtension>
-      <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white">
+      <div className="fp-review-pending-pill inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white">
         <span className="h-2 w-2 rounded-full bg-canopy-terracotta" aria-hidden="true" />
         {pendingCount} pending
       </div>
@@ -371,7 +389,6 @@ export function FacultyReviewQueue({
     return (
       <div className="fp-faculty-review fp-review-content">
         {pendingExtension}
-        {batchVerifyBar}
         <ul className="fp-review-list" role="list" aria-label="Pending review queue">
           {reviews.map((item, index) => (
             <li key={item.id}>
@@ -430,6 +447,16 @@ export function FacultyReviewQueue({
                 <span>{formatLogbookDate(currentItem.date)}</span>
               </p>
             </div>
+            {(() => {
+              const saved = evaluatedLogs[currentItem.id]?.status;
+              const verified = saved === "verified";
+              const returned = saved === "rejected";
+              return (
+                <span className={`fp-chip fp-review-entry-status ${verified ? "fp-chip--verified" : returned ? "fp-chip--returned" : "fp-chip--pending"}`}>
+                  {verified ? "Verified" : returned ? "Returned" : "Pending"}
+                </span>
+              );
+            })()}
           </div>
 
           {reviewFlags}
@@ -439,25 +466,26 @@ export function FacultyReviewQueue({
           <div data-tour="review-fast-evaluation" className={`fp-card fp-review-evaluation space-y-4 ${psychiatryWorkspace ? "scroll-mb-28 [&_textarea]:scroll-mb-28" : ""}`}>
             {evaluationFields}
           </div>
-        </div>
 
-        <div className="fp-review-actions">
-          <Button
-            onClick={handleReject}
-            disabled={isSubmitting}
-            variant="outline"
-            className="fp-btn fp-btn--ghost gap-1"
-          >
-            <XCircle className="h-4 w-4" /> Return
-          </Button>
-          <Button
-            onClick={handleApprove}
-            disabled={isSubmitting}
-            data-tour="review-approve"
-            className="fp-btn gap-1"
-          >
-            <CheckCircle2 className="h-4 w-4" /> Verify
-          </Button>
+          {/* Inside the entry region so the sticky bar can never overlap the queue list above it. */}
+          <div className="fp-review-actionbar">
+            <Button
+              onClick={handleReject}
+              disabled={isSubmitting}
+              variant="outline"
+              className="fp-btn fp-btn--ghost gap-1"
+            >
+              <XCircle className="h-4 w-4" /> Return
+            </Button>
+            <Button
+              onClick={handleApprove}
+              disabled={isSubmitting}
+              data-tour="review-approve"
+              className="fp-btn gap-1"
+            >
+              <CheckCircle2 className="h-4 w-4" /> Verify
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -465,7 +493,13 @@ export function FacultyReviewQueue({
 
   return (
     <div className="space-y-4">
-    {batchVerifyBar}
+    <DesktopBatchVerifyBar
+      reviews={reviews}
+      evaluatedLogs={evaluatedLogs}
+      policy={policy}
+      isSubmitting={isSubmitting}
+      onBatchVerified={onBatchVerified}
+    />
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Submission Detail View */}
       <div className="lg:col-span-2 space-y-4">

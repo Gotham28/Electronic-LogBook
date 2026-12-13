@@ -7,6 +7,8 @@ import { getCurrentUser } from "@/lib/session";
 export const CREATE_INTENT_PARAM = "create";
 export const LOG_CREATE_INTENT_EVENT = "elogbook:log-create-intent";
 const CREATE_INTENT_STATE_KEY = "__elogbookCreateIntentScope";
+const CREATE_RETURN_STATE_KEY = "__elogbookCreateReturn";
+let nextCreateReturnToken = 0;
 
 export type LogCreateActionId =
   | "case"
@@ -133,16 +135,87 @@ function withoutCreateIntentMeta(state: unknown): unknown {
   return Object.keys(rest).length > 0 ? rest : null;
 }
 
-export function attachCreateIntentScopeToHistory(action: LogCreateActionId, scope: LogCreateScope): void {
+export const LEGACY_LOG_LIST_PATHS: readonly string[] = [
+  "/cases",
+  "/procedures",
+  "/clinical-works",
+  "/academics",
+  "/conferences",
+  "/postings",
+  "/awards",
+  "/certifications",
+  "/thesis",
+  "/milestones",
+];
+
+/** The phone Logbook tab: where closing a form lands instead of an old list page. */
+export const LOG_RETURN_FALLBACK_PATH = "/logbook";
+
+export function isLegacyLogListPath(pathname: string): boolean {
+  return LEGACY_LOG_LIST_PATHS.includes(pathname) || pathname.startsWith("/academics/");
+}
+
+/**
+ * A return path is an in-app absolute path on a different page than the create target.
+ * Any create/draft params are dropped so returning never re-opens the form.
+ */
+export function normalizeCreateReturnPath(value: unknown, targetPath: string): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value, "http://return.invalid");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "http://return.invalid") return null;
+  if (isLegacyLogListPath(parsed.pathname)) return LOG_RETURN_FALLBACK_PATH;
+  if (parsed.pathname === targetPath) return null;
+  parsed.searchParams.delete(CREATE_INTENT_PARAM);
+  parsed.searchParams.delete("draft");
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+export function readCreateReturnFromHistory(
+  action: LogCreateActionId,
+  targetPath: string,
+): string | null {
+  if (typeof window === "undefined") return null;
+  return readValidatedCreateReturnEntry(action, targetPath, window)?.returnTo ?? null;
+}
+
+export function attachCreateIntentScopeToHistory(
+  action: LogCreateActionId,
+  scope: LogCreateScope,
+  returnTo?: string,
+): void {
   if (typeof window === "undefined") return;
   const baseState =
     window.history.state && typeof window.history.state === "object"
-      ? (window.history.state as Record<string, unknown>)
+      ? { ...(window.history.state as Record<string, unknown>) }
       : {};
-  const nextState = {
+  delete baseState[CREATE_RETURN_STATE_KEY];
+  const nextState: Record<string, unknown> = {
     ...baseState,
     [CREATE_INTENT_STATE_KEY]: { action, scope } satisfies StoredCreateIntentMeta,
   };
+  const targetPath = window.location.pathname;
+  const safeReturn =
+    returnTo !== undefined && isValidLogCreateAction(action) && scope.role === "student"
+      ? normalizeCreateReturnPath(returnTo, targetPath)
+      : null;
+  if (safeReturn) {
+    // `fallback` marks a legacy list page replaced by the Logbook tab: the previous history entry is not the destination.
+    const fallback = returnTo !== undefined && isLegacyLogListPath(new URL(returnTo, "http://return.invalid").pathname);
+    nextState[CREATE_RETURN_STATE_KEY] = {
+      action,
+      targetPath,
+      returnTo: safeReturn,
+      fallback,
+      scope,
+      token: String(++nextCreateReturnToken),
+    };
+  }
   const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   window.history.replaceState(nextState, "", currentUrl);
 }
@@ -254,6 +327,10 @@ export function isAllowlistedLogCreateAction(value: string | null | undefined): 
   return typeof value === "string" && (ALLOWLISTED_LOG_CREATE_ACTIONS as readonly string[]).includes(value);
 }
 
+function isValidLogCreateAction(value: string | null | undefined): value is LogCreateActionId {
+  return value === "psychiatry-entry" || isAllowlistedLogCreateAction(value);
+}
+
 export function buildCreateIntentHref(baseHref: string, action: LogCreateActionId): string {
   const hashIndex = baseHref.indexOf("#");
   const pathAndQuery = hashIndex === -1 ? baseHref : baseHref.slice(0, hashIndex);
@@ -304,6 +381,157 @@ export interface UseLogCreateIntentOptions {
   ready?: boolean;
   eligible?: boolean;
   isActionEligible?: (action: LogCreateActionId) => boolean;
+  /** The page's create form/dialog open state. When given, closing the form returns the user to where they came from. */
+  open?: boolean;
+}
+
+export interface ReturnLocationLike {
+  pathname: string;
+  search: string;
+  hash: string;
+}
+
+export interface ReturnHistoryLike {
+  state: unknown;
+  back: () => void;
+  replaceState: (data: any, unused: string, url?: string | URL | null) => void;
+}
+
+export interface ReturnWindowLike {
+  location: ReturnLocationLike;
+  history: ReturnHistoryLike;
+  dispatchEvent: (event: Event) => boolean;
+  sessionStorage?: Pick<Storage, "getItem">;
+}
+
+export interface PendingCreateReturn {
+  action: LogCreateActionId;
+  targetPath: string;
+  returnTo: string;
+  fallback: boolean;
+  openedHref: string;
+  scope: LogCreateScope;
+  token: string | null;
+}
+
+function readLogCreateScopeFromStorage(storage: Pick<Storage, "getItem"> | undefined): LogCreateScope | null {
+  if (!storage) return null;
+  const raw = storage.getItem("elogbook-user");
+  if (!raw) return null;
+  try {
+    const user = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof user.id !== "number" || typeof user.role !== "string") return null;
+    return {
+      userId: user.id,
+      studentProfileId: typeof user.studentProfileId === "number" ? user.studentProfileId : null,
+      role: user.role,
+      departmentId: typeof user.departmentId === "number" ? user.departmentId : null,
+      demoMode: Boolean(user.isDemoMode),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function resolveWindowScope(win: Pick<ReturnWindowLike, "sessionStorage"> | undefined): LogCreateScope | null {
+  if (win?.sessionStorage) return readLogCreateScopeFromStorage(win.sessionStorage);
+  return getCurrentLogCreateScope();
+}
+
+function readValidatedCreateReturnEntry(
+  action: LogCreateActionId,
+  targetPath: string,
+  win: Pick<ReturnWindowLike, "location" | "history" | "sessionStorage"> | undefined,
+): { entry: Record<string, unknown>; returnTo: string; scope: LogCreateScope } | null {
+  if (!win || !isValidLogCreateAction(action)) return null;
+  if (win.location.pathname !== targetPath) return null;
+  const state = win.history.state;
+  if (!state || typeof state !== "object") return null;
+  const raw = (state as Record<string, unknown>)[CREATE_RETURN_STATE_KEY];
+  if (!raw || typeof raw !== "object") return null;
+  const entry = raw as Record<string, unknown>;
+  if (entry.action !== action) return null;
+  if (entry.targetPath !== targetPath) return null;
+  if (!isValidLogCreateScope(entry.scope) || entry.scope.role !== "student") return null;
+  if (!scopesMatch(entry.scope, resolveWindowScope(win))) return null;
+  const returnTo = normalizeCreateReturnPath(entry.returnTo, targetPath);
+  if (!returnTo) return null;
+  return { entry, returnTo, scope: entry.scope };
+}
+
+function currentHref(win: Pick<ReturnWindowLike, "location">): string {
+  return `${win.location.pathname}${win.location.search}${win.location.hash}`;
+}
+
+export function readPendingCreateReturn(
+  action: LogCreateActionId,
+  targetPath: string,
+  win: Pick<ReturnWindowLike, "location" | "history" | "sessionStorage"> | undefined = typeof window !== "undefined" ? window : undefined,
+): PendingCreateReturn | null {
+  const validated = readValidatedCreateReturnEntry(action, targetPath, win);
+  if (!validated || !win) return null;
+  const { entry, returnTo, scope } = validated;
+  return {
+    action,
+    targetPath,
+    returnTo,
+    fallback: entry.fallback === true,
+    openedHref: currentHref(win),
+    scope,
+    token: typeof entry.token === "string" && entry.token.length > 0 ? entry.token : null,
+  };
+}
+
+export function canExecuteCreateReturn(
+  pending: PendingCreateReturn,
+  win: Pick<ReturnWindowLike, "location" | "history" | "sessionStorage"> | undefined = typeof window !== "undefined" ? window : undefined,
+): boolean {
+  if (!win) return false;
+  if (currentHref(win) !== pending.openedHref) return false;
+  const validated = readValidatedCreateReturnEntry(pending.action, pending.targetPath, win);
+  if (!validated) return false;
+  const { entry, returnTo, scope } = validated;
+  if (pending.token !== null && entry.token !== pending.token) return false;
+  if ((entry.fallback === true) !== pending.fallback) return false;
+  if (!scopesMatch(pending.scope, scope)) return false;
+  return returnTo === pending.returnTo;
+}
+
+export function executePendingCreateReturn(
+  pending: PendingCreateReturn,
+  win: ReturnWindowLike | undefined = typeof window !== "undefined" ? window : undefined,
+): "back" | "replace" | "skipped" {
+  if (!win || !canExecuteCreateReturn(pending, win)) return "skipped";
+  const state = win.history.state as Record<string, unknown>;
+  const stored = state[CREATE_RETURN_STATE_KEY] as { returnTo?: unknown; fallback?: unknown };
+  const rawReturn = stored.returnTo;
+  if (
+    stored.fallback !== true &&
+    typeof rawReturn === "string" &&
+    !isLegacyLogListPath(new URL(rawReturn, "http://return.invalid").pathname)
+  ) {
+    win.history.back();
+    return "back";
+  }
+  win.history.replaceState(null, "", pending.returnTo);
+  win.dispatchEvent(typeof PopStateEvent === "function" ? new PopStateEvent("popstate") : new Event("popstate"));
+  return "replace";
+}
+
+export function scheduleCreateReturn(
+  pending: PendingCreateReturn,
+  win: ReturnWindowLike | undefined = typeof window !== "undefined" ? window : undefined,
+): (() => void) | null {
+  if (!win || !canExecuteCreateReturn(pending, win)) return null;
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    if (cancelled) return;
+    executePendingCreateReturn(pending, win);
+  }, 0);
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+  };
 }
 
 export function useLogCreateIntent(
@@ -319,14 +547,51 @@ export function useLogCreateIntent(
   const isActionEligibleRef = React.useRef(options.isActionEligible);
   isActionEligibleRef.current = options.isActionEligible;
   const allowedKey = allowedActions.join(",");
+  const open = options.open;
+  const pendingReturnRef = React.useRef<PendingCreateReturn | null>(null);
+  const prevOpenRef = React.useRef<boolean>(Boolean(open));
+  const cancelReturnRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = Boolean(open);
+    if (open) {
+      cancelReturnRef.current?.();
+      cancelReturnRef.current = null;
+      return;
+    }
+    if (open === undefined || !wasOpen) return;
+    const pending = pendingReturnRef.current;
+    if (!pending) return;
+    pendingReturnRef.current = null;
+    const cancel = scheduleCreateReturn(pending);
+    cancelReturnRef.current = cancel;
+    return () => {
+      cancel?.();
+      if (cancelReturnRef.current === cancel) {
+        cancelReturnRef.current = null;
+      }
+    };
+  }, [open, targetPath]);
+
+  React.useEffect(() => () => {
+    pendingReturnRef.current = null;
+    cancelReturnRef.current?.();
+    cancelReturnRef.current = null;
+  }, []);
 
   React.useEffect(() => {
     if (!ready) return;
     const actions = (allowedKey ? allowedKey.split(",") : []) as LogCreateActionId[];
 
     const handleAction = (action: LogCreateActionId) => {
+      cancelReturnRef.current?.();
+      cancelReturnRef.current = null;
       const actionEligible = eligible && (isActionEligibleRef.current ? isActionEligibleRef.current(action) : true);
+      pendingReturnRef.current = null;
       if (!actionEligible) return;
+      // Read before onCreate: the history entry still carries the return path the (+) menu stored.
+      pendingReturnRef.current = readPendingCreateReturn(action, targetPath);
       onCreateRef.current(action);
     };
 

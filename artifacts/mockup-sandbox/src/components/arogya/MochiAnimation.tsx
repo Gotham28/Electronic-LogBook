@@ -1,7 +1,9 @@
 import * as React from "react";
 import {
   initialMochiAnimationState,
+  sameMochiPlaybackInputs,
   transitionMochiAnimation,
+  type MochiPlaybackInputs,
   type MochiAnimationState,
 } from "@/lib/mochi-animation";
 
@@ -17,13 +19,29 @@ type MochiAnimationProps = {
   alt?: string;
 };
 
+let nextRequestId = 0;
+const createRequestId = () => `mochi-${++nextRequestId}`;
+
+type PlaybackSnapshot = { inputs: MochiPlaybackInputs | null; state: MochiAnimationState };
+
 export function MochiAnimation({ clip, still, fallback, play, loop = false, className, alt = "" }: MochiAnimationProps) {
-  const [state, setState] = React.useState<MochiAnimationState>(initialMochiAnimationState);
+  const [playback, setPlayback] = React.useState<PlaybackSnapshot>({ inputs: null, state: initialMochiAnimationState });
   const [eligible, setEligible] = React.useState(false);
-  const [imageKey, setImageKey] = React.useState(0);
   const [stillSrc, setStillSrc] = React.useState(still);
   const [stillFailed, setStillFailed] = React.useState(false);
   const base = import.meta.env.BASE_URL;
+
+  React.useEffect(() => {
+    const inputs = { clip, play, loop, eligible };
+    const requestId = createRequestId();
+    setPlayback((current) => {
+      if (sameMochiPlaybackInputs(current.inputs, inputs)) return current;
+      const state = eligible && play !== false
+        ? transitionMochiAnimation(current.state, { type: "play", attempt: { clip, requestId, phase: "loading", loop } })
+        : transitionMochiAnimation(current.state, { type: "reset" });
+      return { inputs, state };
+    });
+  }, [clip, play, loop, eligible]);
 
   React.useEffect(() => {
     setStillSrc(still);
@@ -43,23 +61,11 @@ export function MochiAnimation({ clip, still, fallback, play, loop = false, clas
     };
   }, []);
 
-  React.useEffect(() => {
-    if (!eligible || play === false) {
-      setState((current) => transitionMochiAnimation(current, { type: "play", playKey: false, enabled: false }));
-      return;
-    }
-    setState((current) => transitionMochiAnimation(current, { type: "play", playKey: play, enabled: eligible }, loop));
-    setImageKey((key) => key + 1);
-  }, [eligible, loop, play]);
-
-  React.useEffect(() => {
-    if (state.phase !== "playing") return undefined;
-    const timer = window.setTimeout(() => {
-      if (loop) setImageKey((key) => key + 1);
-      else setState((current) => transitionMochiAnimation(current, { type: "ended" }, loop));
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [loop, state.phase, imageKey]);
+  const inputs = { clip, play, loop, eligible };
+  const currentState = sameMochiPlaybackInputs(playback.inputs, inputs) ? playback.state : initialMochiAnimationState;
+  const attempt = currentState.attempt;
+  const activeAttempt = attempt?.phase === "loading" || attempt?.phase === "playing" ? attempt : null;
+  const phase = activeAttempt?.phase ?? "still";
 
   return (
     <span className={`mochi-animation ${className ?? ""}`}>
@@ -71,17 +77,17 @@ export function MochiAnimation({ clip, still, fallback, play, loop = false, clas
           if (fallback && stillSrc !== fallback) setStillSrc(fallback);
           else setStillFailed(true);
         }}
-        style={{ visibility: state.phase === "playing" ? "hidden" : "visible" }}
+        style={{ visibility: phase === "playing" ? "hidden" : "visible" }}
       />}
-      {(state.phase === "loading" || state.phase === "playing") && (
+      {activeAttempt && (
         <img
-          key={imageKey}
-          src={`${base}fresh/anim/mochi-${clip}.webp`}
+          key={activeAttempt.requestId}
+          src={`${base}fresh/anim/mochi-${activeAttempt.clip}.webp?request=${encodeURIComponent(activeAttempt.requestId)}`}
           alt={alt}
           className="mochi-animation-clip"
-          onLoad={() => setState((current) => transitionMochiAnimation(current, { type: "loaded" }, loop))}
-          onError={() => setState((current) => transitionMochiAnimation(current, { type: "disabled" }, loop))}
-          style={{ opacity: state.phase === "playing" ? 1 : 0 }}
+          onLoad={() => setPlayback((current) => ({ ...current, state: transitionMochiAnimation(current.state, { type: "loaded", requestId: activeAttempt.requestId }) }))}
+          onError={() => setPlayback((current) => ({ ...current, state: transitionMochiAnimation(current.state, { type: "failed", requestId: activeAttempt.requestId }) }))}
+          style={{ opacity: phase === "playing" ? 1 : 0 }}
         />
       )}
     </span>

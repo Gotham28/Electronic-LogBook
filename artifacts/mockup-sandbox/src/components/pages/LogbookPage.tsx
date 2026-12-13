@@ -19,11 +19,10 @@ import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
 import { isDemoMode } from "@/lib/session";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { CanopyExtension } from "@/components/layout/CanopyHeader";
-import { LogbookMinimums, useLogbookMinimums, useMinimumsProgress } from "@/components/LogbookMinimums";
+import { useLogbookMinimums, useMinimumsProgress } from "@/components/LogbookMinimums";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PeriodSwitch } from "@/components/PeriodSwitch";
-import { isInPeriod, parseEntryDate, weekGroup, type LogPeriod } from "@/lib/log-periods";
-import { entryGroupLabel, periodRangeLabel } from "@/lib/log-periods";
+import { entryGroupLabel, isInPeriod, parseEntryDate, periodRangeLabel, weekGroup, type LogPeriod } from "@/lib/log-periods";
 import { Drawer, DrawerClose, DrawerContent, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
 
 type EntryType = "case" | "procedure" | "clinical-work" | "conference" | "academic";
@@ -134,7 +133,7 @@ function StandardLogbookPage() {
   });
   const clearFilters = () => { setTypeFilter("all"); setStatusFilter("all"); };
   const incomplete = mobile && !!logs && !completeLogCollections(logs, demoMode);
-  const { state: minimums, retry: retryMinimums } = useLogbookMinimums(
+  const { state: minimums } = useLogbookMinimums(
     user?.studentProfileId ?? undefined, mobile && !!logs && !loading && !error && !incomplete, demoMode,
   );
   const progress = useMinimumsProgress(minimums, logs ?? {});
@@ -431,9 +430,6 @@ function StandardLogbookPage() {
             })}
           </ul>
         )}
-
-        <LogbookMinimums progress={progress} title={typeTitle} onRetry={retryMinimums}
-          route={typeFilter === "all" ? undefined : typeChips.get(typeFilter)?.href ?? FALLBACK_TYPE_ROUTES[typeFilter]} />
 
         {(typeFilter !== "all" || statusFilter !== "all" || tileTypes.size === 0) && (
           <section className="fp-logbook-entries" aria-label="Logbook entries">
