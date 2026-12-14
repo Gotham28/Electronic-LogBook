@@ -264,6 +264,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
 
     const cases = Array.from({ length: caseCount }, (_, index) => {
       const labCaseFields = Boolean(features.microbiologyCaseFields);
+      const caseCategory = catalog.caseCategories[index % Math.max(catalog.caseCategories.length, 1)];
       const sampleCategories = ["Blood culture", "Sputum examination", "Urine C/S", "Stool microscopy", "Pus aspirate", "CSF analysis"];
       const microProvisional = ["Enteric fever workup", "Pulmonary tuberculosis suspect", "Urinary tract infection (E. coli suspect)", "Acute bacterial meningitis", "Staphylococcal wound infection"];
       const sampleProcessing = "Sample inoculated onto 5% Sheep Blood agar and MacConkey agar. Incubated aerobically at 37°C for 24 hours. Gram stain performed showing Gram-negative bacilli. Biochemical testing (catalase, oxidase, citrate, TSI) initiated for species identification and Kirby-Bauer disc diffusion for antimicrobial susceptibility.";
@@ -276,39 +277,38 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         patientUhid: "",
         patientAge: labCaseFields ? "28 years" : "",
         patientGender: labCaseFields ? (index % 2 === 0 ? "Male" : "Female") : "",
-        age: labCaseFields ? "28 years" : "Sample",
-        gender: labCaseFields ? (index % 2 === 0 ? "Male" : "Female") : "Sample",
-        chiefComplaints: labCaseFields ? "" : "Generic sample summary for interface preview.",
-        history: labCaseFields ? "" : "Sample entry.",
-        examination: labCaseFields ? "" : "Sample entry.",
+        age: labCaseFields ? "28 years" : "",
+        gender: labCaseFields ? (index % 2 === 0 ? "Male" : "Female") : "",
+        chiefComplaints: "",
+        history: "",
+        examination: "",
         investigations: labCaseFields ? sampleProcessing : "",
-        diagnosisProvisional: labCaseFields ? microProvisional[index % microProvisional.length] : "Sample case entry " + String(index + 1).padStart(3, "0"),
-        diagnosisFinal: labCaseFields ? microProvisional[index % microProvisional.length] : "Sample case entry " + String(index + 1).padStart(3, "0"),
+        diagnosisProvisional: labCaseFields ? microProvisional[index % microProvisional.length] : caseCategory?.name ?? "",
+        diagnosisFinal: labCaseFields ? microProvisional[index % microProvisional.length] : caseCategory?.name ?? "",
         diagnosis: labCaseFields ? microProvisional[index % microProvisional.length] : "",
         differentialDiagnosis: "",
         management: labCaseFields ? sampleProcessing : "",
-        category: labCaseFields ? sampleCategories[index % sampleCategories.length] : catalog.caseCategories[index % Math.max(catalog.caseCategories.length, 1)]?.value ?? null,
+        category: labCaseFields ? sampleCategories[index % sampleCategories.length] : caseCategory?.value ?? null,
         status: activityStatus(index, seed.id, residentIndex === 0 && index === caseCount - 1),
       };
     });
 
     const procedures = Array.from({ length: procedureCount }, (_, index) => {
       const item = catalog.procedures[index % Math.max(catalog.procedures.length, 1)];
-      const genericName = features.freeTextProcedures ? "Sample procedure activity" : "Sample procedure entry";
       const roleVal = catalog.competencyLevels[index % Math.max(catalog.competencyLevels.length, 1)]?.value ?? "assisted";
       const settingOptions = ["Ward", "Casualty", "OT", "NICU"];
       return {
         id: profile.id * 200000 + seed.id * 100 + index + 1,
         number: index + 1,
         date: activityDate(index, procedureCount, random),
-        group: item?.group ?? "Sample activity",
-        procedureGroup: item?.group ?? "Sample activity",
+        group: item?.group ?? "",
+        procedureGroup: item?.group ?? "",
         patientUhid: features.dynamicProcedureFields ? `SRG-DEMO-${seed.id}${String(index + 1).padStart(2, "0")}` : "",
-        procedureName: item?.name ?? genericName,
-        patientAge: features.dynamicProcedureFields ? `${24 + (index * 7) % 45} years` : "Sample",
-        age: features.dynamicProcedureFields ? `${24 + (index * 7) % 45} years` : "Sample",
+        procedureName: item?.name ?? "",
+        patientAge: features.dynamicProcedureFields ? `${24 + (index * 7) % 45} years` : "",
+        age: features.dynamicProcedureFields ? `${24 + (index * 7) % 45} years` : "",
         sex: features.dynamicProcedureFields ? (index % 2 === 0 ? "Male" : "Female") : undefined,
-        diagnosis: features.dynamicProcedureFields ? "Surgical presentation / indication (demo sample)" : undefined,
+        diagnosis: features.dynamicProcedureFields ? "" : undefined,
         setting: features.dynamicProcedureFields ? settingOptions[index % settingOptions.length] : undefined,
         competencyLevel: roleVal,
         experience: roleVal,
@@ -328,9 +328,9 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         date: activityDate(index, academicCount, random),
         type: activity?.name ?? "Academic activity",
         activityType: activity?.name ?? "Academic activity",
-        presentationType: "Sample presentation",
-        topic: "Sample activity " + String(index + 1).padStart(2, "0"),
-        description: "Generic sample activity for interface preview.",
+        presentationType: "",
+        topic: activity ? activity.name + " " + String(index + 1).padStart(2, "0") : "",
+        description: "",
         faculty: professors[0].name, supervisorId: professors[0].id, supervisorName: professors[0].name,
         status: activityStatus(index, seed.id + 7),
       };
@@ -344,8 +344,8 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         id: profile.id * 400000 + seed.id * 100 + index + 1,
         number: index + 1,
         date: activityDate(index, clinicalCount, random),
-        category: category?.value ?? "Sample activity",
-        categoryName: category?.name ?? "Sample activity",
+        category: category?.value ?? "",
+        categoryName: category?.name ?? "",
         subType: subtype?.value ?? null,
         patientAge: "",
         patientSex: "",
@@ -353,7 +353,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
         supervisorId: professors[0].id,
         supervisorName: professors[0].name,
         organSystem: null,
-        clinicalFindings: "Generic sample summary for interface preview.",
+        clinicalFindings: "",
         competency: catalog.competencyLevels[0]?.value ?? null,
         status: activityStatus(index, seed.id + 11),
       };
@@ -363,7 +363,7 @@ function buildYearOfActivity(profile: DemoDepartmentProfile) {
       const posting = catalog.postings[index % Math.max(catalog.postings.length, 1)];
       const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index * 4, 1));
       const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 3, 0));
-      const unit = posting?.name ?? (features.freeTextPostingUnit ? "Sample rotation" : "Sample posting");
+      const unit = posting?.name ?? "";
       return {
         id: profile.id * 500000 + seed.id * 10 + index + 1,
         ward: unit,
