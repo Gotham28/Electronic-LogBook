@@ -52,15 +52,18 @@ type PaymentPurpose = "signup" | "renewal";
 type PaymentOwner = (req: Parameters<RequestHandler>[0]) => number;
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function annualPlan(connection: Pick<Transaction, "select">, departmentId: number | null) {
-  const plans = (scope: ReturnType<typeof eq>) => connection.select().from(subscriptionPlansTable)
-    .where(and(scope, eq(subscriptionPlansTable.active, true), eq(subscriptionPlansTable.durationMonths, 12))).limit(2);
-  if (departmentId !== null) {
-    const scoped = await plans(eq(subscriptionPlansTable.departmentId, departmentId));
-    if (scoped.length) return scoped.length === 1 ? scoped[0] : undefined;
-  }
-  const global = await plans(isNull(subscriptionPlansTable.departmentId));
-  return global.length === 1 ? global[0] : undefined;
+async function termPlan(connection: Pick<Transaction, "select">, departmentId: number | null, years: number) {
+  const scoped = departmentId === null ? [] : await connection.select().from(subscriptionPlansTable)
+    .where(and(eq(subscriptionPlansTable.departmentId, departmentId), eq(subscriptionPlansTable.active, true))).limit(1);
+  const scope = scoped.length ? eq(subscriptionPlansTable.departmentId, departmentId!) : isNull(subscriptionPlansTable.departmentId);
+  const plans = (months: number) => connection.select().from(subscriptionPlansTable)
+    .where(and(scope, eq(subscriptionPlansTable.active, true), eq(subscriptionPlansTable.durationMonths, months))).limit(2);
+  const exact = await plans(years * 12);
+  if (exact.length > 1) return undefined;
+  if (exact.length === 1) return { plan: exact[0], amountPaise: exact[0].amountPaise };
+  const annual = await plans(12);
+  if (annual.length !== 1) return undefined;
+  return { plan: annual[0], amountPaise: annual[0].amountPaise * years };
 }
 
 function quote(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler {
@@ -71,10 +74,14 @@ function quote(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandler {
     if (purpose === "renewal" && !user.accessExpiresAt) {
       res.status(403).json({ message: "Your account does not require renewal" }); return;
     }
-    const plan = await annualPlan(db, user.departmentId);
-    if (!plan) { res.status(500).json({ message: noPlan }); return; }
-    res.set("Cache-Control", "no-store").json({ currency: plan.currency,
-      options: [1, 2, 3].map((years) => ({ years, amountPaise: plan.amountPaise * years })),
+    const options = await Promise.all([1, 2, 3].map(async (years) => {
+      const resolved = await termPlan(db, user.departmentId, years);
+      return resolved ? { years, amountPaise: resolved.amountPaise, perYearPaise: Math.floor(resolved.amountPaise / years), currency: resolved.plan.currency } : undefined;
+    }));
+    if (options.some((option) => !option)) { res.status(500).json({ message: noPlan }); return; }
+    if (new Set(options.map((option) => option!.currency)).size !== 1) { res.status(500).json({ message: noPlan }); return; }
+    res.set("Cache-Control", "no-store").json({ currency: options[0]!.currency,
+      options: options.map((option) => ({ years: option!.years, amountPaise: option!.amountPaise, perYearPaise: option!.perYearPaise })),
       accessExpiresAt: user.accessExpiresAt,
       renewalOpensAt: purpose === "renewal" && user.accessExpiresAt
         ? new Date(user.accessExpiresAt.getTime() - RENEWAL_WINDOW_MS) : null,
@@ -120,9 +127,9 @@ function createOrder(purpose: PaymentPurpose, owner: PaymentOwner): RequestHandl
         return { status: 409, message: "A payment is already in progress" } as const;
       }
 
-      const selectedPlan = await annualPlan(tx, user.departmentId);
-      if (!selectedPlan) return { status: 500, message: noPlan } as const;
-      const amountPaise = selectedPlan.amountPaise * years;
+      const resolved = await termPlan(tx, user.departmentId, years);
+      if (!resolved) return { status: 500, message: noPlan } as const;
+      const { plan: selectedPlan, amountPaise } = resolved;
       let orderId: string;
       try {
         const response = await fetch("https://api.razorpay.com/v1/orders", {
