@@ -1,0 +1,48 @@
+name: iOS Device Test Build
+
+on:
+  push:
+    branches:
+      - test/ios-device-build
+
+permissions:
+  contents: read
+
+jobs:
+  build-iphone-ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for physical iPhone
+        run: >-
+          xcodebuild
+          -project artifacts/ios-live/GothosElogbook.xcodeproj
+          -scheme GothosElogbook
+          -configuration Debug
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/DeviceBuild"
+          CODE_SIGNING_ALLOWED=NO
+          build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/DeviceBuild/Build/Products/Debug-iphoneos/GOTHOS Elogbook.app"
+          package="$RUNNER_TEMP/device-package"
+          test -f "$app/GOTHOS Elogbook"
+          mkdir -p "$package/Payload"
+          packaged_app="$package/Payload/GOTHOS Elogbook.app"
+          ditto "$app" "$packaged_app"
+          if ! plutil -extract CFBundleExecutable raw "$packaged_app/Info.plist" >/dev/null 2>&1; then
+            plutil -insert CFBundleExecutable -string "GOTHOS Elogbook" "$packaged_app/Info.plist"
+          fi
+          cd "$package"
+          zip -qry "$RUNNER_TEMP/GOTHOS-Elogbook-device.ipa" Payload
+
+      - name: Upload iPhone IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: gothos-elogbook-device-test
+          path: ${{ runner.temp }}/GOTHOS-Elogbook-device.ipa
+          if-no-files-found: error
