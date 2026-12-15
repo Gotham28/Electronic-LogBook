@@ -1,5 +1,4 @@
 import { Link } from "wouter";
-import { ChevronRight, FileText } from "lucide-react";
 import { ProfessorPortal } from "@/components/ProfessorPortal";
 import type { HodReviewSegment } from "@/lib/hod-views";
 
@@ -16,7 +15,7 @@ export function RouteSegments({ label, active, segments }: {
   segments: { id: string; label: string; href: string }[];
 }) {
   return (
-    <nav aria-label={label} className="grid grid-cols-3 gap-1 rounded-xl border border-line-soft bg-white p-1 shadow-sm">
+    <nav aria-label={label} style={{ gridTemplateColumns: `repeat(${segments.length}, minmax(0, 1fr))` }} className="grid gap-1 rounded-xl border border-line-soft bg-white p-1 shadow-sm">
       {segments.map((segment) => (
         <Link
           key={segment.id}
@@ -33,26 +32,22 @@ export function RouteSegments({ label, active, segments }: {
   );
 }
 
-export function HodReview({ segment, attendanceEnabled, psychiatryEnabled }: {
+export function HodReview({ segment, attendanceEnabled, hideAttendanceWhenOff = false }: {
   segment: HodReviewSegment;
   attendanceEnabled: boolean;
-  psychiatryEnabled: boolean;
+  // simplifiedStaffMenus: drop the Attendance segment while attendance is off.
+  hideAttendanceWhenOff?: boolean;
 }) {
-  const current = REVIEW_SEGMENTS.find((item) => item.id === segment) ?? REVIEW_SEGMENTS[0];
+  const segments = hideAttendanceWhenOff && !attendanceEnabled
+    ? REVIEW_SEGMENTS.filter((item) => item.id !== "attendance")
+    : REVIEW_SEGMENTS;
+  const current = segments.find((item) => item.id === segment) ?? segments[0];
 
   return (
     <div className="space-y-4">
-      <RouteSegments label="Review sections" active={segment} segments={REVIEW_SEGMENTS} />
+      <RouteSegments label="Review sections" active={current.id} segments={segments} />
 
-      {segment === "entries" && psychiatryEnabled && (
-        <Link href="/psychiatry/reviews" className="flex min-h-14 items-center gap-3 rounded-xl border border-line-soft bg-white px-4 py-3 text-sm font-medium text-ink shadow-sm hover:bg-mist">
-          <FileText className="h-5 w-5 shrink-0 text-forest" aria-hidden="true" />
-          <span className="min-w-0 flex-1">Psychiatry reviews</span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-helper" aria-hidden="true" />
-        </Link>
-      )}
-
-      {segment === "attendance" && !attendanceEnabled ? (
+      {current.id === "attendance" && !attendanceEnabled ? (
         <p className="rounded-xl border border-line-soft bg-white p-6 text-center text-sm text-helper">
           Attendance is not turned on for this department.
         </p>

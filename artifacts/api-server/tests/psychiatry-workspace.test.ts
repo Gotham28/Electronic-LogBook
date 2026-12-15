@@ -1695,14 +1695,15 @@ test("Task 3: unit-chief routing, edit-after-verification, and previous-verifica
   assert.equal(Object.hasOwn(peerCp, "previousVerifiedAt"), false);
 });
 
-test("Task 3: clinical psychology monthly sign-off, no-comment review, and automatic re-verification on edits", async () => {
+test("Task 3: clinical psychology monthly sign-off, review with optional remark, and automatic re-verification on edits", async () => {
   const { base } = runtime;
   const resident = accounts.student0;
   const monthPath = "/psychiatry/entries/psy-month";
   const signoffBody = { values: { month: "2026-07", reviewerId: String(accounts.faculty0.id) } };
 
   assert.equal(psychiatryPages["psy-month"].monthly, "signoff");
-  assert.equal(psychiatryPages["psy-month"].noComment, true);
+  // Monthly sign-offs now take a remark like every other verification screen.
+  assert.equal(psychiatryPages["psy-month"].noComment, undefined);
 
   // Cannot submit psy-month with no intervention/assessment in that month or with diagnosis rows
   const missingPsy = await request(base, monthPath, resident, "POST", {
@@ -1731,21 +1732,14 @@ test("Task 3: clinical psychology monthly sign-off, no-comment review, and autom
   // Unique index blocks duplicate sign-off for same month
   assert.equal((await request(base, monthPath, resident, "POST", signoffBody)).status, 409);
 
-  // PATCH /reviews/:id on psy-month §11 + noComment enforcement
-  const commentOnVerify = await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
+  // PATCH /reviews/:id on psy-month §11. A sign-off takes no rating.
+  const ratedSignoff = await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
     status: "verified",
-    comment: "Should be rejected",
+    reviewRating: "met",
     revision: 1,
   });
-  assert.equal(commentOnVerify.status, 400);
-  assert.equal(commentOnVerify.body.message, "Comments are not allowed for this section");
-  const commentOnReject = await request(base, `/psychiatry/reviews/${signoffId}`, accounts.faculty0, "PATCH", {
-    status: "rejected",
-    comment: "Cannot comment on return either",
-    revision: 1,
-  });
-  assert.equal(commentOnReject.status, 400);
-  assert.equal(commentOnReject.body.message, "Comments are not allowed for this section");
+  assert.equal(ratedSignoff.status, 400);
+  assert.equal(ratedSignoff.body.message, "This entry does not take a rating.");
 
   await evidence("psy-month review unauthenticated", `/psychiatry/reviews/${signoffId}`, undefined, { status: "verified", revision: 1 }, 401);
   await evidence("psy-month review unassigned faculty", `/psychiatry/reviews/${signoffId}`, accounts.faculty20, { status: "verified", revision: 1 }, 403);
@@ -2405,4 +2399,77 @@ test("Part 2: co-presenter validation, persistence, visibility, psychiatryPresen
   assert.equal(coCmeRow.residentName, "Pediatrics Test student");
   assert.equal(coCmeRow.values.role, undefined);
   assert.equal(psychiatryPresentedByMe(coCmeRow), true);
+});
+
+test("Review rating: rated sections default to met, below needs a remark, lectures take none, and edits clear the rating", async () => {
+  const { base } = runtime;
+  const resident = accounts.student0;
+  const longValues = { age: "40", sex: "Male", month: "2026-09", diagnosis: "6A70", unit: "Unit 1", reviewerId: String(accounts.faculty0.id) };
+  const created = async () => {
+    const result = await request(base, "/psychiatry/entries/long", resident, "POST", { values: longValues });
+    assert.equal(result.status, 201);
+    return result.body.id as number;
+  };
+  const stored = async (id: number) => (await db.select().from(psychiatryEntriesTable).where(eq(psychiatryEntriesTable.id, id)))[0];
+
+  // Below expectations without a remark is refused with the exact wording, and nothing changes.
+  const belowId = await created();
+  const belowNoRemark = await evidence("rating below without remark", `/psychiatry/reviews/${belowId}`, accounts.faculty0,
+    { status: "verified", reviewRating: "below", comment: "   ", revision: 1 }, 400);
+  assert.equal(belowNoRemark.body.message, "Please add a remark so the resident knows what to improve.");
+  assert.equal((await stored(belowId)).status, "pending");
+  await evidence("rating below with remark", `/psychiatry/reviews/${belowId}`, accounts.faculty0,
+    { status: "verified", reviewRating: "below", comment: "Add the MSE findings next time", revision: 1 }, 200);
+  assert.equal((await stored(belowId)).reviewRating, "below");
+  assert.equal((await stored(belowId)).reviewNote, "Add the MSE findings next time");
+
+  // A rating outside the three choices is refused.
+  const otherId = await created();
+  await evidence("rating unknown value", `/psychiatry/reviews/${otherId}`, accounts.faculty0, { status: "verified", reviewRating: "good", revision: 1 }, 400);
+  // A verify without a rating (an older app) stores the default, met.
+  await evidence("rating omitted defaults to met", `/psychiatry/reviews/${otherId}`, accounts.faculty0, { status: "verified", revision: 1 }, 200);
+  assert.equal((await stored(otherId)).reviewRating, "met");
+
+  // A return takes no rating and stores none.
+  const returnedId = await created();
+  await evidence("return with rating refused", `/psychiatry/reviews/${returnedId}`, accounts.faculty0, { status: "rejected", reviewRating: "met", revision: 1 }, 400);
+  await evidence("return with remark", `/psychiatry/reviews/${returnedId}`, accounts.faculty0, { status: "rejected", comment: "Add the scales used", revision: 1 }, 200);
+  assert.equal((await stored(returnedId)).reviewRating, null);
+
+  // Editing a verified entry sends it back for review and clears its rating.
+  const editedId = await created();
+  await evidence("rating exceeds", `/psychiatry/reviews/${editedId}`, accounts.faculty0, { status: "verified", reviewRating: "exceeds", revision: 1 }, 200);
+  assert.equal((await stored(editedId)).reviewRating, "exceeds");
+  assert.equal((await request(base, `/psychiatry/entries/long/${editedId}`, resident, "PATCH", { values: { ...longValues, age: "41" }, revision: 2 })).status, 200);
+  const edited = await stored(editedId);
+  assert.equal(edited.status, "pending");
+  assert.equal(edited.reviewRating, null);
+
+  // Lecture vs seminar: a lecture takes a remark but no rating; an old session without a type is a seminar.
+  const session = (sessionType?: string) => ({ values: { date: "2026-09-10", ...(sessionType ? { sessionType } : {}), topic: "Synthetic topic", reviewerId: String(accounts.faculty0.id) } });
+  const lecture = await request(base, "/psychiatry/entries/a_sem", resident, "POST", session("Lecture"));
+  assert.equal(lecture.status, 201);
+  await evidence("lecture with rating refused", `/psychiatry/reviews/${lecture.body.id}`, accounts.faculty0, { status: "verified", reviewRating: "met", revision: 1 }, 400);
+  await evidence("lecture with remark", `/psychiatry/reviews/${lecture.body.id}`, accounts.faculty0, { status: "verified", comment: "Clear slides", revision: 1 }, 200);
+  assert.equal((await stored(lecture.body.id)).reviewRating, null);
+  assert.equal((await request(base, "/psychiatry/entries/a_sem", resident, "POST", session("Workshop"))).status, 400);
+  const legacySeminar = await request(base, "/psychiatry/entries/a_sem", resident, "POST", session());
+  assert.equal(legacySeminar.status, 201);
+  await evidence("untyped session is a rated seminar", `/psychiatry/reviews/${legacySeminar.body.id}`, accounts.faculty0, { status: "verified", reviewRating: "exceeds", revision: 1 }, 200);
+  assert.equal((await stored(legacySeminar.body.id)).reviewRating, "exceeds");
+
+  // The HOD verifies with the same screen and the same rules.
+  const hodId = await created();
+  const hodBelow = await evidence("HOD below without remark", `/psychiatry/reviews/${hodId}`, accounts.hod0, { status: "verified", reviewRating: "below", revision: 1 }, 400);
+  assert.equal(hodBelow.body.message, "Please add a remark so the resident knows what to improve.");
+  await evidence("HOD rating met", `/psychiatry/reviews/${hodId}`, accounts.hod0, { status: "verified", reviewRating: "met", revision: 1 }, 200);
+  assert.equal((await stored(hodId)).reviewRating, "met");
+});
+
+test("OPD and ward pages no longer show a medical diagnosis; C-L and emergencies keep it", () => {
+  const keys = (section: string) => psychiatryPages[section].columns.map(([key]) => key);
+  assert.equal(keys("opd").includes("medical"), false);
+  assert.equal(keys("ward").includes("medical"), false);
+  assert.equal(keys("cl").includes("medical"), true);
+  assert.equal(keys("emer").includes("medical"), true);
 });

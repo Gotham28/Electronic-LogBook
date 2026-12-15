@@ -1,6 +1,26 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./mobile-ui.css";
+@import "./styles/fresh-path.css";
+@import "./styles/fp-shell.css";
+@import "./styles/fp-home.css";
+@import "./styles/fp-logbook.css";
+@import "./styles/fp-forms.css";
+@import "./styles/fp-mochi.css";
+@import "./styles/fp-faculty-review.css";
+@import "./styles/fp-faculty-home.css";
+@import "./styles/fp-faculty-logbook.css";
+@import "./styles/fp-hod.css";
+@import "./styles/fp-psychiatry.css";
+@import "./styles/fp-pages.css";
+
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito-latin-wght.woff2") format("woff2");
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -28,6 +48,9 @@
   --color-emerald-mark: var(--gothos-emerald);
   --color-pending-mark: var(--tone-amber);
   --color-remaining-mark: var(--gothos-line-soft);
+  --color-canopy-terracotta: var(--canopy-terracotta);
+  --color-canopy-ochre: var(--canopy-ochre);
+  --color-canopy-moss: var(--canopy-moss);
 
   /* Editorial Jewel & Earth categorical & semantic tokens */
   --color-cobalt: var(--tone-cobalt);
@@ -144,6 +167,12 @@
   --gothos-scrim: #173c2c50;
   --gothos-card: rgba(255, 255, 255, .64);
   --gothos-card-edge: rgba(255, 255, 255, .9);
+  --canopy-terracotta: #d98245;
+  --canopy-ochre: #f3d58d;
+  --canopy-moss: #526a5d;
+  --canopy-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --canopy-fast: 180ms;
+  --canopy-slow: 360ms;
   --workspace-surface: var(--gothos-mist);
   --workspace-chrome: rgba(255, 255, 255, .92);
 
@@ -384,6 +413,7 @@
 /* ── Phones (under 640px). Laptop and print layouts are unchanged. ─────────────── */
 @media screen and (max-width: 767px) {
   :root {
+    --workspace-surface: var(--gothos-bg);
     --mobile-gutter: 1rem;
     --mobile-type-caption: 0.75rem;
     --mobile-type-label: 0.875rem;
@@ -391,6 +421,10 @@
     --mobile-type-emphasis: 1.125rem;
     --mobile-type-title: 1.75rem;
     --mobile-control-height: 2.75rem;
+  }
+
+  [data-slot="sidebar-inset"] {
+    background-color: var(--gothos-bg);
   }
 
   body {
@@ -645,6 +679,89 @@
     text-align: center;
   }
 }
+
+@media screen and (max-width: 767px) {
+  [data-slot="sidebar-inset"] > header.canopy-bar {
+    background: var(--gothos-deep);
+    color: white;
+    border-bottom: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar .canopy-eyebrow {
+    font-size: 0.5625rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: rgb(255 255 255 / 70%);
+    white-space: nowrap;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar .mobile-shell-title { color: white; }
+  [data-slot="sidebar-inset"] > header.canopy-bar .mobile-shell-title + p { color: rgb(255 255 255 / 75%); }
+  [data-slot="sidebar-inset"] > header.canopy-bar .mobile-shell-title-owned .mobile-shell-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-slot="sidebar-trigger"],
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-demo-sidebar-trigger],
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-tour-id="notifications"],
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-tour-id="print-logbook"] {
+    min-width: 44px;
+    min-height: 44px;
+    color: white;
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-slot="sidebar-trigger"] svg,
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-demo-sidebar-trigger] svg {
+    display: none;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-demo-sidebar-trigger]::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 14px;
+    background: linear-gradient(white, white) 0 0 / 20px 2px no-repeat,
+      linear-gradient(white, white) 0 6px / 20px 2px no-repeat,
+      linear-gradient(white, white) 0 12px / 20px 2px no-repeat;
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-tour-id="notifications"] span {
+    --tw-ring-color: var(--gothos-deep);
+    background: var(--canopy-terracotta);
+  }
+  [data-slot="sidebar-inset"] > header.canopy-bar [data-slot="badge"],
+  [data-slot="sidebar-inset"] > header.canopy-bar button[aria-label$="waiting to send"],
+  [data-slot="sidebar-inset"] > header.canopy-bar button[aria-label="Sign in to send"] {
+    background: white;
+  }
+  .canopy-body {
+    position: relative;
+    overflow: hidden;
+    background: var(--gothos-deep);
+    min-height: 2rem;
+    flex-shrink: 0;
+    border-radius: 0 0 50% 50% / 0 0 1.5rem 1.5rem;
+  }
+  .canopy-leaves {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+}
+
+.mobile-bottom-nav { border-color: var(--gothos-line-soft); background: rgba(255,255,255,.96); }
+.mobile-nav-cell[aria-current="page"] { color: var(--gothos-forest); }
+.mobile-nav-cell[data-active="true"] [data-mobile-nav-icon] { color: var(--gothos-forest); background: var(--gothos-sage); }
 
 @media print {
   @page {

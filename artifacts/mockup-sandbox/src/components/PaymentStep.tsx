@@ -14,7 +14,7 @@ interface CreateOrderResponse {
 
 interface Quote {
   currency: string;
-  options: { years: number; amountPaise: number }[];
+  options: { years: number; amountPaise: number; perYearPaise: number }[];
   accessExpiresAt: string | null;
   renewalOpensAt: string | null;
 }
@@ -198,7 +198,8 @@ export function PaymentStep({ paymentToken, accountId, onPaid, onExit }: Payment
                     <input type="radio" name="subscription-years" checked={years === option.years}
                       onChange={() => setYears(option.years)} className="size-4 accent-forest" />
                     <span>{option.years} {option.years === 1 ? "year" : "years"}</span>
-                    <span className="ml-auto font-semibold tabular-nums">{formatAmount(option.amountPaise, quote.currency)}</span>
+                    <span className="ml-auto text-right"><span className="block font-semibold tabular-nums">{formatAmount(option.amountPaise, quote.currency)}</span>
+                      <span className="block text-xs text-soft-ink">{formatAmount(option.perYearPaise, quote.currency)} a year</span></span>
                   </label>
                 ))}
               </fieldset>

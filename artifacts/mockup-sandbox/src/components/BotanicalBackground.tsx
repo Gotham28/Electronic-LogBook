@@ -1,21 +1,24 @@
 import * as React from "react";
+import "./signed-out-entry.css";
 
 /**
  * Ambient botanical leaf silhouettes in muted Gothos sage/forest-green tones.
  * Uses GPU-only transforms and respects `prefers-reduced-motion: reduce`.
  */
-export function BotanicalBackground() {
+export function BotanicalBackground({ variant = "default" }: { variant?: "default" | "app" | "canopy" }) {
+  const canopy = variant === "canopy";
+  const app = variant === "app";
   return (
     <div
       aria-hidden="true"
-      className="botanical-bg pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      className={`botanical-bg pointer-events-none overflow-hidden select-none ${canopy ? "botanical-canopy absolute inset-0" : app ? "fixed inset-0 -z-10 botanical-app" : "fixed inset-0 z-0"}`}
     >
       {/* Top-left eucalyptus branch */}
       <svg
         viewBox="0 0 360 320"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-sway-slow absolute -left-10 -top-8 h-64 w-72 text-[#2F6B4F] opacity-[0.14] sm:h-80 sm:w-96"
+        className={`botanical-sway-slow absolute -left-10 -top-8 h-64 w-72 ${canopy ? "text-white opacity-[0.16]" : "text-[#2F6B4F] opacity-[0.14]"} sm:h-80 sm:w-96`}
       >
         <path
           d="M-10 10 C70 55, 145 85, 250 105"
@@ -78,7 +81,7 @@ export function BotanicalBackground() {
         viewBox="0 0 380 260"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-sway-medium absolute -top-6 right-4 hidden h-60 w-80 text-[#3B7658] opacity-[0.12] md:block lg:right-[14%]"
+        className={`botanical-sway-medium absolute -top-6 right-4 hidden h-60 w-80 ${canopy ? "text-white opacity-[0.14]" : "text-[#3B7658] opacity-[0.12]"} md:block lg:right-[14%]`}
       >
         <path
           d="M360 18 C275 48, 195 72, 110 88"
@@ -118,7 +121,7 @@ export function BotanicalBackground() {
         viewBox="0 0 280 280"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-drift-slow absolute left-[46%] -top-8 hidden h-64 w-64 text-[#2F6B4F] opacity-[0.11] lg:block"
+        className={`botanical-drift-slow absolute left-[46%] -top-8 hidden h-64 w-64 ${canopy ? "text-white opacity-[0.12]" : "text-[#2F6B4F] opacity-[0.11]"} lg:block`}
       >
         <path
           d="M120 -10 C110 65, 92 135, 62 205"
@@ -138,7 +141,7 @@ export function BotanicalBackground() {
         viewBox="0 0 220 340"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-sway-medium absolute -right-8 top-[24%] hidden h-80 w-52 text-[#2A6247] opacity-[0.12] sm:block"
+        className={`botanical-sway-medium absolute -right-8 top-[24%] hidden h-80 w-52 ${canopy ? "text-white opacity-[0.13]" : "text-[#2A6247] opacity-[0.12]"} sm:block`}
       >
         <path
           d="M210 15 C160 85, 130 165, 118 280"
@@ -159,7 +162,7 @@ export function BotanicalBackground() {
         viewBox="0 0 320 300"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-drift-slow absolute -bottom-10 -left-10 h-60 w-64 text-[#1E5B3F] opacity-[0.13] sm:h-72 sm:w-80"
+        className={`botanical-drift-slow absolute -bottom-10 -left-10 h-60 w-64 ${canopy ? "text-white opacity-[0.12]" : "text-[#1E5B3F] opacity-[0.13]"} sm:h-72 sm:w-80`}
       >
         <path
           d="M15 305 C58 220, 112 155, 190 95"
@@ -199,7 +202,7 @@ export function BotanicalBackground() {
         viewBox="0 0 340 300"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="botanical-sway-slow absolute -bottom-8 -right-8 h-64 w-72 text-[#2F6B4F] opacity-[0.14] sm:h-80 sm:w-88"
+        className={`botanical-sway-slow absolute -bottom-8 -right-8 h-64 w-72 ${canopy ? "text-white opacity-[0.14]" : "text-[#2F6B4F] opacity-[0.14]"} sm:h-80 sm:w-88`}
       >
         <path
           d="M320 305 C265 215, 220 145, 168 72"

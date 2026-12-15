@@ -22,6 +22,7 @@ import {
   SidebarTrigger,
   SidebarRail,
   SidebarInset,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,7 @@ import {
   FileText,
   GraduationCap,
   KeyRound,
+  LifeBuoy,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -64,19 +66,26 @@ import {
 } from "lucide-react";
 
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
+import { openSupportWidget } from "@/components/SupportWidget";
 import { ArogyaPanel } from "@/components/arogya/ArogyaPanel";
 import { AROGYA_OPEN_EVENT } from "@/lib/arogya-context";
-import { OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
+import { MOBILE_EDIT_DRAFT_EVENT, OPEN_CHANGE_PASSWORD_EVENT, SIGN_OUT_EVENT } from "@/lib/mobile-ui";
 import { MaintenanceNoticeBubble } from "@/components/arogya/MaintenanceNoticeBubble";
 import { useDepartment, defaultDepartmentLabel, resolveDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import { applyNavOrder, navigationIsActive, profileNavigation, readStudentNavOrder } from "@/lib/academic-navigation";
-import { MobileBottomNav, type MobileAddLogOption } from "@/components/layout/MobileBottomNav";
+import { MobileBottomNav, type MobileAddLogOption, type MobileAddLogSource } from "@/components/layout/MobileBottomNav";
+import { navigationTabsForRole } from "@/lib/navigation-contract";
+import { mobileTabRoute } from "@/lib/mobile-nav-routes";
 import { OutboxPill } from "@/components/offline/OutboxPill";
 import { attachCreateIntentScopeToHistory, buildCreateIntentHref, dispatchLogCreateIntent, getCurrentLogCreateScope, type LogCreateActionId } from "@/lib/log-create-navigation";
 import { logTypeCreateHref, studentLogTypes } from "@/lib/log-types";
 import { psychiatryStudentNavigation } from "@/lib/psychiatry-navigation";
 import { DemoBanner } from "@/components/layout/DemoBanner";
+import { BotanicalBackground } from "@/components/BotanicalBackground";
+import { CanopyHeader, CanopyProvider } from "@/components/layout/CanopyHeader";
+import { CanopySplash } from "@/components/CanopySplash";
+import { TestRoleSwitcher } from "@/components/layout/TestRoleSwitcher";
 
 export type RoleType = "Student" | "Faculty" | "HOD";
 
@@ -114,7 +123,8 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   if (role === "Faculty") {
     const items: NavigationItem[] = [
       { title: "Dashboard", icon: LayoutDashboard, href: "/", activePaths: ["/dashboard"] },
-      { title: "Evaluation Queue", icon: FileText, href: "/review-queue" },
+      { title: config?.enabledFeatures?.psychiatryWorkspace ? "Pending verification" : "Evaluation Queue", icon: FileText, href: "/review-queue",
+        ...(config?.enabledFeatures?.psychiatryWorkspace ? { activePaths: ["/psychiatry/reviews"] } : {}) },
       { title: "Student Progress", icon: UserCheck, href: "/mentees" },
       { title: "Assessments", icon: ClipboardCheck, href: "/assessments" },
     ];
@@ -125,18 +135,23 @@ export function navigationForRole(role: RoleType, dashboardData?: any, loadingBa
   }
 
   if (role === "HOD") {
+    const features = config?.enabledFeatures ?? {};
     const items: NavigationItem[] = [
       { title: "Dashboard", icon: GraduationCap, href: "/roster" },
-      { title: "Student Progress", icon: UserCheck, href: "/mentees" },
-      { title: "Review Queue", icon: FileText, href: "/review-queue" },
+      { title: features.simplifiedStaffMenus ? "Residents & faculty" : "Student Progress", icon: UserCheck, href: "/mentees",
+        ...(features.simplifiedStaffMenus ? { activePaths: ["/student-access", "/professors"] } : {}) },
+      { title: features.psychiatryWorkspace ? "Pending verification" : "Review Queue", icon: FileText, href: "/review-queue",
+        ...(features.psychiatryWorkspace ? { activePaths: ["/psychiatry/reviews"] } : {}) },
       { title: "Add Assessment", icon: ClipboardCheck, href: "/assessments" },
-      { title: "Pending Students", icon: UserPlus, href: "/student-access" },
-      { title: "Add Faculty", icon: UserCheck, href: "/professors" },
     ];
-    if (config?.enabledFeatures?.yearlyAttendance || config?.enabledFeatures?.dailyAttendance) {
-      items.push({ title: config?.enabledFeatures?.yearlyAttendance ? "Yearly Attendance" : "Daily Attendance", icon: CalendarDays, href: "/daily-attendance" });
+    if (!features.simplifiedStaffMenus) {
+      items.push({ title: "Pending Students", icon: UserPlus, href: "/student-access" });
+      items.push({ title: "Add Faculty", icon: UserCheck, href: "/professors" });
     }
-    items.push({ title: "Requirements", icon: ClipboardCheck, href: "/requirements" });
+    if (features.yearlyAttendance || features.dailyAttendance) {
+      items.push({ title: features.yearlyAttendance ? "Yearly Attendance" : "Daily Attendance", icon: CalendarDays, href: "/daily-attendance" });
+    }
+    items.push({ title: features.hideTrainingTargets ? "Department settings" : "Requirements", icon: ClipboardCheck, href: "/requirements" });
     return items;
   }
 
@@ -263,6 +278,26 @@ function assistantWorkflowForPath(path: string, role: RoleType): string | undefi
     "/professors": "faculty-management", "/requirements": "requirements",
   };
   return map[page];
+}
+
+function SupportMenuItem() {
+  const { setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarMenuItem className="md:hidden">
+      <SidebarMenuButton
+        type="button"
+        onClick={(event) => {
+          setOpenMobile(false);
+          openSupportWidget({ trigger: event.currentTarget });
+        }}
+        className="h-11 w-full rounded-xl px-3 text-soft-ink hover:border hover:border-card-edge hover:bg-card hover:text-forest"
+      >
+        <LifeBuoy className="h-4 w-4" />
+        <span className="flex-1 truncate text-[13px]">Help &amp; support</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 }
 
 export function AppLayout({
@@ -500,9 +535,6 @@ export function AppLayout({
   const navigationItems = React.useMemo(() => {
     const items = navigationForRole(activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels)
       .map((item) => (item.href === "/academics" && academicLogbook ? { ...item, title: academicLogbook.title } : item));
-    if ((activeRole === "Faculty" || activeRole === "HOD") && config?.enabledFeatures?.psychiatryWorkspace) {
-      items.splice(1, 0, { title: "Psychiatry reviews", icon: FileText, href: "/psychiatry/reviews" });
-    }
     const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
     if (activeRole === "Student" && !isDepartmentSwitching) {
       // The Mochi entry is how a resident reaches the page on desktop, where the bottom bar is hidden.
@@ -512,6 +544,11 @@ export function AppLayout({
     return ordered;
   }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
+  const hodMobileTabTitle = activeRole === "HOD"
+    ? navigationTabsForRole("HOD").find((tab) =>
+      (tab.id === "members" || tab.id === "department") && mobileTabRoute("HOD", tab.id)?.href === location,
+    )?.label ?? null
+    : null;
   const studentAddLogOptions = React.useMemo<MobileAddLogOption[]>(() => {
     if (activeRole !== "Student" || isDepartmentSwitching || !config) return [];
     return studentLogTypes({
@@ -520,23 +557,37 @@ export function AppLayout({
     });
   }, [activeRole, isDepartmentSwitching, config, demoMode, navigationItems, academicLogbook, academics, clinicalWorkCategories.length]);
 
-  const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption) => {
+  const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption, source: MobileAddLogSource = "mochi-coach") => {
     if (isDepartmentSwitching || !config) return;
     const scope = getCurrentLogCreateScope();
     if (!scope) return;
-    if (option.action === "psychiatry-entry") { setLocation(logTypeCreateHref(option.href, option.action)); return; }
+    const isPhoneViewport = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(max-width: 767px)").matches;
+    const returnTo = source === "plus-sheet" && isPhoneViewport && typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+      : undefined;
+    if (option.action === "psychiatry-entry") {
+      const targetHref = logTypeCreateHref(option.href, option.action);
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
+      if (currentPath !== targetHref) {
+        setLocation(targetHref);
+      }
+      attachCreateIntentScopeToHistory(option.action, scope, returnTo);
+      return;
+    }
     const currentPath = typeof window !== "undefined" ? window.location.pathname : location;
     if (currentPath === option.href) {
       if (typeof window !== "undefined") {
         const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         window.history.replaceState(window.history.state, "", buildCreateIntentHref(currentUrl, option.action));
-        attachCreateIntentScopeToHistory(option.action, scope);
+        attachCreateIntentScopeToHistory(option.action, scope, returnTo);
       }
       dispatchLogCreateIntent(option.action, option.href, scope);
       return;
     }
     setLocation(buildCreateIntentHref(option.href, option.action));
-    attachCreateIntentScopeToHistory(option.action, scope);
+    attachCreateIntentScopeToHistory(option.action, scope, returnTo);
   }, [config, isDepartmentSwitching, location, setLocation]);
 
   const handleEditDraft = React.useCallback((kind: "case" | "procedure", id: string) => {
@@ -561,6 +612,15 @@ export function AppLayout({
     setLocation(buildCreateIntentHref(`${targetPath}?draft=${encodeURIComponent(id)}`, action));
     attachCreateIntentScopeToHistory(action, scope);
   }, [config, isDepartmentSwitching, location, setLocation]);
+
+  React.useEffect(() => {
+    const editDraft = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind?: "case" | "procedure"; id?: string }>).detail;
+      if (detail?.kind && detail.id) handleEditDraft(detail.kind, detail.id);
+    };
+    window.addEventListener(MOBILE_EDIT_DRAFT_EVENT, editDraft);
+    return () => window.removeEventListener(MOBILE_EDIT_DRAFT_EVENT, editDraft);
+  }, [handleEditDraft]);
 
   
   React.useEffect(() => {
@@ -644,13 +704,7 @@ export function AppLayout({
           <Sidebar collapsible="icon" className="print-hidden border-r border-line-soft bg-white/95 shadow-[0_24px_80px_color-mix(in_srgb,var(--gothos-forest)_6%,transparent)] backdrop-blur-xl">
             <SidebarHeader className="h-[74px] overflow-hidden border-b border-line-soft p-4 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
               <div className="relative flex h-full w-full items-center overflow-hidden group-data-[collapsible=icon]:justify-center">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-forest text-white shadow-[0_12px_28px_color-mix(in_srgb,var(--gothos-forest)_20%,transparent)] transition-colors duration-200" style={demoMode ? { backgroundColor: "var(--demo-accent)", color: "var(--demo-accent-foreground)" } : undefined}>
-                  <BookOpenCheck className="h-6 w-6" />
-                </div>
-                <div className="absolute left-[52px] top-1/2 w-[180px] -translate-y-1/2 whitespace-nowrap transition-opacity duration-150 group-data-[collapsible=icon]:pointer-events-none group-data-[collapsible=icon]:opacity-0">
-                  <p className="font-display text-lg font-bold leading-tight text-ink">E-Logbook</p>
-                  <p className="mt-0.5 text-[11px] font-medium text-helper">Clinical training records</p>
-                </div>
+                <img src="/gothos-logo.png" alt="Gothos Labs" className="h-10 w-auto max-w-[190px] object-contain group-data-[collapsible=icon]:max-w-[40px]" />
               </div>
             </SidebarHeader>
 
@@ -661,6 +715,7 @@ export function AppLayout({
                 </SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu className="gap-1">
+                    <SupportMenuItem />
                     <AnimatePresence>
                     {visibleNavigationItems.map((item, index) => {
                       const isActive = navigationIsActive(location, item);
@@ -755,23 +810,19 @@ export function AppLayout({
             <SidebarRail />
           </Sidebar>
 
-          <SidebarInset className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-transparent">
-            <header className="print-hidden sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line-soft bg-white/90 px-3 backdrop-blur-xl md:h-[72px] md:px-6">
-              <div className="flex min-w-0 items-center gap-2 md:gap-3">
-                <SidebarTrigger data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />
-                <div className="hidden h-7 w-px bg-sage sm:block" />
-                <div className="min-w-0">
-                  <p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
-                    <span className="hidden md:inline">Department of {department.name}</span>
-                    <span className="md:hidden">{location === "/progress" ? "Your progress" : visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
-                  </p>
-                  <p className="truncate text-[11px] font-medium text-helper">
-                    <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
+          <SidebarInset className="isolate flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-transparent">
+            <CanopyProvider>
+            <div className="print-hidden md:hidden"><BotanicalBackground variant="app" /></div>
+            <CanopyHeader
+              leading={<SidebarTrigger aria-label="Open navigation menu" data-demo-sidebar-trigger className="rounded-xl text-forest hover:bg-white" />}
+              title={<p className="mobile-shell-title truncate font-display text-base font-bold text-ink">
+                <span className="hidden md:inline">Department of {department.name}</span>
+                <span className="md:hidden">{location === "/progress" ? "Your progress" : hodMobileTabTitle || visibleNavigationItems.find((item) => navigationIsActive(location, item))?.title || "E-Logbook"}</span>
+              </p>}
+              subtitle={<p className="truncate text-[11px] font-medium text-helper">
+                <span className="hidden md:inline">{activeRole} workspace</span><span className="md:hidden">{department.name}</span>
+              </p>}
+              actions={ <>
                 {activeRole === "Student" && <OutboxPill onEditDraft={handleEditDraft} />}
                 {activeRole === "Student" && (
                   <Button
@@ -779,7 +830,9 @@ export function AppLayout({
                     aria-label="Print logbook"
                     variant="outline"
                     size="sm"
-                    onClick={() => window.open('/print', '_blank')}
+                    // The Psychiatry workspace prints its own report from Summary & print; the generic
+                    // consolidated print does not hold the workspace's entries.
+                    onClick={() => config?.enabledFeatures?.psychiatryWorkspace ? setLocation("/psychiatry/summary") : window.open('/print', '_blank')}
                     title="Print the complete consolidated record."
                     className="border-card-edge bg-card text-forest shadow-[0_12px_24px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] h-8 w-8 px-0 sm:w-auto sm:px-3"
                   >
@@ -838,33 +891,34 @@ export function AppLayout({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-            </header>
+              </>}
+            />
 
-            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " flex min-h-[28rem] flex-col" : ""}`}>
+            <main data-demo-page={location} className={`mx-auto w-full max-w-[1380px] flex-1 p-4 pb-28 md:p-6 md:pb-6 lg:p-8${onMochiPage ? " md:flex md:min-h-[28rem] md:flex-col max-md:p-0" : ""}`}>
               {maintenanceLoadError && <div role="alert" className="mb-4 rounded-xl border border-status-border bg-status px-4 py-3 text-sm text-status-foreground">
                 {maintenanceLoadError} <button type="button" className="ml-2 font-semibold underline" onClick={() => setMaintenanceRefreshToken((value) => value + 1)}>Retry</button>
               </div>}
-                <DemoBanner />
+              <DemoBanner />
+              {currentUser?.testRoles && !currentUser.isDemoMode && !currentUser.impersonated && (
+                <TestRoleSwitcher user={currentUser} />
+              )}
               <div className="print-only mb-6 border-b border-input pb-4">
                 <p className="page-eyebrow">Department of {department.name}</p>
                 <h1 className="mt-1 text-2xl font-bold">Resident Training Record</h1>
               </div>
               {demoMode && reduceMotion === false ? (
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={location}
-                    initial={{ opacity: 0, x: 12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -8 }}
-                    transition={{ duration: 0.2, ease: "easeOut" }}
-                  >
-                    {children}
-                  </motion.div>
-                </AnimatePresence>
+                <motion.div
+                  key={location}
+                  initial={{ opacity: 0, x: 12 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                >
+                  {children}
+                </motion.div>
               ) : children}
               {studentMochi && mochiPanel}
             </main>
+            </CanopyProvider>
           </SidebarInset>
           <MobileBottomNav
             role={activeRole}
@@ -875,7 +929,8 @@ export function AppLayout({
             onAddLogSelect={handleMobileAddLogSelect}
             facultyAttendanceAvailable={navigationItems.some((item) => item.href === "/daily-attendance")}
           />
-          <Toaster position="top-right" richColors />
+          <CanopySplash />
+          <Toaster position="top-right" mobilePosition="top-center" richColors />
 
           {!studentMochi && mochiPanel}
 

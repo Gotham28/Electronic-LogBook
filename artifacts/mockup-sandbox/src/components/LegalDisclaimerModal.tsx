@@ -2,7 +2,8 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { ShieldAlert } from "lucide-react";
 import { getCurrentUser, isDemoMode } from "@/lib/session";
-import { acceptStudentDeclaration } from "@/lib/apiClient";
+import { acceptStudentDeclaration, getOwnProfile } from "@/lib/apiClient";
+import { startDeclarationCheck } from "@/lib/declarationGate";
 
 interface Props {
   activeRole: string;
@@ -11,32 +12,58 @@ interface Props {
 
 export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [isChecking, setIsChecking] = React.useState(false);
   const [canAccept, setCanAccept] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
   const user = getCurrentUser();
+  const userId = user?.id;
+  const isDemo = Boolean(user?.isDemoMode);
 
   React.useEffect(() => {
     // Only apply to Student (Resident) role
-    if (activeRole !== "Student" || !user) {
+    if (activeRole !== "Student" || userId == null) {
+      setIsChecking(false);
+      setIsOpen(false);
       onBlockingChange?.(false);
+      document.body.style.overflow = 'unset';
       return;
     }
-    
-    // Check if they've already accepted on this device
-    const accepted = localStorage.getItem(`disclaimer_accepted_${user.id}`);
-    if (!accepted) {
-      setIsOpen(true);
-      onBlockingChange?.(true);
-      // Disable scrolling on the body behind the modal
-      document.body.style.overflow = 'hidden';
-    } else {
-      onBlockingChange?.(false);
-    }
+
+    setCanAccept(false);
+    const cancel = startDeclarationCheck({
+      userId,
+      isDemo,
+      storage: localStorage,
+      getProfile: getOwnProfile,
+      timeoutMs: 5000,
+      onChecking: () => {
+        setIsChecking(true);
+        setIsOpen(false);
+        onBlockingChange?.(true);
+        document.body.style.overflow = 'hidden';
+      },
+      onShow: () => {
+        setIsChecking(false);
+        setIsOpen(true);
+        onBlockingChange?.(true);
+        document.body.style.overflow = 'hidden';
+      },
+      onClear: () => {
+        setIsChecking(false);
+        setIsOpen(false);
+        onBlockingChange?.(false);
+        document.body.style.overflow = 'unset';
+      },
+    });
 
     return () => {
+      cancel();
+      setIsChecking(false);
+      setIsOpen(false);
+      onBlockingChange?.(false);
       document.body.style.overflow = 'unset';
     };
-  }, [activeRole, user, onBlockingChange]);
+  }, [activeRole, userId, isDemo, onBlockingChange]);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
@@ -55,7 +82,14 @@ export function LegalDisclaimerModal({ activeRole, onBlockingChange }: Props) {
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen) {
+    if (!isChecking || activeRole !== "Student" || isDemo) return null;
+    return (
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-white" role="status" aria-busy="true" aria-live="polite">
+        <span className="text-sm text-helper">Checking your account...</span>
+      </div>
+    );
+  }
 
   const handleAccept = () => {
     if (user) {

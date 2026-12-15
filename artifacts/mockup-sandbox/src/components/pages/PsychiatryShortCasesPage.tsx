@@ -6,6 +6,8 @@ import {
   readPsychiatryAdditionalDiagnoses, isPsychiatryShortCase, psychiatryActivityLabel, normalizePsychiatryOther,
   psychiatryOtherPrefix, psychiatryOtherTextLimit, psychiatryOtherMaxCount, type PsychiatryShortCase,
 } from "@workspace/api-zod";
+import { FreshFormSection, FreshFormShell } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Chapter06DiagnosisPicker } from "@/components/Chapter06DiagnosisPicker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +17,7 @@ import { localDateValue } from "@/lib/quarterly-appraisal";
 import { statusBadgeClasses } from "@/lib/status-styles";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { executePendingCreateReturn, readPendingCreateReturn, type PendingCreateReturn } from "@/lib/log-create-navigation";
 
 export const SHORT_CASES_PATH = "/psychiatry/short-cases";
 
@@ -57,6 +60,12 @@ const initialForm: Form = {
   consultant: "",
   learningPoint: "",
 };
+const shortCaseSections = [
+  { id: "short-case-patient", label: "Patient & setting" },
+  { id: "short-case-diagnosis", label: "Diagnosis" },
+  { id: "short-case-activities", label: "Clinical tags & activities" },
+  { id: "short-case-consultant", label: "Unit & consultant" },
+];
 const statusLabels = { pending: "Pending", verified: "Verified", rejected: "Returned" };
 const selectStyle = "h-10 w-full rounded-xl border border-line-soft bg-white px-3 text-base text-ink focus:border-forest focus:outline-none focus:ring-2 focus:ring-ring/20 sm:text-sm";
 const inputStyle = "rounded-xl border-line-soft bg-white focus-visible:border-forest";
@@ -86,7 +95,7 @@ function Chips<T extends string>({ label, options, selected, onToggle, allowOthe
   }
   return <fieldset className="space-y-2"><legend className="text-sm font-semibold text-ink">{label}</legend>
     <div className="flex flex-wrap gap-2">{[...options, ...customSelected].map((option) => <button key={option} type="button" aria-pressed={selected.includes(option)} onClick={() => onToggle(option)}
-      className="rounded-full border border-line-soft bg-white px-3.5 py-1.5 text-sm font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white">
+      className="fp-chip rounded-full border border-line-soft bg-white px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:bg-mist aria-pressed:border-forest aria-pressed:bg-forest aria-pressed:text-white sm:px-3.5 sm:text-sm">
       {psychiatryActivityLabel(option)}
     </button>)}</div>
     {allowOther && <div className="space-y-1 pt-1">
@@ -139,8 +148,12 @@ function formFor(entry?: CaseEntry): Form {
   };
 }
 
-function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: CaseEntry; studentId: number; departmentId: number; onSave: () => void }) {
+function ShortCaseForm({ entry, studentId, departmentId, createReturn = null, onSave }: { entry?: CaseEntry; studentId: number; departmentId: number; createReturn?: PendingCreateReturn | null; onSave: () => void }) {
   const [, navigate] = useLocation();
+  const isMobile = useIsMobile();
+  const [pendingCreateReturn] = useState<PendingCreateReturn | null>(() => (
+    isMobile && !entry ? createReturn : null
+  ));
   const [form, setForm] = useState(() => formFor(entry));
   const [faculty, setFaculty] = useState<Array<{ id: number; name?: string; fullName?: string }> | null>(null);
   const [error, setError] = useState("");
@@ -200,19 +213,51 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
     }
   }
 
-  return <>
-    <div className="flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <p className="page-eyebrow mb-1">New entry</p>
-        <h1 className="page-title font-display font-bold tracking-tight">{entry ? "Edit short case" : "Add short case"}</h1>
-      </div>
-      <Button variant="outline" className="border-line-soft text-forest hover:bg-mist" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>
-    </div>
-    {entry?.status === "verified" && <p role="status" className="mt-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>}
-    <form onSubmit={save} className="mt-6 w-full max-w-3xl space-y-6 rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] sm:p-6">
+  const cancel = isMobile && !entry && pendingCreateReturn ? (
+    <Button
+      type="button"
+      variant="outline"
+      className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist"
+      onClick={() => {
+        if (executePendingCreateReturn(pendingCreateReturn) === "skipped") {
+          navigate(SHORT_CASES_PATH);
+        }
+      }}
+    >
+      Cancel
+    </Button>
+  ) : (
+    <Button variant="outline" className="fp-btn fp-btn--ghost border-line-soft text-forest hover:bg-mist" asChild><Link href={SHORT_CASES_PATH}>Cancel</Link></Button>
+  );
+
+  return <FreshFormShell
+    mobile={isMobile}
+    sections={shortCaseSections}
+    formClassName="fp-psychiatry-form mt-6 w-full max-w-3xl space-y-6 rounded-2xl border border-line-soft bg-white p-5 shadow-[0_12px_32px_color-mix(in_srgb,var(--gothos-forest)_5%,transparent)] sm:p-6"
+    onSubmit={save}
+    page={{
+      heading: (
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="page-eyebrow mb-1">New entry</p>
+            <h1 className="page-title font-display font-bold tracking-tight">{entry ? "Edit short case" : "Add short case"}</h1>
+          </div>
+          {!isMobile && cancel}
+        </div>
+      ),
+      notice: entry?.status === "verified" && <p role="status" className="mt-4 max-w-3xl rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">Editing a verified entry sends it back for verification.</p>,
+      footer: (
+        <div className="fp-psychiatry-form-actions border-t border-line-soft pt-4">
+          {isMobile && cancel}
+          <Button type="submit" disabled={saving || !faculty} className="fp-btn min-h-11 bg-forest text-white hover:bg-deep">{saving ? "Saving…" : "Save"}</Button>
+        </div>
+      ),
+    }}
+  >
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft p-3.5 text-sm text-terracotta"><span>{error}</span>{!faculty && <Button type="button" variant="outline" size="sm" onClick={() => void loadFaculty()}>Retry</Button>}</div>}
       {entry?.facultyRemarks && <p className="rounded-xl border border-ochre-border bg-ochre-soft p-3.5 text-sm text-ink">{entry.facultyRemarks}</p>}
-      <section className="space-y-4">
+    <FreshFormSection mobile={isMobile} section={shortCaseSections[0]}>
+      <section className="fp-psychiatry-section-content space-y-4">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-helper">Patient &amp; setting</h2>
         <Chips label="Seen in" options={SHORT_CASE_SETTINGS} selected={[form.seenIn]} onToggle={(value) => update("seenIn", value)} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -222,7 +267,9 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
           </select></Field>
         </div>
       </section>
-      <section className="space-y-4 border-t border-line-soft pt-5">
+    </FreshFormSection>
+    <FreshFormSection mobile={isMobile} section={shortCaseSections[1]}>
+      <section className="fp-psychiatry-section-content space-y-4 border-t border-line-soft pt-5">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-helper">Diagnosis</h2>
         <Chapter06DiagnosisPicker code={form.diagnosisCode} onSelect={(code) => update("diagnosisCode", code)} />
         {form.additionalDiagnosisCodes.map((code, index) => <fieldset key={index} className="space-y-3 rounded-xl border border-line-soft bg-mist/40 p-4">
@@ -234,7 +281,9 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
           onClick={() => update("additionalDiagnosisCodes", [...form.additionalDiagnosisCodes, ""])}>Add another psychiatric diagnosis</Button>
         <Field label="Medical diagnosis (optional)"><Input className={inputStyle} value={form.medicalDiagnosis} maxLength={psychiatryDiagnosisTextLimit} onChange={(event) => update("medicalDiagnosis", event.target.value)} /></Field>
       </section>
-      <section className="space-y-4 border-t border-line-soft pt-5">
+    </FreshFormSection>
+    <FreshFormSection mobile={isMobile} section={shortCaseSections[2]}>
+      <section className="fp-psychiatry-section-content space-y-4 border-t border-line-soft pt-5">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-helper">Clinical tags &amp; activities</h2>
         <Chips label="Tags" options={SHORT_CASE_TAGS} selected={form.tags} onToggle={(value) => update("tags", toggle(form.tags, value))} allowOther />
         <Chips label="What you did" options={SHORT_CASE_ACTIVITIES} selected={form.activities} onToggle={(value) => update("activities", toggle(form.activities, value))} allowOther />
@@ -249,7 +298,9 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
         )}
         <Field label="Management / learning outcome"><Textarea className={inputStyle} maxLength={4000} value={form.learningPoint} onChange={(event) => update("learningPoint", event.target.value)} /></Field>
       </section>
-      <section className="space-y-4 border-t border-line-soft pt-5">
+    </FreshFormSection>
+    <FreshFormSection mobile={isMobile} section={shortCaseSections[3]}>
+      <section className="fp-psychiatry-section-content space-y-4 border-t border-line-soft pt-5">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-helper">Unit &amp; consultant</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -264,15 +315,13 @@ function ShortCaseForm({ entry, studentId, departmentId, onSave }: { entry?: Cas
           </select></Field>
         </div>
       </section>
-      <div className="border-t border-line-soft pt-4">
-        <Button type="submit" disabled={saving || !faculty} className="bg-forest text-white hover:bg-deep">{saving ? "Saving…" : "Save"}</Button>
-      </div>
-    </form>
-  </>;
+    </FreshFormSection>
+  </FreshFormShell>;
 }
 
-export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { mode?: "list" | "add" | "edit"; entryId?: number; onSave: () => void }) {
+export function PsychiatryShortCasesPage({ mode = "list", entryId, createReturn, onSave }: { mode?: "list" | "add" | "edit"; entryId?: number; createReturn?: PendingCreateReturn | null; onSave: () => void }) {
   const user = useCurrentUser();
+  const isMobile = useIsMobile();
   const studentId = user?.studentProfileId;
   const departmentId = user?.departmentId;
   const [entries, setEntries] = useState<CaseEntry[] | null>(null);
@@ -298,8 +347,11 @@ export function PsychiatryShortCasesPage({ mode = "list", entryId, onSave }: { m
 
   if (!studentId || !departmentId || user?.isDemoMode) return <p role="alert" className="text-terracotta">An active resident account is required.</p>;
   const entry = entries?.find((row) => row.id === entryId);
+  const resolvedCreateReturn = mode === "add" && isMobile
+    ? (createReturn !== undefined ? createReturn : readPendingCreateReturn("psychiatry-entry", `${SHORT_CASES_PATH}/new`))
+    : null;
   return <section className="text-ink">
-    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} onSave={onSave} /> : error ? <div className="space-y-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4"><p role="alert" className="text-sm text-terracotta">{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load()}>Retry</Button></div> : mode === "edit" ? (
+    {mode === "add" ? <ShortCaseForm studentId={studentId} departmentId={departmentId} createReturn={resolvedCreateReturn} onSave={onSave} /> : error ? <div className="space-y-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4"><p role="alert" className="text-sm text-terracotta">{error}</p><Button type="button" variant="outline" size="sm" onClick={() => void load()}>Retry</Button></div> : mode === "edit" ? (
       entries === null ? <p role="status" className="text-sm text-helper">Loading short case…</p> : entry ?
         <ShortCaseForm key={entry.id} entry={entry} studentId={studentId} departmentId={departmentId} onSave={onSave} /> :
         <p role="alert" className="text-sm text-ink">This short case is unavailable for editing. <Link className="font-semibold text-forest underline" href={SHORT_CASES_PATH}>Return to Short cases</Link></p>

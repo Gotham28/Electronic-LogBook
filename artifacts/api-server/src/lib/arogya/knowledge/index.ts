@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { commonWorkflows } from "./common.js";
 import { facultyWorkflows } from "./faculty.js";
 import { hodWorkflows } from "./hod.js";
+import { psychiatryWorkflows } from "./psychiatry.js";
 import { residentWorkflows } from "./resident.js";
 import type { ArogyaAction, ArogyaRole, RetrievedWorkflow, WorkflowEntry } from "./types.js";
 
@@ -10,6 +11,7 @@ export * from "./types.js";
 const registry: readonly WorkflowEntry[] = [
   ...commonWorkflows,
   ...residentWorkflows,
+  ...psychiatryWorkflows,
   ...facultyWorkflows,
   ...hodWorkflows,
 ];
@@ -18,13 +20,18 @@ const retrievalStopWords = new Set([
   "a", "an", "and", "are", "as", "at", "be", "can", "do", "does", "for", "from", "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "the", "to", "what", "when", "where", "which", "who", "why",
 ]);
 
+/** Every workflow id, for the model tool that looks one up. */
+export const workflowIds: readonly string[] = [...new Set(registry.map((entry) => entry.id))];
+
 export const knowledgeSources = [...new Set(registry.flatMap((entry) => entry.sources))].sort();
 
 const canonical = JSON.stringify(registry);
 export const knowledgeVersion = createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 
 export function roleWorkflows(role: ArogyaRole, features: Record<string, boolean>): RetrievedWorkflow[] {
-  return registry.filter((entry) => entry.roles.includes(role)).map((entry) => {
+  // Psychiatry workspace pages do not exist for other departments, not even as unavailable entries.
+  return registry.filter((entry) => entry.roles.includes(role) &&
+    !(entry.availability?.key === "psychiatryWorkspace" && features.psychiatryWorkspace !== true)).map((entry) => {
     let available = true;
     if (entry.availability) {
       const actual = features[entry.availability.key] === true;

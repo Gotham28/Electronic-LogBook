@@ -31,6 +31,7 @@ import { formatLogbookDate, todayForInput } from "@/lib/logbook-config";
 import { useDepartment } from "@/lib/department-context";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type ClinicalWorkLog = {
@@ -55,6 +56,12 @@ type ClinicalWorkLog = {
 const emptyForm = () => ({ date: todayForInput(), category: "", subType: "", patientAge: "", patientSex: "", caseNumber: "", supervisorId: "",
   organSystem: "", clinicalFindings: "", competency: "" });
 
+const CLINICAL_SECTIONS = [
+  { id: "clinical-form-work", label: "Work" },
+  { id: "clinical-form-patient", label: "Patient" },
+  { id: "clinical-form-review", label: "Review" },
+] as const;
+
 export function ClinicalWorksPage() {
   const isMobile = useIsMobile();
   const { config, clinicalWorkCategories, clinicalWorkSubtypes, competencyLevels, academicLogbook } = useDepartment();
@@ -75,6 +82,7 @@ export function ClinicalWorksPage() {
     setOpen(true);
   }, {
     targetPath: "/clinical-works",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "clinical-work",
@@ -244,7 +252,7 @@ export function ClinicalWorksPage() {
           <ResponsiveModalTrigger asChild>
             <Button disabled={clinicalWorkCategories.length === 0}><PlusCircle className="h-4 w-4" /> Log clinical work</Button>
           </ResponsiveModalTrigger>
-          <ResponsiveModalContent className="max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-2xl">
+          <ResponsiveModalContent className="fp-form-dialog fp-form-entry max-h-[90vh] overflow-y-auto rounded-2xl bg-white sm:max-w-2xl">
             <ResponsiveModalHeader>
               <ResponsiveModalTitle className="flex items-center gap-2 text-xl"><Stethoscope className="h-5 w-5 text-forest" /> {editStatus === "rejected" ? "Resubmit clinical work" : editId ? "Edit clinical work" : "New clinical work"}</ResponsiveModalTitle>
               <ResponsiveModalDescription>{editStatus === "rejected" ? "Review the faculty feedback below, edit the details, and resubmit for verification." : "All fields are required."}</ResponsiveModalDescription>
@@ -262,89 +270,96 @@ export function ClinicalWorksPage() {
                 </div>
               )}
               {user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="clinical-work" disabled={submitting} onExtracted={applyMochiDraft} />
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="clinical-work" disabled={submitting} onExtracted={applyMochiDraft} freshForm={isMobile} />
               ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Category" htmlFor="cw-category">
-                  <Select value={form.category} onValueChange={(value) => setField("category", value)}>
-                    <SelectTrigger id="cw-category"><SelectValue placeholder="Select a category" /></SelectTrigger>
-                    <SelectContent>
-                      {clinicalWorkCategories.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                {formSubTypes.length > 0 && (
-                  <Field label="Sub-type" htmlFor="cw-subtype">
-                    <Select value={form.subType} onValueChange={(value) => setField("subType", value)}>
-                      <SelectTrigger id="cw-subtype"><SelectValue placeholder="Select a sub-type" /></SelectTrigger>
+              <FreshFormNavigation mobile={isMobile} sections={CLINICAL_SECTIONS} />
+              <FreshFormSection mobile={isMobile} section={CLINICAL_SECTIONS[0]}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Category" htmlFor="cw-category">
+                    <Select value={form.category} onValueChange={(value) => setField("category", value)}>
+                      <SelectTrigger id="cw-category"><SelectValue placeholder="Select a category" /></SelectTrigger>
                       <SelectContent>
-                        {formSubTypes.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                        {clinicalWorkCategories.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </Field>
-                )}
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Date" htmlFor="cw-date"><Input id="cw-date" type="date" value={form.date} onChange={(e) => setField("date", e.target.value)} required /></Field>
-                <Field label="Case number" htmlFor="cw-case"><Input id="cw-case" inputMode="numeric" value={form.caseNumber} onChange={(e) => setField("caseNumber", e.target.value)} required maxLength={160} /></Field>
-                <Field label="Age" htmlFor="cw-age"><Input id="cw-age" value={form.patientAge} onChange={(e) => setField("patientAge", e.target.value)} placeholder="e.g. 45 years" required maxLength={160} /></Field>
-                <Field label="Sex" htmlFor="cw-sex">
-                  <Select value={form.patientSex} onValueChange={(value) => setField("patientSex", value)}>
-                    <SelectTrigger id="cw-sex"><SelectValue placeholder="Select" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="male">Male</SelectItem>
-                      <SelectItem value="female">Female</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
-              <Field label="Reviewing faculty member" htmlFor="cw-supervisor">
-                {professorsError ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p role="alert" className="text-sm text-status-foreground">{professorsError}</p>
-                    <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
-                  </div>
-                ) : (
-                  <Select value={form.supervisorId} onValueChange={(value) => setField("supervisorId", value)}>
-                    <SelectTrigger id="cw-supervisor"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
-                    <SelectContent>
-                      {professors.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
-              {/* Radiology-specific fields — only shown when the department has organ system options */}
-              {competencyLevels.length > 0 && (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    
-                    {competencyLevels.length > 0 && (
-                      <Field label="Competency Level *" htmlFor="cw-competency">
-                        <Select value={form.competency} onValueChange={(value) => setField("competency", value)}>
-                          <SelectTrigger id="cw-competency"><SelectValue placeholder="Select competency" /></SelectTrigger>
-                          <SelectContent>
-                            {competencyLevels.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                    )}
-                  </div>
-                  <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
-                    <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
-                      Clinical Findings (optional)
-                    </summary>
-                    <div className="mt-3 md:mt-0">
-                      <Field label="Clinical Findings" htmlFor="cw-findings">
-                        <Textarea id="cw-findings" value={form.clinicalFindings}
-                          onChange={(e) => setField("clinicalFindings", e.target.value)}
-                          placeholder="Record what was found on the imaging study or procedure…"
-                          maxLength={5000} className="min-h-[80px] resize-y" />
-                      </Field>
+                  {formSubTypes.length > 0 && (
+                    <Field label="Sub-type" htmlFor="cw-subtype">
+                      <Select value={form.subType} onValueChange={(value) => setField("subType", value)}>
+                        <SelectTrigger id="cw-subtype"><SelectValue placeholder="Select a sub-type" /></SelectTrigger>
+                        <SelectContent>
+                          {formSubTypes.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  )}
+                </div>
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={CLINICAL_SECTIONS[1]}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Date" htmlFor="cw-date"><Input id="cw-date" type="date" value={form.date} onChange={(e) => setField("date", e.target.value)} required /></Field>
+                  <Field label="Case number" htmlFor="cw-case"><Input id="cw-case" inputMode="numeric" value={form.caseNumber} onChange={(e) => setField("caseNumber", e.target.value)} required maxLength={160} /></Field>
+                  <Field label="Age" htmlFor="cw-age"><Input id="cw-age" value={form.patientAge} onChange={(e) => setField("patientAge", e.target.value)} placeholder="e.g. 45 years" required maxLength={160} /></Field>
+                  <Field label="Sex" htmlFor="cw-sex">
+                    <Select value={form.patientSex} onValueChange={(value) => setField("patientSex", value)}>
+                      <SelectTrigger id="cw-sex"><SelectValue placeholder="Select" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="male">Male</SelectItem>
+                        <SelectItem value="female">Female</SelectItem>
+                        <SelectItem value="other">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              </FreshFormSection>
+              <FreshFormSection mobile={isMobile} section={CLINICAL_SECTIONS[2]}>
+                <Field label="Reviewing faculty member" htmlFor="cw-supervisor">
+                  {professorsError ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p role="alert" className="text-sm text-status-foreground">{professorsError}</p>
+                      <Button type="button" variant="outline" size="sm" onClick={openArogya}>Ask Mochi about this</Button>
                     </div>
-                  </details>
-                </>
-              )}
+                  ) : (
+                    <Select value={form.supervisorId} onValueChange={(value) => setField("supervisorId", value)}>
+                      <SelectTrigger id="cw-supervisor"><SelectValue placeholder="Select a faculty member" /></SelectTrigger>
+                      <SelectContent>
+                        {professors.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
+                {/* Radiology-specific fields — only shown when the department has organ system options */}
+                {competencyLevels.length > 0 && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                    
+                      {competencyLevels.length > 0 && (
+                        <Field label="Competency Level *" htmlFor="cw-competency">
+                          <Select value={form.competency} onValueChange={(value) => setField("competency", value)}>
+                            <SelectTrigger id="cw-competency"><SelectValue placeholder="Select competency" /></SelectTrigger>
+                            <SelectContent>
+                              {competencyLevels.map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      )}
+                    </div>
+                    <details open={!isMobile} className="rounded-xl border border-line-soft bg-mist/30 p-3 md:border-0 md:bg-transparent md:p-0">
+                      <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wide text-forest md:hidden">
+                        Clinical Findings (optional)
+                      </summary>
+                      <div className="mt-3 md:mt-0">
+                        <Field label="Clinical Findings" htmlFor="cw-findings">
+                          <Textarea id="cw-findings" value={form.clinicalFindings}
+                            onChange={(e) => setField("clinicalFindings", e.target.value)}
+                            placeholder="Record what was found on the imaging study or procedure…"
+                            maxLength={5000} className="min-h-[80px] resize-y" />
+                        </Field>
+                      </div>
+                    </details>
+                  </>
+                )}
+              </FreshFormSection>
               <ResponsiveModalFooter className="sticky bottom-0 z-10 -mx-4 border-t border-line-soft bg-card/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
                 <ResponsiveModalClose asChild><Button type="button" variant="outline" disabled={submitting}>Cancel</Button></ResponsiveModalClose>
                 <Button 

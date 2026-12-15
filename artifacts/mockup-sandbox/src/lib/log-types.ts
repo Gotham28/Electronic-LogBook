@@ -14,7 +14,7 @@ import { Award, FileText } from "lucide-react";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import type { DepartmentConfig } from "@/lib/department-context";
 import { buildCreateIntentHref, isLogCreateEligible, type LogCreateActionId } from "@/lib/log-create-navigation";
-import { psychiatryLogEntries, psychiatrySectionIcon } from "@/lib/psychiatry-navigation";
+import { psychiatryLogEntries, psychiatrySectionArt, psychiatrySectionIcon } from "@/lib/psychiatry-navigation";
 
 export type LogTypeIcon = React.ComponentType<{ className?: string }>;
 /** Where a log type comes from. "psychiatry" = Psychiatry workspace entry types (R7). */
@@ -43,7 +43,9 @@ export interface LogTypeItem {
   fieldSchema: LogTypeFieldSchema | null; // always null in R1; R4 fills it
   // The next three are set only on Psychiatry items.
   group?: string; // (+) sheet group heading
+  shortLabel?: string; // the (+) sheet tile's label, when the full label is too long for a tile
   hint?: string; // action text, e.g. "Add OPD month"
+  art?: string; // public/fresh/icon-<art>.png key for the (+) sheet tile
   psychiatrySection?: string; // /api/psychiatry entries "section" key, for Logbook filters (R2)
 }
 export interface LogTypeNavigationEntry {
@@ -99,7 +101,8 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
       action: "psychiatry-entry" as const, icon: psychiatrySectionIcon(entry.key),
       createHref: logTypeCreateHref(entry.href, "psychiatry-entry"),
       source: "psychiatry" as const, fieldSchema: null,
-      group: entry.group, hint: entry.hint, psychiatrySection: entry.key,
+      group: entry.group, hint: entry.hint, psychiatrySection: entry.key, shortLabel: entry.shortLabel,
+      art: psychiatrySectionArt(entry.key),
     }));
   }
 

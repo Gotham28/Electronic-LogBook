@@ -84,6 +84,14 @@
   will-change: transform;
 }
 
+.botanical-app {
+  opacity: 0.42;
+}
+
+.botanical-canopy {
+  z-index: 0;
+}
+
 .mochi-idle {
   animation: mochi-idle 4.5s ease-in-out infinite;
   will-change: transform;

@@ -17,12 +17,20 @@ import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-naviga
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormNavigation, FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type Certificate = { id: string; title: string; provider: string | null; issueDate: string; expiryDate: string; certificateUrl: string | null; certificateFileType?: string | null; certificateFileName?: string | null };
 const emptyCertificate = { title: "", provider: "", issueDate: "", expiryDate: "", certificateUrl: "" };
 
+const CERTIFICATION_SECTIONS = [
+  { id: "certification-form-details", label: "Details" },
+  { id: "certification-form-attachment", label: "Attachment" },
+] as const;
+
 export function CertificationsPage() {
+  const isMobile = useIsMobile();
   const user = getCurrentUser()!;
   const { config, academicLogbook } = useDepartment();
   const base = `/api/students/${user.studentProfileId}`;
@@ -35,6 +43,7 @@ export function CertificationsPage() {
     setCertificateOpen(true);
   }, {
     targetPath: "/certifications",
+    open: certificateOpen,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "certification",
@@ -182,28 +191,33 @@ export function CertificationsPage() {
       </Card>
     </>}
     <Dialog open={certificateOpen} onOpenChange={(open) => { if (!busy) { setCertificateOpen(open); if (!open) { setCertificate(emptyCertificate); setEditId(null); } } }}>
-      <DialogContent onInteractOutside={(event) => event.preventDefault()} className="max-h-[90vh] overflow-y-auto bg-white">
+      <DialogContent data-mobile-form={isMobile || undefined} onInteractOutside={(event) => event.preventDefault()} className="fp-form-dialog fp-form-entry max-h-[90vh] overflow-y-auto bg-white">
         <DialogHeader><DialogTitle>{editId ? "Edit certificate" : "Add certificate"}</DialogTitle><DialogDescription>Record a completed course and attach a photo or PDF of its certificate, or paste a secure link.</DialogDescription></DialogHeader>
         <form onSubmit={saveCertificate} className="space-y-4">
           {user.studentProfileId ? (
-            <VoiceLogRecorder studentId={user.studentProfileId} logType="certification" disabled={busy} onExtracted={applyMochiDraft} />
+            <VoiceLogRecorder studentId={user.studentProfileId} logType="certification" disabled={busy} onExtracted={applyMochiDraft} freshForm={isMobile} />
           ) : null}
-          {(["title", "provider", "issueDate", "expiryDate"] as const).map((key) => <Field key={key} label={{ title: "Certificate", provider: "Issuing body", issueDate: "Date issued", expiryDate: "Expiry date" }[key]}>
-            <Input required maxLength={160} type={key.endsWith("Date") ? "date" : "text"} value={certificate[key]} onChange={(e) => setCertificate({ ...certificate, [key]: e.target.value })} />
-          </Field>)}
-          <div className="flex gap-2" role="group" aria-label="Certificate source">
-            <Button type="button" size="sm" variant={mode === "file" ? "default" : "outline"} onClick={() => setMode("file")}>Upload file</Button>
-            <Button type="button" size="sm" variant={mode === "link" ? "default" : "outline"} disabled={storedFileOnEdit} onClick={() => setMode("link")}>Paste link</Button>
-          </div>
-          {storedFileOnEdit && <p className="text-xs text-soft-ink">This certificate already has a stored file, so the stored file is what will be shown. Pasting a link is not available. Choose a new file below to replace it.</p>}
-          {mode === "link"
-            ? <Field label="Certificate URL (HTTPS)"><Input required maxLength={2000} type="url" value={certificate.certificateUrl} onChange={(e) => setCertificate({ ...certificate, certificateUrl: e.target.value })} /></Field>
-            : <><Field label="Certificate file (JPG, PNG, WebP or PDF)"><Input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => void chooseFile(e.target.files?.[0])} /></Field>
-              <p className="text-xs text-helper">Images are compressed before upload and may be up to 1 MB. PDFs may be up to 2 MB.</p></>}
-          {mode === "file" && preparing && <p role="status" className="text-xs text-soft-ink">Preparing file…</p>}
-          {mode === "file" && file && !preparing && <p className="text-xs text-soft-ink">{file.name} — {(file.size / 1024).toFixed(0)} KB{file.blob.type === "application/pdf" ? "" : " after compression"}</p>}
-          {fileError && <p role="alert" className="text-sm text-status-foreground">{fileError}</p>}
-          <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setCertificateOpen(false)}>Cancel</Button><Button disabled={busy || preparing}>{busy ? "Saving…" : preparing ? "Preparing file…" : "Save certificate"}</Button></DialogFooter>
+          <FreshFormNavigation mobile={isMobile} sections={CERTIFICATION_SECTIONS} />
+          <FreshFormSection mobile={isMobile} section={CERTIFICATION_SECTIONS[0]}>
+            {(["title", "provider", "issueDate", "expiryDate"] as const).map((key) => <Field key={key} label={{ title: "Certificate", provider: "Issuing body", issueDate: "Date issued", expiryDate: "Expiry date" }[key]}>
+              <Input required maxLength={160} type={key.endsWith("Date") ? "date" : "text"} value={certificate[key]} onChange={(e) => setCertificate({ ...certificate, [key]: e.target.value })} />
+            </Field>)}
+          </FreshFormSection>
+          <FreshFormSection mobile={isMobile} section={CERTIFICATION_SECTIONS[1]}>
+            <div className="flex gap-2" role="group" aria-label="Certificate source">
+              <Button type="button" size="sm" variant={mode === "file" ? "default" : "outline"} onClick={() => setMode("file")}>Upload file</Button>
+              <Button type="button" size="sm" variant={mode === "link" ? "default" : "outline"} disabled={storedFileOnEdit} onClick={() => setMode("link")}>Paste link</Button>
+            </div>
+            {storedFileOnEdit && <p className="text-xs text-soft-ink">This certificate already has a stored file, so the stored file is what will be shown. Pasting a link is not available. Choose a new file below to replace it.</p>}
+            {mode === "link"
+              ? <Field label="Certificate URL (HTTPS)"><Input required maxLength={2000} type="url" value={certificate.certificateUrl} onChange={(e) => setCertificate({ ...certificate, certificateUrl: e.target.value })} /></Field>
+              : <><Field label="Certificate file (JPG, PNG, WebP or PDF)"><Input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => void chooseFile(e.target.files?.[0])} /></Field>
+                <p className="text-xs text-helper">Images are compressed before upload and may be up to 1 MB. PDFs may be up to 2 MB.</p></>}
+            {mode === "file" && preparing && <p role="status" className="text-xs text-soft-ink">Preparing file…</p>}
+            {mode === "file" && file && !preparing && <p className="text-xs text-soft-ink">{file.name} — {(file.size / 1024).toFixed(0)} KB{file.blob.type === "application/pdf" ? "" : " after compression"}</p>}
+            {fileError && <p role="alert" className="text-sm text-status-foreground">{fileError}</p>}
+          </FreshFormSection>
+          <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setCertificateOpen(false)}>Cancel</Button><Button type="submit" disabled={busy || preparing}>{busy ? "Saving…" : preparing ? "Preparing file…" : "Save certificate"}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

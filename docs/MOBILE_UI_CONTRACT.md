@@ -27,7 +27,7 @@ The bars are fixed and are not configurable per department.
 - **Student Mochi:**
   - ask Mochi about your logbook (what you've done, what is pending, gaps);
   - the progress coach;
-  - an **Inform the devs** button, which replaces today's floating Help (`SupportWidget`).
+  - on phone, support lives in the side menu (**Help & support**) for every role.
 - **Student Profile:** absorbs today's "More" drawer: account, print logbook, settings and sign out.
 - **Faculty Home:** the faculty landing page.
 - **Faculty Review:** one entry card at a time, with Return and Verify. Mochi flags missing fields on the card.
@@ -65,7 +65,7 @@ A log type without both is not done.
 ## Mochi naming and brand
 
 - Every feature that calls a language model is named **Mochi** in user-facing text and accessible names.
-- Use these labels: "Ask Mochi", "Mochi write", "Inform the devs".
+- Use these labels: "Ask Mochi", "Mochi write". On phone, support lives in the side menu (**Help & support**) for every role.
 - Do not use the generic sparkle glyph or icon in any form, neon gradients, or hype marketing verbs. The banned list lives in the `brand-guard` skill; run its checker on UI changes.
 - Use the Gothos tokens in `src/index.css`, lucide icons and the existing shadcn components. Add no new UI kit.
 
@@ -73,10 +73,10 @@ A log type without both is not done.
 
 - Students have no floating Mochi bubble; they use the Mochi tab.
 - Faculty and HOD keep the floating Mochi bubble.
-- The faculty and HOD bubble gains an **Inform the devs** action.
+- In interactive-demo mode only, a Mochi-shaped demo-controls bubble may sit at the screen edge; it opens demo controls, never chat; production has no student floating bubble.
 
 ## Where the code is today, and changing the contract
 
 - Today's code does not match this contract yet. Roadmap tasks R1–R11 bring it in line.
-- Psychiatry's separate student shell is transitional; task R7 folds it into the standard shell.
+- Every college and department, now and future, renders through the shared Fresh Path phone design. Department configuration may change content (sections, fields, labels) only. The guard is `tests/fresh-path-coverage.test.ts`.
 - Any change to a role's tabs, or to this doc, is a halt condition (AGENTS.md §14.5). It needs the developer's explicit approval, and the doc is updated in the same task.

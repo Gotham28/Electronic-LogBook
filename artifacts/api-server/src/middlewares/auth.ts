@@ -4,6 +4,7 @@ import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 import { JWT_SECRET } from "../lib/env.js";
+import { validateTestLogin, type TestLogin, type TestRoster } from "../lib/test-role-session.js";
 
 export interface AuthUser {
   id: number;
@@ -19,6 +20,7 @@ export interface TokenClaims {
   origIat?: number;
   impersonatedBy?: number;
   impersonatorSessionVersion?: number;
+  testLogin?: TestLogin;
 }
 
 declare global {
@@ -26,6 +28,7 @@ declare global {
     interface Request {
       user?: AuthUser;
       tokenClaims?: TokenClaims;
+      testRoster?: TestRoster;
     }
   }
 }
@@ -67,9 +70,18 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       res.status(403).json({ message: "Your account must be assigned to a department" });
       return;
     }
+    if (decoded.testLogin !== undefined) {
+      const roster = decoded.impersonatedBy === undefined && await validateTestLogin(decoded.testLogin, account);
+      if (!roster) {
+        res.status(401).json({ message: "Test session is no longer active. Please sign in again." });
+        return;
+      }
+      req.testRoster = roster;
+    }
     req.user = account;
     req.tokenClaims = { iat: decoded.iat, exp: decoded.exp, origIat: decoded.origIat,
-      impersonatedBy: decoded.impersonatedBy, impersonatorSessionVersion: decoded.impersonatorSessionVersion };
+      impersonatedBy: decoded.impersonatedBy, impersonatorSessionVersion: decoded.impersonatorSessionVersion,
+      testLogin: decoded.testLogin };
     next();
   } catch (error: any) {
     if (error.name === "TokenExpiredError") {

@@ -25,6 +25,8 @@ import { useDepartment } from "@/lib/department-context";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 type AwardEntry = {
@@ -38,6 +40,7 @@ type AwardEntry = {
 };
 
 export function AwardsPage() {
+  const isMobile = useIsMobile();
   const { config, academicLogbook } = useDepartment();
   const [open, setOpen] = React.useState(false);
   const [awards, setAwards] = React.useState<AwardEntry[]>([]);
@@ -49,6 +52,7 @@ export function AwardsPage() {
     setOpen(true);
   }, {
     targetPath: "/awards",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "award",
@@ -138,7 +142,7 @@ export function AwardsPage() {
               <PlusCircle className="h-4 w-4 mr-2" /> Add award
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
+          <DialogContent data-mobile-form={isMobile || undefined} className="fp-form-dialog fp-form-entry sm:max-w-[425px]">
             <DialogHeader>
               <DialogTitle>{editId ? "Edit Award" : "Add Award"}</DialogTitle>
               <DialogDescription>
@@ -147,16 +151,18 @@ export function AwardsPage() {
             </DialogHeader>
             <form onSubmit={handleAddAward} className="space-y-4">
               {user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="award" onExtracted={applyMochiDraft} />
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="award" onExtracted={applyMochiDraft} freshForm={isMobile} />
               ) : null}
-              <div className="space-y-2">
-                <Label>Date</Label>
-                <Input type="date" value={date} onChange={e => setDate(e.target.value)} required />
-              </div>
-              <div className="space-y-2">
-                <Label>Description</Label>
-                <Input value={description} onChange={e => setDescription(e.target.value)} placeholder="E.g. Best Paper Award at XYZ Conference" required />
-              </div>
+              <FreshFormSection mobile={isMobile}>
+                <div className="space-y-2">
+                  <Label>Date</Label>
+                  <Input aria-label="Date" type="date" value={date} onChange={e => setDate(e.target.value)} required />
+                </div>
+                <div className="space-y-2">
+                  <Label>Description</Label>
+                  <Input aria-label="Description" value={description} onChange={e => setDescription(e.target.value)} placeholder="E.g. Best Paper Award at XYZ Conference" required />
+                </div>
+              </FreshFormSection>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
                 <Button type="submit">Save Award</Button>

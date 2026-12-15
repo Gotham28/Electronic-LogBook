@@ -1,6 +1,7 @@
 import * as React from "react";
-import { useLocation } from "wouter";
-import { CheckCircle2, Copy, GraduationCap, Search, UserPlus, Users, X, XCircle } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { CheckCircle2, Copy, GraduationCap, MoreHorizontal, Search, UserPlus, Users, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ProfessorPortal } from "@/components/ProfessorPortal";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
 import { useDemoAnimatedValue } from "@/components/DemoMotion";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 import { SummaryCard } from "@/components/hod/HodDepartment";
 import { RouteSegments } from "@/components/hod/HodReview";
 import { JoiningDateEditor } from "@/components/hod/JoiningDateEditor";
@@ -36,6 +39,96 @@ type RosterLoad = {
   onRetryRoster: () => void;
 };
 
+function isPositiveSafeId(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+export function isValidRosterStudentAccount(
+  row: unknown,
+  students: readonly unknown[],
+): boolean {
+  if (!row || typeof row !== "object") return false;
+  const candidate = row as Record<string, unknown>;
+  if (!isPositiveSafeId(candidate.id) || !isPositiveSafeId(candidate.studentProfileId)) {
+    return false;
+  }
+  if (candidate.userId !== undefined && candidate.userId !== null && candidate.userId !== candidate.id) {
+    return false;
+  }
+  let matchingAccountIds = 0;
+  let matchingProfileIds = 0;
+  for (const item of students) {
+    if (!item || typeof item !== "object") continue;
+    const other = item as Record<string, unknown>;
+    if (other.id === candidate.id) matchingAccountIds += 1;
+    if (other.studentProfileId === candidate.studentProfileId) matchingProfileIds += 1;
+  }
+  return matchingAccountIds === 1 && matchingProfileIds === 1;
+}
+
+/** Match a mentee card (students.id) strictly by unique explicit studentProfileId -> roster user id. */
+export function resolveRosterStudentForMentee(
+  roster: DepartmentRoster | null | undefined,
+  mentee: { id?: unknown; studentProfileId?: unknown; userId?: unknown } | null | undefined,
+) {
+  if (!roster || !Array.isArray(roster.students) || !mentee || !isPositiveSafeId(mentee.id)) {
+    return null;
+  }
+  if (mentee.studentProfileId !== undefined && mentee.studentProfileId !== null && mentee.studentProfileId !== mentee.id) {
+    return null;
+  }
+  const hits = roster.students.filter(
+    (s: any) => s && typeof s === "object" && s.studentProfileId === mentee.id,
+  );
+  if (hits.length !== 1) return null;
+  const match = hits[0];
+  if (!isValidRosterStudentAccount(match, roster.students)) {
+    return null;
+  }
+  if (mentee.userId !== undefined && mentee.userId !== null && match.id !== mentee.userId) {
+    return null;
+  }
+  return match;
+}
+
+function collectValidatedStudentStatuses(roster: DepartmentRoster): Map<number, { userId: number; status: unknown }> {
+  const statuses = new Map<number, { userId: number; status: unknown }>();
+  if (!Array.isArray(roster.students)) return statuses;
+  for (const student of roster.students) {
+    if (!isValidRosterStudentAccount(student, roster.students)) continue;
+    statuses.set(student.studentProfileId, { userId: student.id, status: student.status });
+  }
+  return statuses;
+}
+
+export function hasResidentAccountStatusTransition(
+  prevRoster: DepartmentRoster | null | undefined,
+  nextRoster: DepartmentRoster | null | undefined,
+): boolean {
+  if (!prevRoster || !nextRoster) return false;
+  const prev = collectValidatedStudentStatuses(prevRoster);
+  const next = collectValidatedStudentStatuses(nextRoster);
+  for (const [profileId, nextEntry] of next) {
+    const prevEntry = prev.get(profileId);
+    if (!prevEntry) {
+      if (nextEntry.status === "approved") return true;
+      continue;
+    }
+    if (
+      (prevEntry.status === "approved" || nextEntry.status === "approved") &&
+      (prevEntry.userId !== nextEntry.userId || prevEntry.status !== nextEntry.status)
+    ) {
+      return true;
+    }
+  }
+  for (const [profileId, prevEntry] of prev) {
+    if (!next.has(profileId) && prevEntry.status === "approved") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function Spinner() {
   return (
     <div role="status" aria-label="Loading" className="flex h-40 items-center justify-center">
@@ -50,6 +143,35 @@ function AccountButton({ id, name, status, onDeactivate, onReactivate }: Account
       <XCircle className="h-4 w-4 mr-1" /> {status === "rejected" ? "Reactivate" : "Deactivate"}
     </Button>
   );
+}
+
+function initialsOf(name: string | undefined) {
+  return String(name ?? "").split(/\s+/).filter((part) => part && !/^(dr|prof|mr|mrs|ms)\.?$/i.test(part)).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+}
+
+/** Phone account menu: its own button, never nested in a card's main button. */
+function AccountMenu({ id, name, status, onDeactivate, onReactivate }: AccountActions & { id: number; name: string; status?: string }) {
+  const reactivate = status === "rejected";
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="fp-hod-menu-btn" aria-label={`Account actions for ${name}`}>
+          <MoreHorizontal aria-hidden="true" size={20} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem className="min-h-11" onSelect={() => reactivate ? onReactivate(id, name) : onDeactivate(id, name)}>
+          {reactivate ? "Reactivate" : "Deactivate"}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function facultyStatusLabel(status?: string) {
+  if (status === "approved") return "Active";
+  if (status === "rejected") return "Inactive";
+  return status ? status.charAt(0).toUpperCase() + status.slice(1) : "";
 }
 
 function CompletionRing({ value }: { value: number }) {
@@ -153,10 +275,12 @@ function ResidentAccounts({ roster, rosterLoading, rosterError, onRetryRoster, p
           ) : (
             <>
               <div className="space-y-3 p-3 md:hidden">
-                {filteredStudents.map((s, index) => (
+                {filteredStudents.map((s, index) => {
+                  const validAccount = isValidRosterStudentAccount(s, roster.students);
+                  return (
                   <div
-                    key={s.id}
-                    className={`rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5 ${isDemoMode() ? "demo-stagger-item" : ""}`}
+                    key={validAccount ? s.id : `resident-mobile-${index}`}
+                    className={`fp-card fp-hod-person-card rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5 ${isDemoMode() ? "demo-stagger-item" : ""}`}
                     style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -169,14 +293,21 @@ function ResidentAccounts({ roster, rosterLoading, rosterError, onRetryRoster, p
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-helper">
                       <span>Joined</span>
-                      <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={onRetryRoster} />
+                      {validAccount ? (
+                        <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={onRetryRoster} />
+                      ) : (
+                        <span className="text-xs text-ink whitespace-nowrap">{formatLogbookDate(s.dateOfJoining)}</span>
+                      )}
                     </div>
                     <ResidentProgress s={s} />
-                    <div className="flex justify-end pt-1 border-t border-line-soft/60">
-                      <AccountButton id={s.id} name={s.fullName} status={s.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
-                    </div>
+                    {validAccount && (
+                      <div className="flex justify-end pt-1 border-t border-line-soft/60">
+                        <AccountButton id={s.id} name={s.fullName} status={s.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="hidden md:block">
                 <Table>
@@ -193,14 +324,20 @@ function ResidentAccounts({ roster, rosterLoading, rosterError, onRetryRoster, p
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredStudents.map((s, index) => (
-                      <TableRow key={s.id} className={isDemoMode() ? "demo-stagger-item" : undefined} style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}>
+                    {filteredStudents.map((s, index) => {
+                      const validAccount = isValidRosterStudentAccount(s, roster.students);
+                      return (
+                      <TableRow key={validAccount ? s.id : `resident-desktop-${index}`} className={isDemoMode() ? "demo-stagger-item" : undefined} style={isDemoMode() ? { "--demo-stagger-index": index } as React.CSSProperties : undefined}>
                         <TableCell className="font-mono text-xs font-semibold">{s.registrationNumber}</TableCell>
                         <TableCell className="font-semibold">{s.fullName}</TableCell>
                         <TableCell className="text-xs text-helper">{s.email}</TableCell>
                         <TableCell>{s.batch ?? "—"}</TableCell>
                         <TableCell>
-                          <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={onRetryRoster} />
+                          {validAccount ? (
+                            <JoiningDateEditor studentId={s.id} value={s.dateOfJoining} onSaved={onRetryRoster} />
+                          ) : (
+                            <span className="text-xs text-ink whitespace-nowrap">{formatLogbookDate(s.dateOfJoining)}</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           <ResidentProgress s={s} />
@@ -209,12 +346,15 @@ function ResidentAccounts({ roster, rosterLoading, rosterError, onRetryRoster, p
                           <Badge variant={s.status === "approved" ? "default" : "secondary"} className="capitalize text-xs">{s.status}</Badge>
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <AccountButton id={s.id} name={s.fullName} status={s.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
-                          </div>
+                          {validAccount && (
+                            <div className="flex justify-end gap-2">
+                              <AccountButton id={s.id} name={s.fullName} status={s.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
-                    ))}
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -233,8 +373,8 @@ function FacultyList({ roster, rosterLoading, rosterError, onRetryRoster, onDeac
     </Badge>
   );
   return (
-    <Card className="min-w-0">
-      <CardHeader className="border-b border-line-soft">
+    <Card className="min-w-0 max-md:border-0 max-md:bg-transparent max-md:shadow-none">
+      <CardHeader className="border-b border-line-soft max-md:hidden">
         <CardTitle className="text-lg flex items-center gap-2">
           <Users className="h-5 w-5 text-forest" />
           Faculty{roster && !rosterError && !rosterLoading ? ` (${roster.professors.length})` : ""}
@@ -252,18 +392,17 @@ function FacultyList({ roster, rosterLoading, rosterError, onRetryRoster, onDeac
           <p className="p-5 text-sm text-helper">No faculty in this department.</p>
         ) : (
           <>
-            <ul className="space-y-3 p-3 md:hidden" aria-label="Department faculty">
+            <ul className="fp-hod-flist md:hidden" aria-label="Department faculty">
               {roster.professors.map((faculty) => (
-                <li key={faculty.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 break-words">
-                      <p className="font-semibold text-ink">{faculty.fullName}</p>
-                      <p className="text-xs text-helper">{faculty.email}</p>
-                    </div>
-                    {statusBadge(faculty.status)}
-                  </div>
-                  <div className="flex justify-end pt-1 border-t border-line-soft/60">
-                    <AccountButton id={faculty.id} name={faculty.fullName} status={faculty.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
+                <li key={faculty.id} className="fp-hod-fcard">
+                  <div className="fp-fr-card-head">
+                    <span className="fp-fr-avatar" aria-hidden="true">{initialsOf(faculty.fullName)}</span>
+                    <span className="fp-fr-id">
+                      <span className="fp-fr-name">{faculty.fullName}</span>
+                      <span className="fp-fr-reg">{faculty.email}</span>
+                      {faculty.status && <span className="fp-hod-status" data-status={faculty.status}>{facultyStatusLabel(faculty.status)}</span>}
+                    </span>
+                    <AccountMenu id={faculty.id} name={faculty.fullName} status={faculty.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
                   </div>
                 </li>
               ))}
@@ -310,8 +449,8 @@ function PendingSignUps({ pendingStudents, studentsError, studentsLoading, onRet
   onReject: (id: number) => void;
 }) {
   return (
-    <Card data-tour="hod-student-approvals">
-      <CardHeader className="border-b border-line-soft">
+    <Card data-tour="hod-student-approvals" className="max-md:border-0 max-md:bg-transparent max-md:shadow-none">
+      <CardHeader className="border-b border-line-soft max-md:hidden">
         <CardTitle className="text-xl">Pending Student Approvals</CardTitle>
       </CardHeader>
       <CardContent className="p-0">
@@ -323,37 +462,45 @@ function PendingSignUps({ pendingStudents, studentsError, studentsLoading, onRet
         ) : pendingStudents === null ? (
           <p role="status" className="p-6 text-center text-sm text-helper">Loading pending sign-ups…</p>
         ) : pendingStudents.length === 0 ? (
-          <p className="p-6 text-center text-sm text-helper">No pending student registrations.</p>
+          <>
+            <p className="hidden p-6 text-center text-sm text-helper md:block">No pending student registrations.</p>
+            <section className="fp-fr-summary md:hidden" aria-label="Pending sign-ups">
+              <div className="fp-fr-summary-main"><p className="fp-fr-summary-text">No pending sign-ups</p></div>
+            </section>
+          </>
         ) : (
           <>
-            <div className="space-y-3 p-3 md:hidden">
-              {pendingStudents.map((student) => (
-                <div key={student.id} className="rounded-xl border border-line-soft bg-white p-3.5 shadow-sm space-y-2.5">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink">{student.fullName}</p>
-                    <p className="text-xs font-bold text-forest">{student.registrationNumber}</p>
-                    <p className="text-xs text-helper truncate">{student.email}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs text-helper">
-                    <div>
-                      <span className="font-medium text-ink">{student.department || student.specialty}</span>
-                      <p>Batch {student.batch}</p>
-                    </div>
-                    <div>
-                      <p>Joined {formatLogbookDate(student.dateOfJoining)}</p>
-                      {student.kuhsId && <p className="font-mono">{student.kuhsId}</p>}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-line-soft/60">
-                    <Button data-tour="hod-approve-student" size="sm" className="min-h-[44px]" onClick={() => onApprove(student.id)}>
-                      <CheckCircle2 className="h-4 w-4 mr-1.5" /> Approve
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => onReject(student.id)} className="min-h-[44px] text-status-foreground border-status-border hover:bg-status">
-                      <XCircle className="h-4 w-4 mr-1.5" /> Reject
-                    </Button>
-                  </div>
+            <div className="fp-hod-plist md:hidden">
+              <section className="fp-fr-summary" aria-label="Pending sign-ups">
+                <div className="fp-fr-summary-main">
+                  <p className="fp-fr-summary-text">{pendingStudents.length} waiting for approval</p>
+                  <p className="fp-fr-summary-sub">New residents who registered for your department</p>
                 </div>
-              ))}
+              </section>
+              <ul className="fp-hod-flist">
+                {pendingStudents.map((student) => {
+                  const registered = new Date(student.createdAt);
+                  const registeredLabel = student.createdAt && !Number.isNaN(registered.getTime())
+                    ? registered.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : null;
+                  return (
+                    <li key={student.id} className="fp-hod-fcard">
+                      <div className="fp-fr-card-head">
+                        <span className="fp-fr-avatar" aria-hidden="true">{initialsOf(student.fullName)}</span>
+                        <span className="fp-fr-id">
+                          <span className="fp-fr-name">{student.fullName}</span>
+                          <span className="fp-fr-reg">{student.email}</span>
+                          <span className="fp-fr-reg">{student.registrationNumber}{student.batch ? ` · Batch ${student.batch}` : ""}</span>
+                          {registeredLabel && <span className="fp-fr-reg">Registered {registeredLabel}</span>}
+                        </span>
+                      </div>
+                      <div className="fp-hod-pending-actions">
+                        <button type="button" className="fp-hod-reject" onClick={() => onReject(student.id)}>Reject</button>
+                        <button type="button" data-tour="hod-approve-student" className="fp-hod-approve" onClick={() => onApprove(student.id)}>Approve</button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
             <div className="hidden md:block">
               <Table>
@@ -468,8 +615,11 @@ export function HodMembers({
   onCreateProfessor: (e: React.FormEvent) => void;
 }) {
   const [, setLocation] = useLocation();
+  const isMobile = useIsMobile();
   const [residentsView, setResidentsView] = React.useState<"progress" | "accounts">("progress");
   const [addResidentOpen, setAddResidentOpen] = React.useState(false);
+  const [addFacultyOpen, setAddFacultyOpen] = React.useState(false);
+  const { department } = useDepartment();
   const facultyNameRef = React.useRef<HTMLInputElement>(null);
   // False for the outgoing page during a route transition, which must not take the focus request.
   const openedOnFaculty = React.useRef(segment === "faculty");
@@ -483,6 +633,10 @@ export function HodMembers({
     facultyNameRef.current?.focus();
   }, [pageSettled]);
 
+  React.useEffect(() => {
+    if (addFacultyOpen) facultyNameRef.current?.focus();
+  }, [addFacultyOpen]);
+
   const addFaculty = () => {
     setAddResidentOpen(false);
     if (segment === "faculty") {
@@ -493,9 +647,65 @@ export function HodMembers({
     setLocation("/professors");
   };
 
+  const readyRoster = rosterLoading || rosterError ? null : roster;
+  const [rosterQueueSync, setRosterQueueSync] = React.useState<{
+    roster: DepartmentRoster | null;
+    version: number;
+  }>({ roster: null, version: 0 });
+  if (readyRoster && readyRoster !== rosterQueueSync.roster) {
+    const transitioned =
+      isMobile &&
+      rosterQueueSync.roster !== null &&
+      hasResidentAccountStatusTransition(rosterQueueSync.roster, readyRoster);
+    setRosterQueueSync({
+      roster: readyRoster,
+      version: rosterQueueSync.version + (transitioned ? 1 : 0),
+    });
+  }
+  const facultyCount = readyRoster?.professors.length;
+  // Shown only when every professor carries a status; a missing status must not read as "0 active".
+  const activeFacultyCount = readyRoster && readyRoster.professors.length > 0
+    && readyRoster.professors.every((f) => typeof f.status === "string")
+    ? readyRoster.professors.filter((f) => f.status === "approved").length
+    : undefined;
+  const addResidentButton = (
+    <button type="button" className="fp-fr-summary-btn" aria-expanded={addResidentOpen}
+      aria-controls={addResidentOpen ? "hod-add-resident" : undefined}
+      onClick={() => setAddResidentOpen((open) => !open)}>
+      <UserPlus className="h-4 w-4" aria-hidden="true" /> Add resident
+    </button>
+  );
+  // Cards come from the mentee list (students.id); the roster carries users.id for account actions.
+  // Match strictly by unique explicit studentProfileId -> matched roster user id, never falling back to registration/name/email.
+  const renderResidentAction = (mentee: any) => {
+    const match = resolveRosterStudentForMentee(readyRoster, mentee);
+    if (!match || match.status !== "approved") return null;
+    return <AccountMenu id={match.id} name={match.fullName ?? mentee.name} status={match.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />;
+  };
+  const deactivatedResidents = readyRoster?.students.filter((s: any) => s.status === "rejected") ?? [];
+  const segmentItems = [
+    { id: "residents", label: "Residents", href: "/mentees" },
+    { id: "faculty", label: "Faculty", href: "/professors" },
+    { id: "pending", label: "Pending", href: "/student-access" },
+  ];
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="fp-hod-members space-y-4">
+      <CanopyExtension ownsTitle>
+        <div className="fp-pp-heading">
+          <img className="fp-pp-mochi" src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`} alt=""
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
+              else image.src = "/mochi/clipboard.png";
+            }} />
+          <div className="min-w-0 flex-1">
+            <h1 className="fp-greeting">Members</h1>
+            <p className="fp-subtle">{department.name}</p>
+          </div>
+        </div>
+      </CanopyExtension>
+      <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
         <h2 className="text-xl font-semibold text-ink">Members</h2>
         <div className="flex flex-wrap gap-2">
           <Button type="button" className="min-h-11" aria-expanded={addResidentOpen} aria-controls="hod-add-resident" onClick={() => setAddResidentOpen((open) => !open)}>
@@ -509,37 +719,59 @@ export function HodMembers({
         </div>
       </div>
 
-      {addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
+      {!isMobile && addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
 
-      <RouteSegments
-        label="Member sections"
-        active={segment}
-        segments={[
-          { id: "residents", label: "Residents", href: "/mentees" },
-          { id: "faculty", label: "Faculty", href: "/professors" },
-          { id: "pending", label: pendingCount === null ? "Pending sign-ups" : `Pending sign-ups (${pendingCount})`, href: "/student-access" },
-        ]}
-      />
+      <div className="hidden md:block">
+        <RouteSegments
+          label="Member sections"
+          active={segment}
+          segments={[
+            segmentItems[0],
+            segmentItems[1],
+            { ...segmentItems[2], label: pendingCount === null ? "Pending sign-ups" : `Pending sign-ups (${pendingCount})` },
+          ]}
+        />
+      </div>
+      <nav aria-label="Member sections" className="fp-hod-seg md:hidden">
+        {segmentItems.map((item) => (
+          <Link key={item.id} href={item.href} aria-current={item.id === segment ? "page" : undefined}>
+            {item.label}
+            {item.id === "pending" && pendingCount !== null && <span className="fp-hod-seg-count">{pendingCount}</span>}
+          </Link>
+        ))}
+      </nav>
+
+      {isMobile && segment === "residents" && addResidentOpen && <AddResidentPanel onClose={() => setAddResidentOpen(false)} />}
 
       {segment === "residents" && (
         <>
-          <div role="group" aria-label="Resident view" className="inline-flex gap-1 rounded-xl border border-line-soft bg-white p-1">
-            {([["progress", "Progress"], ["accounts", "Accounts"]] as const).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={residentsView === id}
-                onClick={() => setResidentsView(id)}
-                className={`min-h-11 rounded-lg px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  residentsView === id ? "bg-mist text-forest" : "text-helper hover:bg-mist"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {residentsView === "progress" ? (
-            <ProfessorPortal activeTab="mentees" embedded />
+          {!isMobile && (
+            <div role="group" aria-label="Resident view" className="inline-flex gap-1 rounded-xl border border-line-soft bg-white p-1">
+              {([["progress", "Progress"], ["accounts", "Accounts"]] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={residentsView === id}
+                  onClick={() => setResidentsView(id)}
+                  className={`min-h-11 rounded-lg px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    residentsView === id ? "bg-mist text-forest" : "text-helper hover:bg-mist"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {isMobile && rosterError && (
+            <MochiFetchError compact title="Unable to load account actions" message={rosterError}
+              onRetry={onRetryRoster} retrying={rosterLoading} scope="hod-roster" />
+          )}
+          {isMobile || residentsView === "progress" ? (
+            <ProfessorPortal key={rosterQueueSync.version} activeTab="mentees" embedded residentsProps={{
+              hideHeading: true,
+              summaryAction: addResidentButton,
+              renderCardAction: renderResidentAction,
+            }} />
           ) : (
             <div className="space-y-6">
               <ResidentAccounts
@@ -554,13 +786,54 @@ export function HodMembers({
               />
             </div>
           )}
+          {isMobile && deactivatedResidents.length > 0 && (
+            <section aria-label="Deactivated residents" className="space-y-3">
+              <h2 className="fp-hod-sub-heading">Deactivated</h2>
+              <ul className="fp-hod-flist">
+                {deactivatedResidents.map((s: any, index: number) => {
+                  const validAccount = isValidRosterStudentAccount(s, readyRoster?.students ?? []);
+                  return (
+                  <li key={validAccount ? s.id : `deactivated-${index}`} className="fp-hod-fcard">
+                    <div className="fp-fr-card-head">
+                      <span className="fp-fr-avatar" aria-hidden="true">{initialsOf(s.fullName)}</span>
+                      <span className="fp-fr-id">
+                        <span className="fp-fr-name">{s.fullName}</span>
+                        <span className="fp-fr-reg">{s.registrationNumber}</span>
+                        <span className="fp-hod-status" data-status="rejected">Inactive</span>
+                      </span>
+                      {validAccount && (
+                        <AccountMenu id={s.id} name={s.fullName ?? ""} status={s.status} onDeactivate={onDeactivate} onReactivate={onReactivate} />
+                      )}
+                    </div>
+                  </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
         </>
       )}
 
       {segment === "faculty" && (
         <div className="space-y-4">
+          <section className="fp-fr-summary md:hidden" aria-label="Faculty summary">
+            <div className="fp-fr-summary-main">
+              <p className="fp-fr-summary-text">{facultyCount === undefined ? "Faculty" : `${facultyCount} faculty`}</p>
+              {activeFacultyCount !== undefined && (
+                <div className="fp-fr-summary-pills"><span className="fp-fr-sum-pill">{activeFacultyCount} active</span></div>
+              )}
+            </div>
+            {canCreateFacultyAccount && (
+              <div className="fp-fr-summary-action">
+                <button type="button" className="fp-fr-summary-btn" aria-expanded={addFacultyOpen} aria-controls="hod-add-faculty"
+                  onClick={() => setAddFacultyOpen((open) => !open)}>
+                  <UserPlus className="h-4 w-4" aria-hidden="true" /> Add faculty
+                </button>
+              </div>
+            )}
+          </section>
           {canCreateFacultyAccount && (
-            <Card data-tour="hod-add-faculty" className="min-w-0">
+            <Card id="hod-add-faculty" data-tour="hod-add-faculty" className={addFacultyOpen ? "min-w-0" : "hidden min-w-0 md:block"}>
               <CardHeader className="border-b border-line-soft">
                 <CardTitle className="text-xl">Add Faculty</CardTitle>
               </CardHeader>

@@ -42,12 +42,16 @@ import { getCurrentUser, isDemoMode } from "@/lib/session";
 import { isLogCreateEligible, useLogCreateIntent } from "@/lib/log-create-navigation";
 import { voiceLogAiFillableKeys, type VoiceLogExtractResponse } from "@workspace/api-zod";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
+import { FreshFormSection } from "@/components/forms/FreshFormShell";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
 import { mergeGenericVoiceFields } from "@/lib/voiceLogMerge";
 
 const OTHER_POSTING = "__other_posting__";
 
 // `mochiWrite` is opt-in because the Psychiatry workspace renders this page without it.
 export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = {}) {
+  const isMobile = useIsMobile();
   const { postings: postingOptions, config, postingSchedule, label, academicLogbook } = useDepartment();
   const postingLabelTitle = label("postings.unitTitle");
   const postingLabelLower = label("postings.unitPhrase");
@@ -66,6 +70,7 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
     setOpen(true);
   }, {
     targetPath: "/postings",
+    open,
     ready: Boolean(config),
     eligible: isLogCreateEligible({
       action: "posting",
@@ -134,6 +139,35 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
     setEndDate(next.endDate);
   };
 
+  const openEditPosting = (item: Posting) => {
+    setEditId(item.id);
+    if (!isFreeTextWard && postingOptions.length > 0 && !catalogValues.has(item.ward)) {
+      setWard(OTHER_POSTING);
+      setOtherWard(item.ward);
+    } else {
+      setWard(item.ward);
+      setOtherWard("");
+    }
+    setStartDate(item.startDate);
+    setEndDate(item.endDate);
+    setSupervisorId(item.supervisorId === null ? "none" : String(item.supervisorId));
+    setOpen(true);
+  };
+
+  const showStatusAndSupervisor = !isFreeTextWard || freeTextPostingSupervisor;
+  const statusLabel = (status: Posting["status"]) => (status === "verified" ? "Verified" : status === "rejected" ? "Rejected" : "Pending");
+  const verifiedCount = postings.filter((item) => item.status === "verified").length;
+  const pendingCount = postings.filter((item) => item.status === "pending").length;
+  const rejectedCount = postings.filter((item) => item.status === "rejected").length;
+  const summaryParts = [
+    `${postings.length} ${postings.length === 1 ? "posting" : "postings"}`,
+    ...[
+      verifiedCount > 0 ? `${verifiedCount} verified` : null,
+      pendingCount > 0 ? `${pendingCount} pending` : null,
+      rejectedCount > 0 ? `${rejectedCount} rejected` : null,
+    ].filter((part): part is string => part !== null),
+  ];
+
   const handleAddPosting = async (e: React.FormEvent) => {
     e.preventDefault();
     if (postingSubmitInFlight.current) return;
@@ -170,8 +204,22 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
   };
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="fp-shared-page fp-postings-page space-y-6 pb-12">
+      <CanopyExtension ownsTitle>
+        <div className="fp-pp-heading">
+          <img className="fp-pp-mochi" src={`${import.meta.env.BASE_URL}fresh/mochi-clipboard.png`} alt=""
+            onError={(event) => {
+              const image = event.currentTarget;
+              if (image.getAttribute("src") === "/mochi/clipboard.png") image.hidden = true;
+              else image.src = "/mochi/clipboard.png";
+            }} />
+          <div className="min-w-0 flex-1">
+            <h1 className="fp-greeting">Postings &amp; rotations</h1>
+            <p className="fp-subtle">Track your individual {postingLabelLower}s.</p>
+          </div>
+        </div>
+      </CanopyExtension>
+      <div className="hidden flex-col justify-between gap-4 md:flex md:flex-row md:items-end">
         <div>
           <p className="page-eyebrow flex items-center gap-2">Student-managed clinical training</p>
           <h2 className="page-title mt-1">Postings &amp; rotations</h2>
@@ -186,7 +234,7 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
               <PlusCircle className="h-4 w-4 mr-2" /> Add posting
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
+          <DialogContent data-mobile-form={isMobile || undefined} className="fp-form-dialog fp-form-entry sm:max-w-[425px]">
             <DialogHeader>
               <DialogTitle>{isResubmitting ? "Resubmit Posting" : editId ? "Edit Posting" : "Add Posting"}</DialogTitle>
               <DialogDescription>
@@ -195,73 +243,75 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
             </DialogHeader>
             <form onSubmit={handleAddPosting} className="space-y-4">
               {mochiWrite && user?.studentProfileId ? (
-                <VoiceLogRecorder studentId={user.studentProfileId} logType="posting" disabled={isSavingPosting} onExtracted={applyMochiDraft} />
+                <VoiceLogRecorder studentId={user.studentProfileId} logType="posting" disabled={isSavingPosting} onExtracted={applyMochiDraft} freshForm={isMobile} />
               ) : null}
-              <div className="space-y-2">
-                <Label>{postingLabelTitle}</Label>
-                {isFreeTextWard ? (
-                  <>
-                    {showCatalogSuggestions && postingOptions.length > 0 && (
-                      <Select value="" onValueChange={setWard}>
-                        <SelectTrigger aria-label="Suggested rotations"><SelectValue placeholder="Choose a rotation or enter one below" /></SelectTrigger>
+              <FreshFormSection mobile={isMobile}>
+                <div className="space-y-2">
+                  <Label>{postingLabelTitle}</Label>
+                  {isFreeTextWard ? (
+                    <>
+                      {showCatalogSuggestions && postingOptions.length > 0 && (
+                        <Select value="" onValueChange={setWard}>
+                          <SelectTrigger aria-label="Suggested rotations"><SelectValue placeholder="Choose a rotation or enter one below" /></SelectTrigger>
+                          <SelectContent>
+                            {postingOptions.map((option) => (
+                              <SelectItem key={option.id} value={option.value}>{option.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                      <Input aria-label={postingLabelTitle} value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
+                    </>
+                  ) : (
+                    <>
+                      {!postingOptions.length && <p className="text-xs text-helper">Your HOD has not configured postings yet.</p>}
+                      <Select value={ward} onValueChange={(val: any) => setWard(val)}>
+                        <SelectTrigger aria-label={postingLabelTitle}><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          {postingOptions.map((option) => (
-                            <SelectItem key={option.id} value={option.value}>{option.name}</SelectItem>
+                          {postingOptions.map((opt) => (
+                            <SelectItem key={opt.id} value={opt.value}>{opt.name}</SelectItem>
                           ))}
+                          {(allowOtherPosting || isOtherSelected) && (
+                            <SelectItem value={OTHER_POSTING}>Other</SelectItem>
+                          )}
                         </SelectContent>
                       </Select>
-                    )}
-                    <Input value={ward} onChange={e => setWard(e.target.value)} required placeholder={`Enter ${postingLabelLower}`} />
-                  </>
-                ) : (
-                  <>
-                    {!postingOptions.length && <p className="text-xs text-helper">Your HOD has not configured postings yet.</p>}
-                    <Select value={ward} onValueChange={(val: any) => setWard(val)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      {isOtherSelected && (
+                        <Input
+                          value={otherWard}
+                          onChange={(e) => setOtherWard(e.target.value)}
+                          required
+                          maxLength={160}
+                          placeholder={`Enter ${postingLabelLower} name`}
+                          aria-label={`Other ${postingLabelLower} name`}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-4" data-form-posting-dates>
+                  <div className="space-y-2">
+                    <Label>Start Date</Label>
+                    <Input aria-label="Start Date" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>End Date</Label>
+                    <Input aria-label="End Date" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required />
+                  </div>
+                </div>
+                {(!isFreeTextWard || (freeTextPostingSupervisor && professors.length > 0)) && (
+                  <div className="space-y-2">
+                    <Label>Supervisor (Unit Chief) {isFreeTextWard && <span className="text-helper font-normal text-xs">(optional)</span>}</Label>
+                    <Select value={supervisorId} onValueChange={setSupervisorId}>
+                      <SelectTrigger aria-label="Supervisor (Unit Chief)"><SelectValue placeholder={isFreeTextWard ? "Select faculty member (optional)" : "Select faculty member"} /></SelectTrigger>
                       <SelectContent>
-                        {postingOptions.map((opt) => (
-                          <SelectItem key={opt.id} value={opt.value}>{opt.name}</SelectItem>
-                        ))}
-                        {(allowOtherPosting || isOtherSelected) && (
-                          <SelectItem value={OTHER_POSTING}>Other</SelectItem>
-                        )}
+                        {isFreeTextWard && <SelectItem value="none">None</SelectItem>}
+                        {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {isOtherSelected && (
-                      <Input
-                        value={otherWard}
-                        onChange={(e) => setOtherWard(e.target.value)}
-                        required
-                        maxLength={160}
-                        placeholder={`Enter ${postingLabelLower} name`}
-                        aria-label={`Other ${postingLabelLower} name`}
-                      />
-                    )}
-                  </>
+                  </div>
                 )}
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Start Date</Label>
-                  <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label>End Date</Label>
-                  <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} required />
-                </div>
-              </div>
-              {(!isFreeTextWard || (freeTextPostingSupervisor && professors.length > 0)) && (
-                <div className="space-y-2">
-                  <Label>Supervisor (Unit Chief) {isFreeTextWard && <span className="text-helper font-normal text-xs">(optional)</span>}</Label>
-                  <Select value={supervisorId} onValueChange={setSupervisorId}>
-                    <SelectTrigger><SelectValue placeholder={isFreeTextWard ? "Select faculty member (optional)" : "Select faculty member"} /></SelectTrigger>
-                    <SelectContent>
-                      {isFreeTextWard && <SelectItem value="none">None</SelectItem>}
-                      {professors.map(p => <SelectItem key={p.id} value={String(p.id)}>{p.fullName}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+              </FreshFormSection>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
                 <Button type="submit" disabled={isSavingPosting}>
@@ -275,7 +325,65 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
 
       {postingSchedule.length > 0 && <PostingScheduleCard schedule={postingSchedule} postingOptions={postingOptions} />}
 
-      <Card className="border-card-edge bg-card">
+      <div className="fp-pp-stack md:hidden">
+        <button type="button" className="fp-btn fp-pp-add" onClick={() => setOpen(true)}>
+          <PlusCircle className="mr-2 h-4 w-4" aria-hidden="true" /> Add posting
+        </button>
+        {loading ? (
+          <div role="status" className="fp-card fp-pp-item text-center fp-subtle">Loading...</div>
+        ) : error ? (
+          <MochiFetchError
+            title="Unable to load posting records"
+            message={error}
+            onRetry={fetchPostings}
+            retrying={loading}
+            scope="postings"
+            className="min-h-0"
+          />
+        ) : postings.length === 0 ? (
+          <div className="fp-card fp-pp-item fp-pp-empty">
+            <p className="fp-section-title">No postings logged</p>
+            <p className="fp-subtle">Add your current {postingLabelLower} and keep the timeline readable for review.</p>
+          </div>
+        ) : (
+          <>
+            <section className="fp-feature fp-pp-summary" aria-label="Postings summary">
+              <p className="fp-pp-summary-text">{summaryParts.join(" · ")}</p>
+            </section>
+            <ul className="fp-pp-list" aria-label="Posting records">
+              {postings.map((item, index) => (
+                <li key={item.id || index} className="fp-card fp-pp-item">
+                  <div className="fp-pp-item-head">
+                    <h2 className="fp-pp-item-title">{item.ward}</h2>
+                    {showStatusAndSupervisor && (
+                      <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusBadgeClasses(item.status)}`}>
+                        {statusLabel(item.status)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="fp-pp-item-meta">{formatLogbookDate(item.startDate)} – {formatLogbookDate(item.endDate)}</p>
+                  {showStatusAndSupervisor && item.supervisorName && <p className="fp-pp-item-meta">Supervisor: {item.supervisorName}</p>}
+                  {item.facultyRemarks && (item.status === "rejected" || !isFreeTextWard) && (
+                    <p className="fp-pp-item-remark">{item.status === "rejected" ? "Reviewer: " : "Remark: "}{item.facultyRemarks}</p>
+                  )}
+                  {showAttachments && user?.studentProfileId && (
+                    <PostingAttachments studentId={user.studentProfileId} postingId={item.id}
+                      editable={item.status === "pending" || item.status === "rejected"} />
+                  )}
+                  {(item.status === "pending" || item.status === "rejected") && (
+                    <button type="button" className="fp-btn fp-btn--ghost fp-pp-edit" onClick={() => openEditPosting(item)}>
+                      <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" /> {item.status === "rejected" ? "Resubmit" : "Edit"}
+                      <span className="sr-only"> {item.ward}</span>
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <Card className="hidden border-card-edge bg-card md:block">
         <CardHeader className="border-b border-card-edge">
           <CardTitle className="text-lg">Posting Records</CardTitle>
         </CardHeader>
@@ -340,20 +448,7 @@ export function PostingsPage({ mochiWrite = false }: { mochiWrite?: boolean } = 
                     <TableCell className="text-right max-w-[220px]">
                       {item.status === "pending" || item.status === "rejected" ? (
                         <div className="flex flex-col items-end gap-1">
-                          <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => {
-                          setEditId(item.id);
-                          if (!isFreeTextWard && postingOptions.length > 0 && !catalogValues.has(item.ward)) {
-                            setWard(OTHER_POSTING);
-                            setOtherWard(item.ward);
-                          } else {
-                            setWard(item.ward);
-                            setOtherWard("");
-                          }
-                          setStartDate(item.startDate);
-                          setEndDate(item.endDate);
-                          setSupervisorId(item.supervisorId === null ? "none" : String(item.supervisorId));
-                          setOpen(true);
-                        }}>
+                          <Button variant="ghost" size="sm" className="text-forest hover:text-forest hover:bg-mist" onClick={() => openEditPosting(item)}>
                             <Edit3 className="h-4 w-4" /> {item.status === "rejected" ? "Resubmit" : "Edit"}
                           </Button>
                           {item.status === "rejected" && item.facultyRemarks && (

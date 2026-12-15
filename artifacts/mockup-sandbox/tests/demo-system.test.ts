@@ -61,6 +61,41 @@ describe("Disposable demo workspace", () => {
     }
   });
 
+  it("keeps generated entries free of generic sample text and uses catalog case names", () => {
+    assert.ok(departments.demoDepartmentProfiles.length > 0, "expected at least one demo department profile");
+    let checkedCaseEntries = 0;
+    for (const profile of departments.demoDepartmentProfiles) {
+      const catalog = profile.data.departmentCatalog;
+      for (const resident of profile.data.residents) {
+        const entries = [
+          ...resident.logs.cases,
+          ...resident.logs.procedures,
+          ...resident.logs.academics,
+          ...resident.logs.clinicalWorks,
+          ...resident.postings,
+        ];
+        const serialized = JSON.stringify(entries);
+        for (const phrase of ["Sample entry", "Sample case entry", "Generic sample", "Sample activity", "Sample procedure", "Sample posting", "Sample rotation", "demo sample"]) {
+          assert.ok(!serialized.includes(phrase), `${catalog.department.name} contains ${phrase}`);
+        }
+        if (!catalog.config.enabledFeatures.microbiologyCaseFields) {
+          const categoryNames = catalog.caseCategories.map(({ name }) => name);
+          for (const entry of resident.logs.cases) {
+            checkedCaseEntries += 1;
+            if (categoryNames.length > 0) {
+              assert.ok(categoryNames.includes(entry.diagnosisProvisional), `${catalog.department.name} provisional diagnosis must match a case category`);
+              assert.ok(categoryNames.includes(entry.diagnosisFinal), `${catalog.department.name} final diagnosis must match a case category`);
+            } else {
+              assert.equal(entry.diagnosisProvisional, "", `${catalog.department.name} provisional diagnosis must be blank without case categories`);
+              assert.equal(entry.diagnosisFinal, "", `${catalog.department.name} final diagnosis must be blank without case categories`);
+            }
+          }
+        }
+      }
+    }
+    assert.ok(checkedCaseEntries > 0, "expected to check at least one non-microbiology case entry");
+  });
+
   it("connects all three residents to the selected faculty/HOD and preserves review decisions", async () => {
     for (const residentId of [1, 4, 7]) {
       session.startDemoSession("student"); departments.setSelectedDemoResident(residentId);

@@ -28,6 +28,8 @@ export const caseLogsTable = pgTable("case_logs", {
   customFields: jsonb("custom_fields").$type<Record<string, string>>().notNull().default({}),
   status: text("status", { enum: ["pending", "verified", "rejected"] }).default("pending"),
   facultyRemarks: text("faculty_remarks"),
+  // Psychiatry short cases only; null for every other case log and for reviews made before ratings existed.
+  reviewRating: text("review_rating", { enum: ["below", "met", "exceeds"] }),
   facultyGrade: text("faculty_grade"),
   reviewedBy: integer("reviewed_by").references(() => usersTable.id),
   reviewedAt: timestamp("reviewed_at"),

@@ -1,10 +1,15 @@
 "use client"
 
 import { Toaster as Sonner } from "sonner"
+import { useIsMobile } from "@/hooks/use-mobile"
 
-type ToasterProps = React.ComponentProps<typeof Sonner>
+type ToasterProps = React.ComponentProps<typeof Sonner> & {
+  mobilePosition?: React.ComponentProps<typeof Sonner>["position"]
+  mobileOffset?: React.ComponentProps<typeof Sonner>["offset"]
+}
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({ mobilePosition = "bottom-center", mobileOffset = "calc(4.25rem + env(safe-area-inset-bottom))", ...props }: ToasterProps) => {
+  const isMobile = useIsMobile()
 
   return (
     <Sonner
@@ -21,6 +26,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         },
       }}
       {...props}
+      position={isMobile ? mobilePosition : props.position ?? "top-right"}
+      offset={isMobile ? mobileOffset : props.offset}
       theme="light"
       richColors={false}
       style={{

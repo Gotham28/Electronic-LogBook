@@ -3,7 +3,7 @@ import * as React from "react";
 import { toast } from "sonner";
 import { apiPost, apiPatch, apiGet, apiDelete } from "@/lib/apiClient";
 import { isDemoMode } from "@/lib/session";
-import { Trash2, AlertTriangle, ChevronDown, Search } from "lucide-react";
+import { Trash2, AlertTriangle, ArrowLeft, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, FolderOpen, Search, Users } from "lucide-react";
 import { useDepartment, DEPARTMENT_LABELS, DEPARTMENT_LABEL_GROUPS, defaultDepartmentLabel, type DepartmentLabelKey } from "@/lib/department-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { LogbookSectionSettings } from "./LogbookSectionSettings";
 import { NavOrderSettings } from "./NavOrderSettings";
 import { PsychiatrySettings } from "./PsychiatrySettings";
+import { TrainingMinimums, type MinimumGroup } from "./hod/TrainingMinimums";
 import { CaseLogFieldsCard } from "./CaseLogFieldsCard";
+import { Link } from "wouter";
+import { hodDepartmentSections, type HodDepartmentSectionId } from "@/lib/hod-department-sections";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { studentLogTypes } from "@/lib/log-types";
+import { navigationForRole } from "@/components/layout/AppLayout";
 import {
   DepartmentProcedureFieldsCard,
   DynamicProcedureFieldChecklist,
@@ -245,11 +251,69 @@ function PostingOtherOptionSetting() {
   );
 }
 
-export function DepartmentSettings() {
+const sectionIcons = {
+  "log-types": FolderOpen,
+  minimums: ClipboardCheck,
+  postings: CalendarDays,
+  members: Users,
+  academic: BookOpen,
+};
+
+const sectionAssets = {
+  "log-types": "log-types",
+  minimums: "minimums",
+  postings: "postings",
+  members: "residents",
+  academic: "sections",
+};
+
+export function HodFeatureIcon({ src, children }: { src: string; children: React.ReactNode }) {
+  return (
+    <span className="fp-hod-illustration" aria-hidden="true">
+      <img src={src} alt="" onError={(event) => { event.currentTarget.hidden = true; }} />
+      {children}
+    </span>
+  );
+}
+
+export function DepartmentSettings({ onShowAnalytics, residentCount, analyticsOpen }: {
+  onShowAnalytics: () => void;
+  residentCount?: number;
+  analyticsOpen: boolean;
+}) {
   const data = useDepartment();
+  const isMobile = useIsMobile();
   const features = data.config?.enabledFeatures ?? {};
-  const hasPsychiatrySettings = features.psychiatryWorkspace === true;
+  // simplifiedStaffMenus: the HOD never sees the switch that turns the Psychiatry workspace off for the
+  // whole department. It stays a Superadmin setting.
+  const hasPsychiatrySettings = features.psychiatryWorkspace === true && features.simplifiedStaffMenus !== true;
+  // hideTrainingTargets: no completion targets, totals or completion policy on this page.
+  const hideTargets = features.hideTrainingTargets === true;
   const procedureTypesEnabled = !features.freeTextProcedures && !features.hideProcedureLogs;
+  const [mobileSection, setMobileSection] = React.useState<HodDepartmentSectionId | null>(null);
+  const sectionHeadingRef = React.useRef<HTMLHeadingElement>(null);
+  const returnSectionRef = React.useRef<HodDepartmentSectionId | null>(null);
+  const sectionButtonRef = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (isMobile && mobileSection) sectionHeadingRef.current?.focus();
+  }, [isMobile, mobileSection]);
+
+  const procedureGroupsByName = new Map<string, typeof data.procedures>();
+  if (isMobile && procedureTypesEnabled) {
+    for (const procedure of data.procedures) {
+      const group = procedureGroupsByName.get(procedure.group);
+      if (group) group.push(procedure);
+      else procedureGroupsByName.set(procedure.group, [procedure]);
+    }
+  }
+  const minimumGroups: MinimumGroup[] = [
+    ...Array.from(procedureGroupsByName, ([title, items]) => ({
+      id: "procedure:" + title, title, kind: "procedure" as const, items,
+    })),
+    ...(features.clinicalWorks ? [{ id: "clinical", title: "Clinical work", kind: "catalog" as const, items: data.clinicalWorkCategories }] : []),
+    { id: "academic", title: "Academic", kind: "catalog" as const, items: isMobile ? data.academics : data.academics.filter((item) => !data.academicLogbook?.sections.some((section) => section.value === item.value)) },
+    ...(!features.hideCaseLogs ? [{ id: "cases", title: "Clinical cases", kind: "catalog" as const, items: data.caseCategories }] : []),
+  ].filter((group) => group.items.length > 0);
   
   const sections = React.useMemo(() => {
     const list = [];
@@ -267,14 +331,45 @@ export function DepartmentSettings() {
     return list;
   }, [procedureTypesEnabled, features, data, hasPsychiatrySettings]);
 
-  const [activeSectionId, setActiveSectionId] = React.useState(sections[0].id);
+  const logTypeCount = isMobile && data.config ? studentLogTypes({
+    config: data.config,
+    navigation: navigationForRole("Student", undefined, false, data.config, isDemoMode(),
+      data.academicLogbook, data.department, data.label, data.labels),
+    academicLogbook: data.academicLogbook,
+    academics: data.academics,
+    clinicalWorkCategoriesCount: data.clinicalWorkCategories.length,
+    demoMode: isDemoMode(),
+  }).length : undefined;
+  const mobileSections = hodDepartmentSections({
+    editors: sections,
+    minimumGroups: hideTargets ? [] : minimumGroups,
+    residentCount,
+    logTypeCount,
+    academicSections: data.academicLogbook?.sections,
+  });
+  const visibleMobileSections = hideTargets ? mobileSections.filter(({ id }) => id !== "minimums") : mobileSections;
+  const selectedMobileSection = isMobile ? visibleMobileSections.find(({ id }) => id === mobileSection) : undefined;
+  const editorSections = isMobile ? sections.filter(({ id }) => selectedMobileSection?.editorIds.includes(id)) : sections;
+
+  const [activeSectionId, setActiveSectionId] = React.useState(hideTargets && hasPsychiatrySettings ? "psychiatry" : sections[0].id);
   React.useEffect(() => {
     if (!sections.find(s => s.id === activeSectionId)) {
       setActiveSectionId(sections[0].id);
     }
   }, [sections, activeSectionId]);
 
-  const activeSection = sections.find(s => s.id === activeSectionId) || sections[0];
+  const activeSection = editorSections.find(s => s.id === activeSectionId) || editorSections[0] || sections[0];
+
+  const openMobileSection = (section: (typeof mobileSections)[number]) => {
+    returnSectionRef.current = section.id;
+    setMobileSection(section.id);
+    if (section.editorIds[0]) setActiveSectionId(section.editorIds[0]);
+  };
+
+  const closeMobileSection = () => {
+    setMobileSection(null);
+    requestAnimationFrame(() => sectionButtonRef.current?.focus());
+  };
 
   const clinicalTotal = data.clinicalWorkCategories.filter((item) => item.period === "total").reduce((sum, item) => sum + item.required, 0);
   const totals = [
@@ -406,6 +501,17 @@ export function DepartmentSettings() {
   const [draftProcedureFields, setDraftProcedureFields] = React.useState<ProcedureFieldDefinition[]>(activeDepartmentFields);
   const [entryLogFields, setEntryLogFields] = React.useState<string[]>(defaultEntryLogFields);
   const addFieldEditorRef = React.useRef<DynamicFieldEditorHandle>(null);
+  const addProcedureFormRef = React.useRef<HTMLDivElement>(null);
+  const shouldScrollToProcedureAdderRef = React.useRef(false);
+  const openProcedureAdder = () => {
+    shouldScrollToProcedureAdderRef.current = true;
+    if (isMobile) setMobileSection("log-types");
+    if (activeSectionId !== "procedures") {
+      setActiveSectionId("procedures");
+    } else {
+      setIsAdding(true);
+    }
+  };
 
   const resetAddForm = () => {
     setDraftProcedureFields(activeDepartmentFields);
@@ -436,6 +542,18 @@ export function DepartmentSettings() {
       setEntryLogFields(defaultEntryLogFields);
     }
   }, [isAdding, departmentFieldsSignature]);
+
+  React.useEffect(() => {
+    if (!shouldScrollToProcedureAdderRef.current) return;
+    if (!isAdding) {
+      setIsAdding(true);
+      return;
+    }
+    const form = addProcedureFormRef.current;
+    if (!form) return;
+    form.scrollIntoView({ behavior: isMobile && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    shouldScrollToProcedureAdderRef.current = false;
+  }, [isAdding, activeSectionId, isMobile, selectedMobileSection?.id]);
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -487,44 +605,107 @@ export function DepartmentSettings() {
   const visibleItems = useSearch<{ id: number; name: string; required: number }>(activeSection.items, searchQuery);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-1 border-b border-line-soft pb-4">
-        <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">Training requirements</h2>
-        <p className="text-sm text-helper">Department of {data.department.name}</p>
-      </div>
+    <div hidden={isMobile && analyticsOpen} className="fp-hod-department space-y-6">
+      {isMobile && !selectedMobileSection && (
+        <>
+          <header>
+            <h2 data-tour="hod-requirements" className="fp-greeting">Department</h2>
+            <p className="fp-hod-subtitle">{data.department.name}</p>
+          </header>
+          <ul className="fp-hod-section-list">
+            {visibleMobileSections.map((section) => {
+              const Icon = sectionIcons[section.id];
+              return (
+                <li key={section.id}>
+                  <button type="button" className={section.id === "minimums" ? "fp-hod-section fp-feature" : "fp-hod-section fp-card"}
+                    ref={section.id === returnSectionRef.current ? sectionButtonRef : undefined}
+                    onClick={() => openMobileSection(section)}>
+                    <HodFeatureIcon src={`${import.meta.env.BASE_URL}fresh/icon-${sectionAssets[section.id]}.png`}><Icon /></HodFeatureIcon>
+                    <span>
+                      <strong>{section.title}</strong>
+                      {section.status && <span className="fp-hod-section-status">{section.status}</span>}
+                    </span>
+                    <ChevronRight className="fp-hod-chevron" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <button type="button" className="fp-btn fp-btn--ghost px-5" onClick={onShowAnalytics}>Department analytics</button>
+        </>
+      )}
 
-      {!isDemoMode() && <CompletionPolicyEditor />}
+      {selectedMobileSection && (
+        <header className="space-y-3">
+          <button type="button" className="fp-btn fp-btn--ghost gap-2 px-4" aria-label="Back to Department sections" onClick={closeMobileSection}>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Department
+          </button>
+          <h2 ref={sectionHeadingRef} tabIndex={-1} className="fp-greeting">{selectedMobileSection.title}</h2>
+        </header>
+      )}
 
-      <div className="flex flex-wrap gap-3">
-        {totals.map(({ key, label, value }) => (
-          <div key={key} className="flex flex-col justify-between rounded-xl border border-line-soft bg-white p-4 shadow-sm min-w-[12rem] flex-1">
-            <p className="text-xs font-semibold text-soft-ink">{label}</p>
-            {value ? (
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-ink">{value}</span>
-                <span className="text-[11px] text-helper">Target total</span>
+      {selectedMobileSection?.id === "members" && (
+        <ul className="fp-hod-section-list">
+          {([{ title: "Residents", href: "/mentees" }, { title: "Faculty", href: "/professors" },
+            { title: "Pending sign-ups", href: "/student-access" }]).map(({ title, href }) => (
+              <li key={href}><Link href={href} className="fp-hod-member-link fp-card">{title}<ChevronRight className="fp-hod-chevron" aria-hidden="true" /></Link></li>
+            ))}
+        </ul>
+      )}
+
+      {!isMobile && (
+        <div className="flex flex-col gap-1 border-b border-line-soft pb-4">
+          <h2 data-tour="hod-requirements" className="text-2xl font-semibold tracking-tight text-ink">{hideTargets ? "Department settings" : "Training requirements"}</h2>
+          <p className="text-sm text-helper">Department of {data.department.name}</p>
+        </div>
+      )}
+
+      {isMobile && !hideTargets && (
+        <div hidden={selectedMobileSection?.id !== "minimums"}>
+          <TrainingMinimums groups={minimumGroups} onAddType={openProcedureAdder}
+            illustration={<HodFeatureIcon src={`${import.meta.env.BASE_URL}fresh/icon-minimums.png`}><ClipboardCheck /></HodFeatureIcon>}
+            status={mobileSections.find(({ id }) => id === "minimums")?.status} />
+        </div>
+      )}
+
+      {!hideTargets && (!isMobile || selectedMobileSection?.id === "minimums") && (
+        <>
+          {!isDemoMode() && <CompletionPolicyEditor />}
+
+          <div className="flex flex-wrap gap-3">
+            {totals.map(({ key, label, value }) => (
+              <div key={key} className="flex flex-col justify-between rounded-xl border border-line-soft bg-white p-4 shadow-sm min-w-[12rem] flex-1">
+                <p className="text-xs font-semibold text-soft-ink">{label}</p>
+                {value ? (
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-semibold tracking-tight text-ink">{value}</span>
+                    <span className="text-[11px] text-helper">Target total</span>
+                  </div>
+                ) : (
+                  <div className="mt-2 flex flex-col gap-0.5">
+                    <span className="text-sm font-semibold text-ink">No minimum set yet</span>
+                    <span className="text-[11px] leading-4 text-helper"><span className="md:hidden">Residents can still log these. Set a required count under Training minimums and this total will add them up.</span><span className="hidden md:inline">Residents can still log these. Set a required count on any item below and this total will add them up.</span></span>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="mt-2 flex flex-col gap-0.5">
-                <span className="text-sm font-semibold text-ink">No minimum set yet</span>
-                <span className="text-[11px] leading-4 text-helper">Residents can still log these. Set a required count on any item below and this total will add them up.</span>
-              </div>
-            )}
+            ))}
           </div>
-        ))}
-      </div>
 
-      <div className="grid gap-6 lg:grid-cols-[15rem_1fr]">
+        </>
+      )}
+
+      {editorSections.length > 0 && <div className={isMobile ? "space-y-4" : "grid gap-6 lg:grid-cols-[15rem_1fr]"}>
+        {(!isMobile || editorSections.length > 1) && (
         <div className="space-y-2 lg:sticky lg:top-4 h-fit">
           <div className="lg:hidden">
             <Label htmlFor="section-select" className="sr-only">Section</Label>
             <select 
               id="section-select" 
               className="w-full rounded-xl border border-input bg-white px-3 py-2 text-sm"
-              value={activeSectionId}
+              value={isMobile ? activeSection.id : activeSectionId}
               onChange={(e) => setActiveSectionId(e.target.value)}
             >
-              {sections.map(s => (
+              {editorSections.map(s => (
                 <option key={s.id} value={s.id}>{s.label}</option>
               ))}
             </select>
@@ -554,8 +735,9 @@ export function DepartmentSettings() {
             ))}
           </ul>
         </div>
+        )}
 
-        <div className="min-w-0 flex flex-col gap-4 pb-12">
+        <div className="fp-hod-editor min-w-0 flex flex-col gap-4 pb-12">
           {activeSection.kind === "logbook" ? <LogbookSectionSettings /> : activeSection.kind === "wording" ? <WordingSettings /> : activeSection.kind === "menu_order" ? <NavOrderSettings /> : activeSection.kind === "psychiatry" ? <PsychiatrySettings /> : <>
           <div className="flex flex-col gap-2 border-b border-slate-200 pb-4">
             <div className="flex items-center justify-between gap-4">
@@ -571,7 +753,7 @@ export function DepartmentSettings() {
           {activeSection.kind === "posting" && !isDemoMode() && <PostingOtherOptionSetting />}
 
           {isAdding && (
-            <div data-tour="hod-requirements-add-form" className="rounded-xl border border-line-soft bg-mist p-4 mb-2">
+            <div ref={activeSection.kind === "procedure" ? addProcedureFormRef : undefined} data-tour="hod-requirements-add-form" className="rounded-xl border border-line-soft bg-mist p-4 mb-2">
               <form onSubmit={handleAddSubmit} className="flex flex-wrap items-end gap-4">
                 <div className="space-y-2 flex-1 min-w-[200px]">
                   <Label htmlFor="add-name">Name</Label>
@@ -761,7 +943,7 @@ export function DepartmentSettings() {
                                   activeSection.kind === "case_category" ? "Case target updated" :
                                   "Conference level target updated"
                                 );
-                              }} className="flex items-center gap-2">
+                              }} className={`flex items-center gap-2 ${activeSection.kind === "conference_level" ? "" : "max-md:hidden"}`}>
                                 <Label htmlFor={`target-${item.id}`} className="text-xs text-helper">
                                   Minimum
                                 </Label>
@@ -807,10 +989,10 @@ export function DepartmentSettings() {
           )}
           </>}
         </div>
-      </div>
+      </div>}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !deleting) { ++deleteRequestRef.current; setDeleteTarget(null); setDeleteError(null); } }}>
-        <AlertDialogContent>
+        <AlertDialogContent className="fp-hod-dialog">
           {(() => {
             const shownTarget = deleteTarget ?? lastDeleteTarget.current;
             return (
@@ -986,7 +1168,7 @@ function ProcedureGroupBlock({ group, types, forceExpand, getDraft, setDraft, is
                 <form onSubmit={(e) => {
                   e.preventDefault();
                   patchItem(p.id, "procedure", p.required, undefined, "Procedure target updated");
-                }} className="flex items-center gap-2">
+                }} className="flex items-center gap-2 max-md:hidden">
                   <Label htmlFor={`target-proc-${p.id}`} className="text-xs text-helper">Minimum</Label>
                   <Input 
                     id={`target-proc-${p.id}`}
@@ -1060,7 +1242,7 @@ function ClinicalWorkRow({
           <form onSubmit={(e) => {
             e.preventDefault();
             patchItem(category.id, "clinical_work_category", category.required, category.period, "Clinical work minimum updated");
-          }} className="flex items-center gap-2">
+          }} className="flex items-center gap-2 max-md:hidden">
             <Label htmlFor={`target-${category.id}`} className="text-xs text-helper">Minimum</Label>
             <Input 
               id={`target-${category.id}`}

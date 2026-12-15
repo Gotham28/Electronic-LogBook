@@ -304,11 +304,12 @@ export function PrintableLogbook() {
     ...(features.clinicalWorks ? [{ id: "clinical-work", title: "Clinical Work" }] : []),
     { id: "academics", title: academicTitle },
     ...(conferenceSectionVisible ? [{ id: "conferences", title: "Conferences, CME & Workshops" }] : []),
-    { id: "assessments", title: "Assessments" },
+    // internalAssessmentScores: exam marks and quarterly appraisals stay in the app, never in the printed logbook.
+    ...(!features.internalAssessmentScores ? [{ id: "assessments", title: "Assessments" }] : []),
     { id: "certifications", title: "Certifications" },
     { id: "thesis", title: "Thesis" },
     { id: "monthly-evaluations", title: "Monthly Evaluations" },
-    { id: "quarterly-appraisals", title: "Quarterly Appraisals" },
+    ...(!features.internalAssessmentScores ? [{ id: "quarterly-appraisals", title: "Quarterly Appraisals" }] : []),
     { id: "completion-review", title: completionTitle },
   ].map((section, index) => ({ ...section, number: String(index + 1).padStart(2, "0") }));
   const sectionNumber = (id: string) => printableSections.find((section) => section.id === id)?.number ?? "";
@@ -664,7 +665,7 @@ export function PrintableLogbook() {
             })()}
           </div>
         )}
-        <div className="mb-12 no-break">
+        {!features.internalAssessmentScores && <div className="mb-12 no-break">
           <SectionHeader id={sectionAnchor("assessments")} number={sectionNumber("assessments")} title="Assessments" />
           {data.assessments.length === 0 ? <EmptySection /> : (
             <table data-mobile="cards" className="w-full border-collapse">
@@ -684,7 +685,7 @@ export function PrintableLogbook() {
               </tbody>
             </table>
           )}
-        </div>
+        </div>}
 
         {/* ── 6. Certifications ────────────────────────── */}
         <div className="mb-12 no-break">
@@ -743,11 +744,11 @@ export function PrintableLogbook() {
             <MonthlyAssessmentMatrix assessments={data.monthlyAssessments} printable />
           )}
         </section>
-        <section className="mb-16 break-before-page">
+        {!features.internalAssessmentScores && <section className="mb-16 break-before-page">
           <SectionHeader id={sectionAnchor("quarterly-appraisals")} number={sectionNumber("quarterly-appraisals")} title="Quarterly Appraisals" />
           {data.appraisals.length === 0 ? <EmptySection /> : data.appraisals.map((appraisal: QuarterlyAppraisal) =>
             <QuarterlyAppraisalBody key={appraisal.id} appraisal={appraisal} />)}
-        </section>
+        </section>}
         <section className="break-before-page rounded-xl border border-line-soft bg-white p-6">
           <SectionHeader id={sectionAnchor("completion-review")} number={sectionNumber("completion-review")} title={completionTitle} />
           <p className="mt-2 font-medium">Status: {data.review.status}</p>

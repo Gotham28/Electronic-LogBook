@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/table";
 import {
   ResponsiveModal,
+  ResponsiveModalClose,
   ResponsiveModalContent,
   ResponsiveModalDescription,
   ResponsiveModalHeader,
@@ -22,7 +23,8 @@ import {
 import { DemoCount, DemoProgress } from "@/components/DemoMotion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { BookOpen } from "lucide-react";
+import { ArrowLeft, BookOpen, X } from "lucide-react";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { formatLogbookDate } from "@/lib/logbook-config";
 import { CaseLogDetails, type CaseLogDetailRecord } from "@/components/CaseLogDetails";
 import { MochiFetchError } from "@/components/MochiErrorBoundary";
@@ -43,7 +45,8 @@ import {
   ProcedureLogReviewForm,
   ThesisReviewForm,
 } from "./ReviewForms";
-import { FilterBanner, ProgressTabContent } from "./ProgressTab";
+import { FilterBanner, LogbookCategoryCards, ProgressTabContent, type LogbookCategory } from "./ProgressTab";
+import { ResidentProgressRing } from "./FacultyResidents";
 import { MobileRecordCard, MobileRecordEmpty, MobileRecordError } from "./MobileRecordCard";
 
 // Inspector state is created by ProfessorPortal (which stays mounted while the
@@ -281,6 +284,42 @@ export function ResidentInspector({
     showAllClinicalBars, setShowAllClinicalBars,
   } = inspector;
 
+  const isMobile = useIsMobile();
+  const mobileHeading = React.useRef<HTMLHeadingElement>(null);
+  const overviewTitle = React.useRef<HTMLHeadingElement>(null);
+  const shouldFocusView = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!isMobile || !selectedMentee || !shouldFocusView.current) return;
+    shouldFocusView.current = false;
+    const heading = dialogTab === "progress" ? overviewTitle.current : mobileHeading.current;
+    heading?.focus();
+  }, [dialogTab, isMobile, selectedMentee]);
+
+  const categories: LogbookCategory[] = [
+    ...(!config?.enabledFeatures?.hideCaseLogs ? [{ value: "case-logs", label: "Clinical Case Logs" } as const] : []),
+    ...(!config?.enabledFeatures?.hideProcedureLogs ? [{ value: "proc-logs", label: "Procedure Logs" } as const] : []),
+    ...(config?.enabledFeatures?.clinicalWorks ? [{ value: "clinical-works", label: "Clinical Work" } as const] : []),
+    { value: "acad-logs", label: "Academic Activity" },
+    ...(!config?.enabledFeatures?.hidePostings ? [{ value: "postings", label: "Postings" } as const] : []),
+    { value: "thesis", label: "Thesis" },
+    { value: "certifications", label: "Certifications" },
+    ...(config?.enabledFeatures?.awards ? [{ value: "awards", label: "Awards & Achievements" } as const] : []),
+    { value: "assessments", label: "Assessments" },
+    ...((config?.enabledFeatures?.dailyAttendance || yearlyAttendance)
+      ? [{ value: "attendance", label: yearlyAttendance ? "Yearly Attendance" : "Daily Attendance" } as const]
+      : []),
+  ];
+  const activeCategory = categories.find(({ value }) => value === dialogTab);
+
+  function selectInspectorTab(tab: string, filter: LogFilter = null) {
+    if (isMobile && tab !== dialogTab) shouldFocusView.current = true;
+    setDialogTab(tab);
+    setLogFilter(filter);
+  }
+
+  const mobileNavigation = isMobile ? { categories, onSelect: selectInspectorTab } : undefined;
+
   // Each list is shared by its desktop table and its phone cards.
   const caseRows = logFilter?.tab === "case-logs"
     ? (menteeLogs?.caseLogs ?? []).filter((log: any) => log.category === (logFilter as any).category)
@@ -434,53 +473,82 @@ export function ResidentInspector({
       setLogFilter(null);
       setDialogTab("progress");
     }}>
-      <ResponsiveModalContent className="sm:max-w-[900px] max-h-[85vh] overflow-y-auto bg-white">
+      <ResponsiveModalContent className="fp-logbook-inspector sm:max-w-[900px] max-h-[85vh] overflow-y-auto bg-white">
         {selectedMentee && (
           <div className="space-y-4">
-            <ResponsiveModalHeader className="border-b border-line-soft pb-3">
-              <ResponsiveModalTitle className="text-ink flex items-center justify-between">
-                <span className="flex items-center gap-2">
-                  <BookOpen className="h-5 w-5 text-forest" /> Logbook Record: {selectedMentee.name}
-                </span>
-              </ResponsiveModalTitle>
-              <ResponsiveModalDescription className="text-helper">
-                Registration: {selectedMentee.registrationNumber}
-              </ResponsiveModalDescription>
-            </ResponsiveModalHeader>
-
-            {selectedMentee.overallCompletion !== null && selectedMentee.overallCompletion !== undefined && (
-              <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-ink">Overall MCI Requirement Completion</span>
-                  <span className="font-bold text-forest"><DemoCount value={selectedMentee.overallCompletion} suffix="%" /></span>
+            {isMobile && (
+              <ResponsiveModalHeader className="fp-logbook-mobile-header">
+                <div className="fp-logbook-top">
+                  {activeCategory ? (
+                    <button type="button" className="fp-logbook-back" onClick={() => selectInspectorTab("progress")}>
+                      <ArrowLeft size={20} aria-hidden="true" /> Back to logbook
+                    </button>
+                  ) : (
+                    <ResponsiveModalTitle className="fp-logbook-title" ref={overviewTitle} tabIndex={-1}>
+                      Resident logbook
+                    </ResponsiveModalTitle>
+                  )}
+                  <ResponsiveModalClose asChild>
+                    <button type="button" className="fp-icon-btn" aria-label="Close resident logbook">
+                      <X size={20} aria-hidden="true" />
+                    </button>
+                  </ResponsiveModalClose>
                 </div>
-                <DemoProgress value={selectedMentee.overallCompletion} className="h-2" />
-              </div>
+                {activeCategory && (
+                  <>
+                    <ResponsiveModalTitle className="sr-only">Resident logbook</ResponsiveModalTitle>
+                    <h2 className="fp-logbook-title" ref={mobileHeading} tabIndex={-1}>{activeCategory.label}</h2>
+                  </>
+                )}
+                <div className="fp-logbook-resident fp-feature">
+                  <div className="min-w-0">
+                    <p className="fp-resident-name">{selectedMentee.name}</p>
+                    <ResponsiveModalDescription className="fp-resident-registration">
+                      Registration: {selectedMentee.registrationNumber}
+                    </ResponsiveModalDescription>
+                  </div>
+                  {!config?.enabledFeatures?.hideTrainingTargets && typeof selectedMentee.overallCompletion === "number" && Number.isFinite(selectedMentee.overallCompletion) && (
+                    <ResidentProgressRing value={selectedMentee.overallCompletion} />
+                  )}
+                </div>
+              </ResponsiveModalHeader>
+            )}
+            {!isMobile && (
+              <>
+                <ResponsiveModalHeader className="border-b border-line-soft pb-3">
+                  <ResponsiveModalTitle className="text-ink flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <BookOpen className="h-5 w-5 text-forest" /> Logbook Record: {selectedMentee.name}
+                    </span>
+                  </ResponsiveModalTitle>
+                  <ResponsiveModalDescription className="text-helper">
+                    Registration: {selectedMentee.registrationNumber}
+                  </ResponsiveModalDescription>
+                </ResponsiveModalHeader>
+
+                {!config?.enabledFeatures?.hideTrainingTargets && selectedMentee.overallCompletion !== null && selectedMentee.overallCompletion !== undefined && (
+                  <div className="bg-mist p-4 rounded-xl space-y-2 border border-line-soft">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-ink">Overall MCI Requirement Completion</span>
+                      <span className="font-bold text-forest"><DemoCount value={selectedMentee.overallCompletion} suffix="%" /></span>
+                    </div>
+                    <DemoProgress value={selectedMentee.overallCompletion} className="h-2" />
+                  </div>
+                )}
+
+              </>
             )}
 
-            <Tabs value={dialogTab} onValueChange={(v) => { setDialogTab(v); setLogFilter(null); }} className="w-full">
-              <TabsList className="bg-sage p-1 rounded-lg w-full h-auto flex flex-nowrap sm:flex-wrap justify-start overflow-x-auto gap-1">
+            <Tabs value={dialogTab} onValueChange={selectInspectorTab} className="w-full">
+              <TabsList className="fp-logbook-desktop-tabs bg-sage p-1 rounded-lg w-full h-auto flex flex-nowrap sm:flex-wrap justify-start overflow-x-auto gap-1">
                 <TabsTrigger value="progress" className="text-xs whitespace-nowrap">Training Progress</TabsTrigger>
-                {!config?.enabledFeatures?.hideCaseLogs && <TabsTrigger value="case-logs" className="text-xs whitespace-nowrap">Clinical Case Logs</TabsTrigger>}
-                {!config?.enabledFeatures?.hideProcedureLogs && <TabsTrigger value="proc-logs" className="text-xs whitespace-nowrap">Procedure Logs</TabsTrigger>}
-                {config?.enabledFeatures?.clinicalWorks && <TabsTrigger value="clinical-works" className="text-xs whitespace-nowrap">Clinical Work</TabsTrigger>}
-                <TabsTrigger value="acad-logs" className="text-xs whitespace-nowrap">Academic Activity</TabsTrigger>
-                {!config?.enabledFeatures?.hidePostings && <TabsTrigger value="postings" className="text-xs whitespace-nowrap">Postings</TabsTrigger>}
-                <TabsTrigger value="thesis" className="text-xs whitespace-nowrap">Thesis</TabsTrigger>
-                <TabsTrigger value="certifications" className="text-xs whitespace-nowrap">Certifications</TabsTrigger>
-                {config?.enabledFeatures?.awards && (
-                  <TabsTrigger value="awards" className="text-xs whitespace-nowrap">Awards & Achievements</TabsTrigger>
-                )}
-                <TabsTrigger value="assessments" className="text-xs whitespace-nowrap">Assessments</TabsTrigger>
-                {(config?.enabledFeatures?.dailyAttendance || yearlyAttendance) && (
-                  <TabsTrigger value="attendance" className="text-xs whitespace-nowrap">
-                    {yearlyAttendance ? "Yearly Attendance" : "Daily Attendance"}
-                  </TabsTrigger>
-                )}
+                {categories.map(({ value, label }) => (
+                  <TabsTrigger key={value} value={value} className="text-xs whitespace-nowrap">{label}</TabsTrigger>
+                ))}
               </TabsList>
 
               {/* ── Progress Tab ─────────────────────────────────────────── */}
-              <TabsContent value="progress" data-tour="faculty-student-progress" className="pt-3">
+              <TabsContent value="progress" data-tour="faculty-student-progress" className="fp-logbook-overview pt-3">
                 {menteeLogsLoading ? (
                   <div className="flex h-32 items-center justify-center">
                     <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" />
@@ -541,10 +609,9 @@ export function ResidentInspector({
                     setShowAllProcBars={setShowAllProcBars}
                     showAllAcadBars={showAllAcadBars}
                     setShowAllAcadBars={setShowAllAcadBars}
-                    onBarClick={(filter) => {
-                      setLogFilter(filter);
-                      setDialogTab(filter?.tab ?? "case-logs");
-                    }}
+                    mobileNavigation={mobileNavigation}
+                    usesLegacyProcedureTargets={isDemoMode() || policy?.enrolled === false}
+                    onBarClick={(filter) => selectInspectorTab(filter?.tab ?? "case-logs", filter)}
                   />
                 ) : (
                   /* ── Empty state before load completes ── */
@@ -552,10 +619,13 @@ export function ResidentInspector({
                     <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" />
                   </div>
                 )}
+                {mobileNavigation && !menteeLogsLoading && menteeProgressError && (
+                  <LogbookCategoryCards {...mobileNavigation} />
+                )}
               </TabsContent>
 
               {/* ── Clinical Case Logs Tab ───────────────────────────────── */}
-              <TabsContent value="case-logs" className="pt-3">
+              <TabsContent value="case-logs" className="fp-logbook-entries pt-3">
                 {logFilter?.tab === "case-logs" && (
                   <FilterBanner
                     label={logFilter.label}
@@ -577,7 +647,7 @@ export function ResidentInspector({
                   <div className="flex h-32 items-center justify-center"><div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" /></div>
                 ) : (
                   <>
-                  <div className="space-y-3 md:hidden">
+                  <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                     {menteeLoadErrors.logs ? (
                       <MobileRecordError message={menteeLoadErrors.logs} action={askMochiButton} />
                     ) : !caseRows.length ? (
@@ -592,7 +662,12 @@ export function ResidentInspector({
                           badge={log.status ? renderLogStatusBadge(log.status) : <Badge variant="outline">Unknown status</Badge>}
                           fields={[
                             !hideUhid && [label("caseLog.caseId"), log.patientUhid || "—"],
-                            ["Patient Info", `${log.patientAge ?? ""} / ${log.patientGender ?? ""}`],
+                            log.patientAge?.trim() || log.patientGender?.trim()
+                              ? [
+                                  "Patient Info",
+                                  [log.patientAge?.trim(), log.patientGender?.trim()].filter(Boolean).join(" / "),
+                                ]
+                              : false,
                           ]}
                         >
                           <Button type="button" variant="outline" className="min-h-[44px] w-full text-xs" aria-expanded={expanded}
@@ -670,7 +745,7 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Clinical Works Tab ───────────────────────────────────── */}
-              <TabsContent value="clinical-works" className="pt-3">
+              <TabsContent value="clinical-works" className="fp-logbook-entries pt-3">
                 {logFilter?.tab === "clinical-works" && (
                   <FilterBanner
                     label={logFilter.label}
@@ -685,7 +760,7 @@ export function ResidentInspector({
                   <div className="flex h-32 items-center justify-center"><div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" /></div>
                 ) : (
                   <>
-                  <div className="space-y-3 md:hidden">
+                  <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                     {menteeLoadErrors.logs ? (
                       <MobileRecordError message={menteeLoadErrors.logs} action={askMochiButton} />
                     ) : !clinicalRows.length ? (
@@ -701,7 +776,11 @@ export function ResidentInspector({
                         badge={renderLogStatusBadge(log.status)}
                         fields={[
                           !hideUhid && ["Case No.", log.caseNumber],
-                          ["Patient Info", <span className="capitalize">{log.patientAge} / {log.patientSex}</span>],
+                          typeof log.patientAge === "string" && log.patientAge.trim() || typeof log.patientSex === "string" && log.patientSex.trim()
+                            ? ["Patient Info", <span className="capitalize">{[log.patientAge, log.patientSex]
+                                .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+                                .join(" / ")}</span>]
+                            : false,
                         ]}
                       />
                     ))}
@@ -757,7 +836,7 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Procedure Logs Tab ───────────────────────────────────── */}
-              <TabsContent value="proc-logs" className="pt-3">
+              <TabsContent value="proc-logs" className="fp-logbook-entries pt-3">
                 {logFilter?.tab === "proc-logs" && (
                   <FilterBanner
                     label={logFilter.label}
@@ -780,7 +859,7 @@ export function ResidentInspector({
                   <div className="flex h-32 items-center justify-center"><div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" /></div>
                 ) : (
                   <>
-                  <div className="space-y-3 md:hidden">
+                  <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                     {menteeLoadErrors.logs ? (
                       <MobileRecordError message={menteeLoadErrors.logs} action={askMochiButton} />
                     ) : !procedureRows.length ? (
@@ -882,7 +961,7 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Academic Activity Tab ────────────────────────────────── */}
-              <TabsContent value="acad-logs" className="pt-3">
+              <TabsContent value="acad-logs" className="fp-logbook-entries pt-3">
                 {logFilter?.tab === "acad-logs" && (
                   <FilterBanner
                     label={logFilter.label}
@@ -904,7 +983,7 @@ export function ResidentInspector({
                   <div className="flex h-32 items-center justify-center"><div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" /></div>
                 ) : (
                   <>
-                  <div className="space-y-3 md:hidden">
+                  <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                     {menteeLoadErrors.logs ? (
                       <MobileRecordError message={menteeLoadErrors.logs} action={askMochiButton} />
                     ) : !academicRows.length ? (
@@ -970,7 +1049,7 @@ export function ResidentInspector({
 
               {/* ── Postings Tab ──────────────────────────────────────────── */}
               {!config?.enabledFeatures?.hidePostings && (
-              <TabsContent value="postings" className="pt-3">
+              <TabsContent value="postings" className="fp-logbook-entries pt-3">
                 {menteeLoadErrors.postings ? (
                   <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
                     <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.postings}</p>
@@ -981,7 +1060,7 @@ export function ResidentInspector({
                 ) : (
                   <div className="space-y-3">
                     {menteePostings.map((posting: any) => (
-                      <div key={posting.id} className="rounded-xl border border-line-soft bg-white p-4">
+                      <div key={posting.id} className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-semibold text-ink text-sm">{posting.ward}</p>
@@ -990,7 +1069,7 @@ export function ResidentInspector({
                               <p className="mt-1 text-xs text-soft-ink italic">Remarks: {posting.facultyRemarks}</p>
                             )}
                           </div>
-                          <span className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          <span data-logbook-status={posting.status} className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             posting.status === "verified" ? "bg-status text-status-foreground" :
                             posting.status === "rejected" ? "bg-status text-status-foreground" :
                             "bg-status text-status-foreground"
@@ -1024,7 +1103,7 @@ export function ResidentInspector({
 
               {/* ── Awards Tab ────────────────────────────────────────────── */}
               {config?.enabledFeatures?.awards && (
-                <TabsContent value="awards" className="pt-3">
+                <TabsContent value="awards" className="fp-logbook-entries pt-3">
                   {menteeLoadErrors.awards ? (
                     <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
                       <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.awards}</p>
@@ -1035,7 +1114,7 @@ export function ResidentInspector({
                   ) : (
                     <div className="space-y-3">
                       {menteeAwards.map((award: any) => (
-                        <div key={award.id} className="rounded-xl border border-line-soft bg-white p-4">
+                        <div key={award.id} className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4">
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <p className="font-semibold text-ink text-sm">{award.description}</p>
@@ -1044,7 +1123,7 @@ export function ResidentInspector({
                                 <p className="mt-1 text-xs text-soft-ink italic">Remarks: {award.facultyRemarks}</p>
                               )}
                             </div>
-                            <span className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            <span data-logbook-status={award.status} className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                               award.status === "verified" ? "bg-status text-status-foreground" :
                               award.status === "rejected" ? "bg-status text-status-foreground" :
                               "bg-status text-status-foreground"
@@ -1070,7 +1149,7 @@ export function ResidentInspector({
               )}
 
               {/* ── Thesis Tab ────────────────────────────────────────────── */}
-              <TabsContent value="thesis" className="pt-3">
+              <TabsContent value="thesis" className="fp-logbook-entries pt-3">
                 {menteeLoadErrors.thesis ? (
                   <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
                     <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.thesis}</p>
@@ -1080,7 +1159,7 @@ export function ResidentInspector({
                   <p className="text-sm text-helper py-6 text-center">No thesis recorded yet, or this student's thesis is not assigned to you as guide.</p>
                 ) : (
                   <div className="space-y-4">
-                    <div className="rounded-xl border border-line-soft bg-white p-4">
+                    <div className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4">
                       <p className="font-semibold text-ink text-sm">{menteeThesis.thesisTitle}</p>
                       {menteeThesis.facultyRemarks && (
                         <p className="mt-1 text-xs text-soft-ink italic">Remarks: {menteeThesis.facultyRemarks}</p>
@@ -1119,7 +1198,7 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Certifications Tab ────────────────────────────────────── */}
-              <TabsContent value="certifications" className="pt-3">
+              <TabsContent value="certifications" className="fp-logbook-entries pt-3">
                 {menteeLoadErrors.certifications ? (
                   <div className="flex flex-wrap items-center justify-center gap-2 py-6 text-center">
                     <p role="alert" className="text-sm font-medium text-status-foreground">{menteeLoadErrors.certifications}</p>
@@ -1130,7 +1209,7 @@ export function ResidentInspector({
                 ) : (
                   <div className="space-y-3">
                     {menteeCerts.map((cert: any) => (
-                      <div key={cert.id} className="rounded-xl border border-line-soft bg-white p-4">
+                      <div key={cert.id} className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-semibold text-ink text-sm">{cert.title}</p>
@@ -1147,7 +1226,7 @@ export function ResidentInspector({
                               <p className="mt-1 text-xs text-soft-ink italic">Remarks: {cert.facultyRemarks}</p>
                             )}
                           </div>
-                          <span className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          <span data-logbook-status={cert.status} className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             cert.status === "verified" ? "bg-status text-status-foreground" :
                             cert.status === "rejected" ? "bg-status text-status-foreground" :
                             "bg-status text-status-foreground"
@@ -1172,9 +1251,9 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Assessments Tab ─────────────────────────────────────────── */}
-              <TabsContent value="assessments" className="pt-3 space-y-5">
+              <TabsContent value="assessments" className="fp-logbook-entries pt-3 space-y-5">
                 {monthlyAssessmentEnabled && (
-                  <div className="rounded-xl border border-line-soft bg-white p-4 space-y-3">
+                  <div className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4 space-y-3">
                     <div>
                       <h4 className="text-sm font-semibold text-ink">Monthly Evaluations (Criteria A–I)</h4>
                       <p className="text-xs text-helper">Month-by-month 0–4 evaluation matrix recorded by faculty or HOD.</p>
@@ -1200,7 +1279,7 @@ export function ResidentInspector({
                 ) : (
                   <div className="space-y-4">
                     {menteeAssessments.map((assessment: any) => (
-                      <div key={assessment.id} className="rounded-xl border border-line-soft bg-white p-4">
+                      <div key={assessment.id} className="fp-logbook-entry rounded-xl border border-line-soft bg-white p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <p className="font-semibold text-ink text-sm">{assessment.examName}</p>
@@ -1230,7 +1309,7 @@ export function ResidentInspector({
               </TabsContent>
 
               {/* ── Attendance Tab ─────────────────────────────────────── */}
-              <TabsContent value="attendance" className="pt-3">
+              <TabsContent value="attendance" className="fp-logbook-entries pt-3">
                 {menteeLogsLoading ? (
                   <div className="flex h-32 items-center justify-center">
                     <div className="animate-spin rounded-full border-4 border-line-soft border-t-forest h-8 w-8" />
@@ -1265,7 +1344,7 @@ export function ResidentInspector({
                               <p className="text-xl font-bold text-forest mt-1">{avg}{avg !== "—" ? "%" : ""}</p>
                             </div>
                           </div>
-                          <div className="space-y-3 md:hidden">
+                          <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                             {menteeLoadErrors.attendance ? (
                               <MobileRecordError message={menteeLoadErrors.attendance} action={askMochiButton} />
                             ) : rows.map(({ year, pct, rec }) => (
@@ -1323,7 +1402,7 @@ export function ResidentInspector({
                   <MobileRecordError message={menteeLoadErrors.attendance} action={askMochiButton} />
                 ) : (
                   <div className="space-y-4">
-                    <div className="space-y-3 md:hidden">
+                    <div className="fp-logbook-mobile-records space-y-3 md:hidden">
                       {menteeAttendance.length === 0 ? (
                         <MobileRecordEmpty>No daily attendance records found.</MobileRecordEmpty>
                       ) : menteeAttendance.map((a: any) => (

@@ -1,0 +1,278 @@
+@media screen and (max-width: 767px) {
+  [data-slot="sidebar-inset"]:has(:is(.fp-psychiatry-home, .fp-psychiatry-list, .fp-psychiatry-detail, .fp-psychiatry-report-card)) {
+    background: var(--fp-page-gradient);
+  }
+
+  :is(.fp-psychiatry-home, .fp-psychiatry-list, .fp-psychiatry-detail, .fp-psychiatry-report-card) {
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+  }
+
+  .fp-psychiatry-progress {
+    display: grid;
+    gap: 0.875rem;
+    padding: 1rem;
+  }
+
+  .fp-psychiatry-progress {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    border-radius: var(--fp-card-radius);
+    background: linear-gradient(135deg, var(--fp-forest-a), var(--fp-forest-b));
+    color: #fff;
+  }
+
+  .fp-psychiatry-progress h2,
+  .fp-psychiatry-progress p,
+  .fp-psychiatry-progress strong,
+  .fp-psychiatry-progress span {
+    color: #fff;
+  }
+
+  .fp-psychiatry-progress h2 {
+    font: 800 1.125rem/1.3 var(--fp-font);
+  }
+
+  .fp-psychiatry-legacy-list {
+    display: none;
+  }
+
+  .fp-psychiatry-entry-empty {
+    display: block;
+  }
+
+  .fp-psychiatry-entry-list {
+    display: grid;
+    gap: 0.875rem;
+  }
+
+  .fp-psychiatry-entry-list .fp-logbook-entry,
+  .fp-psychiatry-home .fp-psychiatry-progress-link {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-radius: var(--fp-card-radius);
+  }
+
+  :is(.fp-psychiatry-entry-list, .fp-psychiatry-home) a:focus-visible {
+    outline: 3px solid var(--fp-forest-b);
+    outline-offset: 2px;
+  }
+
+  :is(.fp-psychiatry-detail, .fp-psychiatry-report-card) {
+    min-width: 0;
+    border: 0;
+    background: #fff;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-psychiatry-detail > dl {
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .fp-psychiatry-detail .fp-chip {
+    min-height: 0;
+  }
+
+  .fp-psychiatry-title.page-title {
+    color: var(--fp-ink);
+    font: 800 clamp(1.75rem, 7vw, 2.125rem)/1.12 var(--fp-font);
+    overflow-wrap: anywhere;
+  }
+
+  main:has(.fp-psychiatry-form) {
+    background: var(--fp-page-gradient);
+  }
+
+  .fp-psychiatry-form {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    box-shadow: none;
+  }
+
+  .fp-psychiatry-form .fp-form-section > .fp-psychiatry-section-content {
+    border: 0;
+    padding-top: 0;
+  }
+
+  .fp-psychiatry-form .fp-psychiatry-section-content > h2 {
+    display: none;
+  }
+
+  .fp-psychiatry-form fieldset {
+    min-inline-size: 0;
+  }
+
+  .fp-psychiatry-form .fp-chip {
+    border-color: var(--fp-verified-border);
+    background: var(--fp-draft-bg);
+    color: var(--fp-forest-a);
+  }
+
+  .fp-psychiatry-form .fp-chip:is([aria-pressed="true"], :has(:checked)) {
+    border-color: var(--fp-green-edge);
+    background: var(--fp-green);
+    color: #fff;
+  }
+
+  .fp-psychiatry-form .fp-chip:has(:focus-visible) {
+    outline: 2px solid var(--fp-forest-a);
+    outline-offset: 2px;
+  }
+
+  .fp-psychiatry-form-actions {
+    position: sticky;
+    bottom: calc(4rem + 1px + env(safe-area-inset-bottom));
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 0 1rem;
+    background: var(--fp-mint-bottom);
+  }
+
+  .fp-psychiatry-form-actions > :last-child {
+    flex: 1;
+  }
+
+  html[data-mobile-keyboard] .fp-psychiatry-form-actions {
+    position: static;
+  }
+
+  .fp-psychiatry-review .fp-review-list {
+    gap: 0.75rem;
+  }
+
+  .fp-psychiatry-review .fp-review-list > li {
+    margin-block: 0;
+  }
+
+  .fp-psychiatry-review .fp-review-list-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border: 0;
+  }
+
+  .fp-psychiatry-review .fp-review-list-item > :last-child {
+    display: grid;
+    justify-items: end;
+    gap: 0.5rem;
+  }
+
+  .fp-psychiatry-review-switch,
+  .fp-psychiatry-review-switch > button {
+    border-radius: 9999px;
+  }
+
+  .fp-psychiatry-review-switch > button {
+    min-height: 44px;
+  }
+
+  .fp-psychiatry-review-sheet[data-slot="dialog-content"] {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(90dvh, calc(100dvh - env(safe-area-inset-top)));
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
+    translate: none;
+    transform: none;
+    gap: 0.75rem;
+    border: 0;
+    border-radius: var(--fp-card-radius) var(--fp-card-radius) 0 0;
+    padding: 1rem 1rem 0;
+    background: var(--fp-page-gradient);
+    color: var(--fp-ink);
+    font-family: var(--fp-font);
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 100%;
+    --tw-enter-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 100%;
+    --tw-exit-scale: 1;
+  }
+
+  .fp-psychiatry-review-sheet > :is([data-slot="dialog-title"], [data-slot="dialog-description"]) {
+    padding-inline-end: 3rem;
+  }
+
+  .fp-psychiatry-review-sheet > [data-slot="dialog-title"] {
+    color: var(--fp-forest-a);
+    font-family: inherit;
+    font-weight: 800;
+  }
+
+  .fp-psychiatry-review-sheet > [data-slot="dialog-close"] {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--fp-forest-a);
+    opacity: 1;
+  }
+
+  .fp-psychiatry-review-sheet .fp-review-submission {
+    overscroll-behavior-y: contain;
+  }
+
+  .fp-psychiatry-review-sheet .fp-review-submission > div:first-child {
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fp-psychiatry-review-sheet .fp-review-submission > article {
+    border-radius: var(--fp-card-radius);
+    box-shadow: var(--fp-card-shadow);
+  }
+
+  .fp-psychiatry-review-sheet .fp-review-evaluation {
+    padding: 0.75rem;
+  }
+
+  .fp-psychiatry-review-sheet .fp-psychiatry-review-footer {
+    position: sticky;
+    bottom: 0;
+    margin-inline: -1rem;
+    padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    background: var(--fp-mint-bottom);
+  }
+
+  .fp-psychiatry-review-sheet .fp-review-actions {
+    margin-inline-end: 0;
+  }
+
+  .fp-psychiatry-unit-chiefs :is(button, select) {
+    min-height: 44px;
+  }
+
+  .fp-psychiatry-unit-chiefs:has(.fp-hod-section-list) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fp-psychiatry-unit-chiefs .fp-psychiatry-unit-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .fp-psychiatry-unit-chiefs .fp-hod-person-card {
+    background: #fff;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fp-psychiatry-review-sheet {
+      animation: none;
+    }
+  }
+}

@@ -37,7 +37,8 @@ before(async () => {
   };
   runtime = await setup();
   const [plan] = await db.insert(subscriptionPlansTable).values({
-    code: "webhook-test-plan", name: "Webhook Test Plan", amountPaise: 140000, currency: "INR", durationMonths: 36, active: true,
+    code: "webhook-test-plan", name: "Webhook Test Plan", amountPaise: 140000, currency: "INR", durationMonths: 36, active: false,
+    // Inactive so it does not collide with pg-term-3y; it is only a foreign-key target for inserted payment rows.
   }).returning();
   planId = plan.id;
 });
@@ -275,9 +276,12 @@ test("signup order snapshots pricing, reuses the same term, and rejects a differ
     const response = await create(years);
     assert.equal(response.status, 200);
     const order = await response.json();
-    assert.equal(order.amountPaise, 50000 * years);
-    assert.equal(gatewayOrders.at(-1)!.amount, 50000 * years);
+    assert.equal(order.amountPaise, [99900, 159800, 179700][years - 1]);
+    assert.equal(gatewayOrders.at(-1)!.amount, [99900, 159800, 179700][years - 1]);
     assert.equal((await paymentRow(order.orderId))!.years, years);
+    assert.equal((await paymentRow(order.orderId))!.amountPaise, [99900, 159800, 179700][years - 1]);
+    const expectedPlan = (await db.select({ id: subscriptionPlansTable.id }).from(subscriptionPlansTable).where(eq(subscriptionPlansTable.code, `pg-term-${years}y`)).limit(1))[0];
+    assert.equal((await paymentRow(order.orderId))!.planId, expectedPlan.id);
     assert.equal((await (await create(years)).json()).orderId, order.orderId);
     assert.equal((await create(years === 1 ? 2 : 1)).status, 409);
     await db.update(paymentsTable).set({ createdAt: new Date(Date.now() - 31 * 60 * 1000) })
@@ -326,10 +330,86 @@ test("signup quote uses the department annual plan and rejects ambiguity at that
     assert.equal(response.status, expected);
   }
   assert.equal((await paymentRequest("/api/payments/create-order", paymentToken, {})).status, 400);
+  const globalQuote = await paymentRequest(path, paymentToken);
+  assert.equal(globalQuote.status, 200);
+  assert.deepEqual((await globalQuote.json()).options, [
+    { years: 1, amountPaise: 99900, perYearPaise: 99900 },
+    { years: 2, amountPaise: 159800, perYearPaise: 79900 },
+    { years: 3, amountPaise: 179700, perYearPaise: 59900 },
+  ]);
+  let fallbackPlan: { id: number } | undefined;
+  let fallbackApplicant: { id: number } | undefined;
+  let fallbackOrderId: string | undefined;
+  try {
+    for (const code of ["pg-term-1y", "pg-term-2y", "pg-term-3y"]) await db.update(subscriptionPlansTable).set({ active: false }).where(eq(subscriptionPlansTable.code, code));
+    [fallbackPlan] = await db.insert(subscriptionPlansTable).values({ code: "test-global-fallback", name: "Fallback plan", amountPaise: 64000,
+    durationMonths: 12, active: true, departmentId: null }).returning({ id: subscriptionPlansTable.id });
+    const fallbackQuote = await paymentRequest(path, paymentToken);
+    assert.equal(fallbackQuote.status, 200);
+    assert.deepEqual((await fallbackQuote.json()).options, [
+    { years: 1, amountPaise: 64000, perYearPaise: 64000 },
+    { years: 2, amountPaise: 128000, perYearPaise: 64000 },
+    { years: 3, amountPaise: 192000, perYearPaise: 64000 },
+    ]);
+    [fallbackApplicant] = await db.insert(usersTable).values({ fullName: "Fallback applicant", email: "fallback-applicant@example.test",
+    passwordHash: "test-only", role: "student", status: "pending", departmentId: user.departmentId }).returning({ id: usersTable.id });
+    const fallbackToken = jwt.sign({ id: fallbackApplicant.id, scope: "payment" }, process.env.JWT_SECRET!);
+  const fallbackOrder = await paymentRequest("/api/payments/create-order", fallbackToken, { years: 2 });
+    assert.equal(fallbackOrder.status, 200);
+    const fallbackOrderBody = await fallbackOrder.json();
+    fallbackOrderId = fallbackOrderBody.orderId;
+  assert.equal(gatewayOrders.at(-1)!.amount, 128000);
+  const fallbackPayment = await paymentRow(fallbackOrderBody.orderId);
+  assert.equal(fallbackPayment!.amountPaise, 128000);
+    assert.equal(fallbackPayment!.planId, fallbackPlan.id);
+  } finally {
+    if (fallbackOrderId) await db.delete(paymentsTable).where(eq(paymentsTable.razorpayOrderId, fallbackOrderId));
+    if (fallbackApplicant) await db.delete(paymentsTable).where(eq(paymentsTable.userId, fallbackApplicant.id));
+    if (fallbackApplicant) await db.delete(usersTable).where(eq(usersTable.id, fallbackApplicant.id));
+    if (fallbackPlan) await db.delete(subscriptionPlansTable).where(eq(subscriptionPlansTable.id, fallbackPlan.id));
+    for (const code of ["pg-term-1y", "pg-term-2y", "pg-term-3y"]) await db.update(subscriptionPlansTable).set({ active: true }).where(eq(subscriptionPlansTable.code, code));
+  }
+  const [ambiguousGlobal] = await db.insert(subscriptionPlansTable).values({ code: "global-ambiguous-24", name: "Ambiguous global term", amountPaise: 159800,
+    durationMonths: 24, active: true, departmentId: null }).returning({ id: subscriptionPlansTable.id });
+  let ambiguityApplicant: { id: number } | undefined;
+  try {
+    const globalAmbiguity = await paymentRequest(path, paymentToken);
+    assert.equal(globalAmbiguity.status, 500);
+    assert.deepEqual(await globalAmbiguity.json(), { message: "No subscription plan is configured" });
+    [ambiguityApplicant] = await db.insert(usersTable).values({ fullName: "Ambiguity applicant", email: "ambiguity-applicant@example.test",
+      passwordHash: "test-only", role: "student", status: "pending", departmentId: user.departmentId }).returning({ id: usersTable.id });
+    const ambiguityToken = jwt.sign({ id: ambiguityApplicant.id, scope: "payment" }, process.env.JWT_SECRET!);
+    const ambiguousOrder = await paymentRequest("/api/payments/create-order", ambiguityToken, { years: 2 });
+    assert.equal(ambiguousOrder.status, 500);
+    assert.deepEqual(await ambiguousOrder.json(), { message: "No subscription plan is configured" });
+  } finally {
+    if (ambiguityApplicant) await db.delete(paymentsTable).where(eq(paymentsTable.userId, ambiguityApplicant.id));
+    if (ambiguityApplicant) await db.delete(usersTable).where(eq(usersTable.id, ambiguityApplicant.id));
+    await db.delete(subscriptionPlansTable).where(eq(subscriptionPlansTable.id, ambiguousGlobal.id));
+  }
+  const activeBeforeNone = (await db.select({ id: subscriptionPlansTable.id }).from(subscriptionPlansTable)
+    .where(eq(subscriptionPlansTable.active, true)));
+  try {
+    await db.update(subscriptionPlansTable).set({ active: false }).where(eq(subscriptionPlansTable.active, true));
+    const noActiveQuote = await paymentRequest(path, paymentToken);
+    assert.equal(noActiveQuote.status, 500);
+    assert.deepEqual(await noActiveQuote.json(), { message: "No subscription plan is configured" });
+  } finally {
+    for (const plan of activeBeforeNone) await db.update(subscriptionPlansTable).set({ active: true }).where(eq(subscriptionPlansTable.id, plan.id));
+  }
+  try {
+    await db.update(subscriptionPlansTable).set({ currency: "USD" }).where(eq(subscriptionPlansTable.code, "pg-term-2y"));
+    const mixedCurrencyQuote = await paymentRequest(path, paymentToken);
+    assert.equal(mixedCurrencyQuote.status, 500);
+    assert.deepEqual(await mixedCurrencyQuote.json(), { message: "No subscription plan is configured" });
+  } finally {
+    await db.update(subscriptionPlansTable).set({ currency: "INR" }).where(eq(subscriptionPlansTable.code, "pg-term-2y"));
+  }
   const rows = await db.insert(subscriptionPlansTable).values({ code: "scoped-annual", name: "Scoped annual", amountPaise: 72000,
     durationMonths: 12, departmentId: user.departmentId }).returning({ id: subscriptionPlansTable.id });
   const scoped = await paymentRequest(path, paymentToken);
-  assert.deepEqual((await scoped.json()).options, [72000, 144000, 216000].map((amountPaise, index) => ({ years: index + 1, amountPaise })));
+  assert.equal(scoped.status, 200);
+  assert.deepEqual((await scoped.json()).options, [72000, 144000, 216000].map((amountPaise, index) => ({ years: index + 1, amountPaise, perYearPaise: 72000 })));
   rows.push(...await db.insert(subscriptionPlansTable).values({ code: "scoped-ambiguous", name: "Ambiguous annual", amountPaise: 71000,
     durationMonths: 12, departmentId: user.departmentId }).returning({ id: subscriptionPlansTable.id }));
   const ambiguity = await paymentRequest(path, paymentToken);
@@ -363,15 +443,15 @@ test("renewal quote and order are self-scoped, and create enforces the 30-day wi
       const value = await response.json();
       if (method === "GET") {
         assert.equal(value.accessExpiresAt, expiry.toISOString());
-        assert.deepEqual(value.options.map((option: { amountPaise: number }) => option.amountPaise), [50000, 100000, 150000]);
+        assert.deepEqual(value.options, [{ years: 1, amountPaise: 99900, perYearPaise: 99900 }, { years: 2, amountPaise: 159800, perYearPaise: 79900 }, { years: 3, amountPaise: 179700, perYearPaise: 59900 }]);
       } else {
         orderId = value.orderId;
-        assert.equal(value.amountPaise, 100000);
+        assert.equal(value.amountPaise, 159800);
       }
     }
   }
   const paymentId = "pay_renewal_early";
-  gatewayPayments.set(paymentId, { order_id: orderId, amount: 100000, currency: "INR", status: "captured" });
+  gatewayPayments.set(paymentId, { order_id: orderId, amount: 159800, currency: "INR", status: "captured" });
   const emailStart = sentEmails.length;
   for (const [actor, token, id, expected] of [["anonymous", undefined, orderId, 401], ["other resident", a.student2.token, orderId, 403],
     ["resident", student.token, "missing-renewal-order", 403], ["resident", student.token, orderId, 200]] as const) {
@@ -392,7 +472,7 @@ test("renewal quote and order are self-scoped, and create enforces the 30-day wi
   next.setUTCFullYear(next.getUTCFullYear() + 2);
   if (next.getUTCMonth() !== expiry.getUTCMonth()) next.setUTCDate(0);
   assert.equal(finalized.periodEnd!.toISOString(), next.toISOString());
-  const duplicate = capturedBody(orderId, paymentId, 100000);
+  const duplicate = capturedBody(orderId, paymentId, 159800);
   assert.equal(await postWebhook(duplicate, sign(duplicate)), 200);
   assert.deepEqual(await paymentRow(orderId), finalized);
   const me = await paymentRequest("/api/auth/me", student.token);
@@ -407,7 +487,7 @@ test("after expiry a renewal starts at confirmed capture and repeat webhooks pre
   const response = await paymentRequest(`${renewalPath}/create-order`, student.token, { years: 1 });
   assert.equal(response.status, 200);
   const { orderId } = await response.json();
-  const capture = capturedBody(orderId, "pay_renewal_after_expiry", 50000, "INR", capturedAt);
+  const capture = capturedBody(orderId, "pay_renewal_after_expiry", 99900, "INR", capturedAt);
   const emailStart = sentEmails.length;
   assert.equal(await postWebhook(capture, sign(capture)), 200);
   const finalized = (await paymentRow(orderId))!;

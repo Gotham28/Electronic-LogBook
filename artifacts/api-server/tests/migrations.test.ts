@@ -51,12 +51,38 @@ test("0045 backfills the historical paid term and keeps refunded and unpaid user
   }
 });
 
+test("0062 repairs pre-existing term rows and deactivates earlier plans", async () => {
+  const database = new PGlite();
+  const migration = "0062_year_based_subscription_prices.sql";
+  const migrationSql = await readFile(new URL(`../../../lib/db/migrations/${migration}`, import.meta.url), "utf8");
+  const connection = migrationConnection(database);
+  try {
+    await applyMigrations({ query: async (statement, values) => {
+      if (statement === migrationSql || statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration) return { rows: [] };
+      return connection.query(statement, values);
+    } });
+    await database.exec(`INSERT INTO subscription_plans (department_id, code, name, amount_paise, currency, duration_months, active)
+      VALUES (NULL, 'pg-term-1y', 'Wrong one', 1, 'USD', 1, false),
+        (NULL, 'pg-term-2y', 'Wrong two', 2, 'USD', 2, false),
+        (NULL, 'pg-term-3y', 'Wrong three', 3, 'USD', 3, false);`);
+    await applyMigrations(connection);
+    const plans = await database.query<any>("SELECT code, department_id, name, amount_paise, currency, duration_months, active FROM subscription_plans WHERE code LIKE 'pg-term-%' ORDER BY code");
+    assert.deepEqual(plans.rows, [
+      { code: "pg-term-1y", department_id: null, name: "Postgraduate 1-Year Subscription", amount_paise: 99900, currency: "INR", duration_months: 12, active: true },
+      { code: "pg-term-2y", department_id: null, name: "Postgraduate 2-Year Subscription", amount_paise: 159800, currency: "INR", duration_months: 24, active: true },
+      { code: "pg-term-3y", department_id: null, name: "Postgraduate 3-Year Subscription", amount_paise: 179700, currency: "INR", duration_months: 36, active: true },
+    ]);
+    assert.deepEqual((await database.query<any>("SELECT code, active FROM subscription_plans WHERE code IN ('pg-1yr', 'pg-3yr') ORDER BY code")).rows,
+      [{ code: "pg-1yr", active: false }, { code: "pg-3yr", active: false }]);
+  } finally { await database.close(); }
+});
+
 test("fresh installation and rerunning migrations are safe and checksum-tracked", async () => {
   const database = new PGlite();
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61);
     assert.equal((await database.query("SELECT to_regclass('push_subscriptions') AS table_name")).rows[0].table_name, "push_subscriptions");
     const pushEndpointIndex = await database.query<{ indexdef: string }>(
       "SELECT indexdef FROM pg_indexes WHERE tablename = 'push_subscriptions' AND indexname = 'push_subscriptions_endpoint_uidx'",
@@ -97,17 +123,13 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
     const activePlans = await database.query<any>(
       "SELECT code, department_id, amount_paise, currency, duration_months, active FROM subscription_plans WHERE active = true",
     );
-    assert.equal(activePlans.rows.length, 1);
-    assert.equal(activePlans.rows[0].code, "pg-1yr");
-    assert.equal(activePlans.rows[0].department_id, null);
-    assert.equal(activePlans.rows[0].amount_paise, 50000);
-    assert.equal(activePlans.rows[0].currency, "INR");
-    assert.equal(activePlans.rows[0].duration_months, 12);
-    const oldPlan = await database.query<any>(
-      "SELECT code, active FROM subscription_plans WHERE code = 'pg-3yr'",
-    );
-    assert.equal(oldPlan.rows.length, 1);
-    assert.equal(oldPlan.rows[0].active, false);
+    assert.deepEqual(activePlans.rows.sort((a: any, b: any) => a.code.localeCompare(b.code)), [
+      { code: "pg-term-1y", department_id: null, amount_paise: 99900, currency: "INR", duration_months: 12, active: true },
+      { code: "pg-term-2y", department_id: null, amount_paise: 159800, currency: "INR", duration_months: 24, active: true },
+      { code: "pg-term-3y", department_id: null, amount_paise: 179700, currency: "INR", duration_months: 36, active: true },
+    ]);
+    const oldPlans = await database.query<any>("SELECT code, active FROM subscription_plans WHERE code IN ('pg-1yr', 'pg-3yr') ORDER BY code");
+    assert.deepEqual(oldPlans.rows, [{ code: "pg-1yr", active: false }, { code: "pg-3yr", active: false }]);
     await database.query("UPDATE elogbook_migrations SET checksum = 'tampered' WHERE name = '0002_departments_assignments.sql'");
     await assert.rejects(applyMigrations(migrationConnection(database)), /checksum differs/);
   } finally { await database.close(); }
@@ -160,7 +182,7 @@ test("0047 upgrades the target college display name while leaving other colleges
     const targetBefore = beforeTarget.rows[0];
     assert.equal(targetBefore.name, "Kannur Medical College");
     assert.equal(targetBefore.accepting_registrations, true);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 56);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 59);
 
     const deptBefore = (await database.query<{ id: number; college_id: number }>(
       "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
@@ -211,7 +233,7 @@ test("0047 upgrades the target college display name while leaving other colleges
       [migration47],
     );
     assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61);
   } finally {
     await database.close();
   }
@@ -254,7 +276,7 @@ test("0047 is a no-op when the target college is already renamed, custom-named, 
         [migration47],
       );
       assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58, testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61, testCase.label);
     } finally {
       await database.close();
     }
@@ -386,7 +408,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -451,8 +473,13 @@ test("migration 0043 creates psychiatry_unit_chiefs PK (SQLSTATE 23505 on duplic
 
 test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactivates pg-3yr", async () => {
   const migration44 = "0044_annual_subscription_plan.sql";
+  const migration62 = "0062_year_based_subscription_prices.sql";
   const annualPlanSql = await readFile(
     new URL("../../../lib/db/migrations/0044_annual_subscription_plan.sql", import.meta.url),
+    "utf8",
+  );
+  const termPlanSql = await readFile(
+    new URL("../../../lib/db/migrations/0062_year_based_subscription_prices.sql", import.meta.url),
     "utf8",
   );
   const cases = [
@@ -493,7 +520,8 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
         query: async (statement, values) => {
           if (
             statement === annualPlanSql ||
-            (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration44)
+            statement === termPlanSql ||
+            (statement.startsWith("INSERT INTO elogbook_migrations") && [migration44, migration62].includes(values?.[0] as string))
           ) {
             return { rows: [] };
           }
@@ -523,9 +551,19 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
       assert.equal(seededOldPlan.rows.length, 1, testCase.name);
       assert.equal(seededOldPlan.rows[0].active, true, testCase.name);
 
-      await applyMigrations(connection);
+      await applyMigrations({
+        query: async (statement, values) => {
+          if (
+            statement === termPlanSql ||
+            (statement.startsWith("INSERT INTO elogbook_migrations") && values?.[0] === migration62)
+          ) {
+            return { rows: [] };
+          }
+          return connection.query(statement, values);
+        },
+      });
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 60, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
@@ -935,8 +973,7 @@ test("migration 0051 updates only Kannur real Forensic Medicine config & posting
     await applyMigrations(connection);
     await applyMigrations(connection);
 
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 58);
-
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61);
     const { rows: [forensicConfig] } = await database.query<{
       academic_logbook_profile: string | null;
       required_cases: number | null;
@@ -1061,6 +1098,29 @@ test("migration 0051 aborts if more than one real Forensic Medicine department m
     );
     const ledger = await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration51]);
     assert.equal(ledger.rows.length, 0);
+  } finally {
+    await database.close();
+  }
+});
+
+test("0060 and 0061 add a nullable review_rating with a below/met/exceeds CHECK, and rerun safely", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+    for (const table of ["psychiatry_entries", "case_logs"]) {
+      const column = await database.query<{ is_nullable: string; data_type: string }>(
+        "SELECT is_nullable, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'review_rating'", [table]);
+      assert.deepEqual(column.rows, [{ is_nullable: "YES", data_type: "text" }], table);
+      const check = await database.query<{ definition: string }>(
+        "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = $1", [`${table}_review_rating_check`]);
+      assert.equal(check.rows.length, 1, table);
+      for (const value of ["below", "met", "exceeds"]) assert.match(check.rows[0].definition, new RegExp(value), table);
+    }
+    // Rerunning both files is a no-op: the column and constraint guards hold.
+    for (const file of ["0060_psychiatry_review_rating.sql", "0061_case_logs_review_rating.sql"]) {
+      await database.exec(await readFile(new URL(`../../../lib/db/migrations/${file}`, import.meta.url), "utf8"));
+    }
+    assert.equal((await database.query("SELECT 1 FROM pg_constraint WHERE conname = 'case_logs_review_rating_check'")).rows.length, 1);
   } finally {
     await database.close();
   }

@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { apiPostAudio, ApiError } from "@/lib/apiClient";
 import type { VoiceLogExtractResponse, VoiceLogType } from "@workspace/api-zod";
-import { ArogyaCharacter } from "./arogya/ArogyaCharacter";
 
 export interface VoiceLogRecorderProps {
   studentId: number | string | null | undefined;
@@ -25,6 +24,7 @@ export interface VoiceLogRecorderProps {
   onOverwriteEdited?: () => void;
   missingRequiredLabels?: string[];
   resetKey?: number | string;
+  freshForm?: boolean;
 }
 
 type RecorderState = "idle" | "recording" | "processing" | "success" | "error";
@@ -150,6 +150,7 @@ export function VoiceLogRecorder({
   onOverwriteEdited,
   missingRequiredLabels = [],
   resetKey,
+  freshForm = false,
 }: VoiceLogRecorderProps) {
   const [state, setState] = React.useState<RecorderState>("idle");
   const [duration, setDuration] = React.useState(0);
@@ -631,7 +632,7 @@ export function VoiceLogRecorder({
 
   if (!isSupported) {
     return (
-      <div className="rounded-lg border border-line-soft bg-mist p-3 mb-4 text-xs text-muted-foreground flex items-center gap-2">
+      <div className="rounded-[20px] border border-line-soft bg-sage p-4 mb-4 text-xs text-helper flex items-center gap-3 md:rounded-md md:border-slate-200 md:bg-slate-50 md:p-3">
         <Mic className="h-4 w-4 text-helper shrink-0" />
         <span>Mochi write needs a browser with microphone recording.</span>
       </div>
@@ -639,55 +640,52 @@ export function VoiceLogRecorder({
   }
 
   return (
-    <div className="rounded-lg border border-line-soft bg-mist p-3.5 mb-4 shadow-xs transition-all">
+    <div data-fp-voice-state={freshForm ? state : undefined} className={`rounded-[20px] border border-line-soft p-4 mb-4 shadow-xs transition-colors md:rounded-lg md:border-slate-200 md:bg-slate-50 md:p-3 md:shadow-none ${state === "recording" ? "bg-deep text-white md:bg-slate-50 md:text-foreground" : "bg-sage"}`}>
       {/* 1. IDLE STATE */}
       {state === "idle" && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-full bg-sage flex items-center justify-center shrink-0">
-              <ArogyaCharacter state="resting" initialState="resting" size={24} decorative />
-            </div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <MochiWriteImage freshPose={freshForm ? "clipboard" : undefined} />
             <div>
-              <div className="text-xs font-semibold text-ink">
+              <div className="fp-voice-title text-sm font-semibold text-ink md:text-foreground">
                 Mochi write
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Speak naturally, then review the fields before saving.
+              <p className="fp-voice-hint text-xs text-helper">
+                Tap to speak and fill fields below
               </p>
             </div>
           </div>
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="default"
+            size="icon"
             onClick={startRecording}
             disabled={disabled}
             aria-label="Mochi write: dictate this entry"
-            className="w-full sm:w-auto h-8 text-xs font-medium border-line-soft hover:bg-mist text-forest gap-1.5 shrink-0"
+            className="h-12 w-12 shrink-0 rounded-full bg-forest text-white hover:bg-deep"
           >
-            <Mic className="h-3.5 w-3.5 text-forest" />
-            <span>Dictate entry</span>
+            <Mic className="h-5 w-5" />
           </Button>
         </div>
       )}
 
       {/* 2. RECORDING STATE */}
       {state === "recording" && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-3 w-3 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-destructive"></span>
-            </span>
-            <div className="font-mono text-xs font-bold text-status-foreground">
-              {formatTimer(duration)} / 02:00
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <MochiWriteImage freshPose={freshForm ? "thinking" : undefined} />
+            <div className="min-w-0">
+              <div className="fp-voice-title text-sm font-semibold text-white md:text-foreground">Mochi write</div>
+              <div className="font-mono text-xs font-medium text-white/90 md:text-muted-foreground">
+                Listening · {formatTimer(duration)} / 02:00
+              </div>
             </div>
             {/* Live Audio Level Bars */}
-            <div className="flex items-end gap-1 h-5 px-1.5 py-0.5 bg-sage rounded">
+            <div className="flex items-end gap-1 h-7 px-2 py-1 bg-white/10 rounded-lg" aria-label="Audio level">
               {audioLevels.map((lvl, idx) => (
                 <div
                   key={idx}
-                  className="w-1 bg-destructive rounded-xs transition-all duration-75"
+                  className="w-1.5 bg-mint rounded-full transition-all duration-75 motion-reduce:transition-none"
                   style={{ height: `${lvl}%` }}
                 />
               ))}
@@ -699,17 +697,18 @@ export function VoiceLogRecorder({
               variant="default"
               size="sm"
               onClick={stopRecordingAndSubmit}
-              className="flex-1 sm:flex-initial h-8 text-xs font-medium bg-destructive hover:bg-deep text-white gap-1.5 shadow-xs"
+              aria-label="Stop and fill form"
+              className="flex-1 sm:flex-initial min-h-11 text-sm font-semibold bg-white hover:bg-sage text-deep gap-2 shadow-xs"
             >
               <Square className="h-3 w-3 fill-current" />
-              <span>Stop & fill form</span>
+              <span>Stop</span>
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={handleCancel}
-              className="h-8 text-xs text-muted-foreground hover:text-foreground"
+              className="min-h-11 text-sm text-white hover:bg-white/10 hover:text-white"
             >
               Cancel
             </Button>
@@ -866,5 +865,18 @@ export function VoiceLogRecorder({
         </div>
       )}
     </div>
+  );
+}
+
+function MochiWriteImage({ freshPose }: { freshPose?: "clipboard" | "thinking" }) {
+  const [fallback, setFallback] = React.useState(false);
+  const base = import.meta.env.BASE_URL;
+  return (
+    <img
+      src={freshPose && !fallback ? `${base}mochi/${freshPose}.png` : `${base}hoot-body.png`}
+      alt=""
+      className="fp-voice-image h-12 w-12 shrink-0 object-contain"
+      onError={freshPose && !fallback ? () => setFallback(true) : undefined}
+    />
   );
 }

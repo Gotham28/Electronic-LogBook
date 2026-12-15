@@ -102,18 +102,18 @@ export function AssessmentsPage() {
   }, [fetchMonthlyAssessments]);
 
   return (
-    <div className="space-y-6 pb-12">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+    <div className="fp-assessments-page fp-shared-page space-y-6 pb-12">
+      <div className="fp-shared-heading flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="page-eyebrow flex items-center gap-2">Training progress</p>
-          <h2 className="page-title mt-1">Assessments</h2>
+          <h2 className="fp-section-title page-title mt-1">Assessments</h2>
           <p className="mt-2 text-sm text-helper">Your {extendedAssessmentTypes ? "continuous, quarterly, half yearly, and annual" : "quarterly and annual"} assessment results, entered by your faculty assessor.</p>
         </div>
       </div>
 
-      <Card data-tour="student-assessments" className="border-card-edge bg-card">
+      <Card data-tour="student-assessments" className="fp-card border-card-edge bg-card">
         <CardHeader className="border-b border-card-edge">
-          <CardTitle className="text-lg">Assessment Records</CardTitle>
+          <CardTitle className="fp-section-title text-lg">Assessment Records</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
@@ -154,7 +154,7 @@ export function AssessmentsPage() {
                     <TableCell className="font-medium text-ink">{formatLogbookDate(item.date)}</TableCell>
                     <TableCell>{item.examName}</TableCell>
                     <TableCell>
-                      <Badge variant="outline" className="capitalize">{item.type?.replace(/_/g, " ")}</Badge>
+                      <Badge variant="outline" className="fp-chip fp-chip--draft capitalize">{item.type?.replace(/_/g, " ")}</Badge>
                     </TableCell>
                     <TableCell className="font-bold text-ink">{item.marks} / {item.maximum}</TableCell>
                     <TableCell>{item.assessorName}</TableCell>
@@ -170,11 +170,11 @@ export function AssessmentsPage() {
         <section className="space-y-4" aria-labelledby="student-monthly-evaluations-heading">
           <div>
             <p className="page-eyebrow">Monthly evaluation</p>
-            <h3 id="student-monthly-evaluations-heading" className="mt-1 text-xl font-bold text-ink">Postgraduate Monthly Evaluation Matrix</h3>
+            <h3 id="student-monthly-evaluations-heading" className="fp-section-title mt-1 text-xl font-bold text-ink">Postgraduate Monthly Evaluation Matrix</h3>
             <p className="mt-1 text-sm text-helper">Monthly evaluations (criteria A–I on a 0–4 scale) recorded by your mentor and HOD.</p>
           </div>
           {monthlyLoading ? (
-            <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading monthly evaluations…</CardContent></Card>
+            <Card className="fp-card border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading monthly evaluations…</CardContent></Card>
           ) : monthlyError ? (
             <MochiFetchError
               compact
@@ -185,7 +185,7 @@ export function AssessmentsPage() {
               scope="assessments-monthly"
             />
           ) : (
-            <Card className="border-card-edge bg-card">
+            <Card className="fp-card border-card-edge bg-card">
               <CardContent className="p-5 sm:p-6">
                 <MonthlyAssessmentMatrix assessments={monthlyAssessments} />
               </CardContent>
@@ -198,11 +198,11 @@ export function AssessmentsPage() {
         <section className="space-y-4" aria-labelledby="student-quarterly-appraisals-heading">
           <div>
             <p className="page-eyebrow">Faculty appraisal</p>
-            <h3 id="student-quarterly-appraisals-heading" className="mt-1 text-xl font-bold text-ink">Postgraduate Students Quarterly Appraisal Forms</h3>
+            <h3 id="student-quarterly-appraisals-heading" className="fp-section-title mt-1 text-xl font-bold text-ink">Postgraduate Students Quarterly Appraisal Forms</h3>
             <p className="mt-1 text-sm text-helper">Quarterly appraisals saved by your faculty and HOD appear here. You can print each form.</p>
           </div>
           {appraisalsLoading ? (
-            <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading quarterly appraisals…</CardContent></Card>
+            <Card className="fp-card border-card-edge bg-card"><CardContent className="p-8 text-center text-helper" role="status">Loading quarterly appraisals…</CardContent></Card>
           ) : appraisalsError ? (
             <MochiFetchError
               compact
@@ -213,7 +213,7 @@ export function AssessmentsPage() {
               scope="assessments-appraisals"
             />
           ) : appraisals.length === 0 ? (
-            <Card className="border-card-edge bg-card"><CardContent className="p-8 text-center text-sm text-helper">No quarterly appraisal forms have been saved for you yet.</CardContent></Card>
+            <Card className="fp-card border-card-edge bg-card"><CardContent className="p-8 text-center text-sm text-helper">No quarterly appraisal forms have been saved for you yet.</CardContent></Card>
           ) : appraisals.map((appraisal) => <QuarterlyAppraisalRecord key={appraisal.id} appraisal={appraisal} />)}
         </section>
       )}

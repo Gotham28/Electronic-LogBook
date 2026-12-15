@@ -8,6 +8,8 @@ import {
   Award,
   CalendarDays,
   CheckCircle2,
+  Clock,
+  FilePenLine,
   FileText,
   GraduationCap,
   Stethoscope,
@@ -28,10 +30,18 @@ import { formatLogbookDate } from "@/lib/logbook-config";
 import { apiGet, apiPost } from "@/lib/apiClient";
 import { isDemoMode } from "@/lib/session";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useDepartment } from "@/lib/department-context";
 import { openArogya } from "@/lib/arogya-context";
-import { MOBILE_ADD_LOG_EVENT } from "@/lib/mobile-ui";
+import { MOBILE_ADD_LOG_EVENT, MOBILE_EDIT_DRAFT_EVENT } from "@/lib/mobile-ui";
 import { getCategoryAccent, statusBadgeClasses } from "@/lib/status-styles";
+import { CanopyExtension } from "@/components/layout/CanopyHeader";
+import { HomeHero } from "@/components/home/HomeHero";
+import { MochiCoachCard } from "@/components/home/MochiCoachCard";
+import { overallCompletion, visibleCompletionCategories } from "@/lib/overall-completion";
+import { parseEntryDate } from "@/lib/log-periods";
+import { gapsFromTargets } from "@/lib/logbook-minimums";
+import { useOutbox } from "@/lib/offline/outbox";
 
 const PsychiatryHomeSection = React.lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryHomeSection })));
 
@@ -43,6 +53,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const deptConfig = departmentConfig;
   const features = deptConfig?.enabledFeatures ?? {};
   const showPsychiatryHome = mobileView === "home" && features.psychiatryWorkspace === true;
+  const showFreshPsychiatryHome = useIsMobile() && showPsychiatryHome;
   const user = useCurrentUser();
   const [logs, setLogs] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -89,13 +100,21 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
     return () => { active = false; };
   }, [user?.id, progressRetry, departmentConfig]);
 
-  function renderDashboard(content?: React.ReactNode) {
+  const psychiatryHero = showFreshPsychiatryHome ? (
+    <HomeHero name={user?.name} hideCases hideProcedures showClinicalWork={false} showWeeklyCounts={false} />
+  ) : undefined;
+
+  function renderDashboard(content?: React.ReactNode, hero = psychiatryHero, renderMobileSummary?: (entries: SummaryEntry[]) => React.ReactNode) {
     return (
       <div className={`mobile-dashboard mobile-dashboard-${mobileView} section-spacing pb-12`}>
         {heading}
+        {hero && <CanopyExtension>{hero}</CanopyExtension>}
         {showPsychiatryHome && (
-          <React.Suspense fallback={<p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>}>
-            <PsychiatryHomeSection />
+          <React.Suspense fallback={<>
+            {renderMobileSummary?.([])}
+            <p role="status" className="text-sm text-helper">Loading your Psychiatry logbook…</p>
+          </>}>
+            <PsychiatryHomeSection mobile={showFreshPsychiatryHome} renderMobileSummary={renderMobileSummary} />
           </React.Suspense>
         )}
         {content}
@@ -104,7 +123,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   }
 
   const heading = (
-      <div className="mobile-dashboard-heading md:hidden print:hidden">
+      <div className={`mobile-dashboard-heading md:hidden print:hidden ${showFreshPsychiatryHome || (mobileView === "home" && logs && !showPsychiatryHome) ? "hidden" : ""}`}>
         <p className="mobile-dashboard-context text-sm font-medium text-helper">{mobileView === "progress" ? "Your logbook" : "Welcome back"}</p>
         <div className="mt-1 flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-ink">{mobileView === "progress" ? "Your progress" : user?.name?.split(" ")[0] || "Resident"}</h1>
@@ -155,42 +174,29 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
 
   if (!logs) return showPsychiatryHome ? renderDashboard() : null;
 
-  // The HOD's per-category minimums, summed the same way the server sums them for completion.
-  const clinicalTarget = clinicalWorkCategories.filter((item) => item.period === "total").reduce((sum, item) => sum + item.required, 0);
-  const allCategories = [
-    { label: "Clinical cases", logged: logs.caseLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredCases ?? 0, verified: logs.caseLogs?.filter((l: any) => l.status === "verified").length || 0, icon: FileText, href: "/cases", hasTarget: deptConfig?.requiredCases !== null && deptConfig?.requiredCases !== undefined },
-    logs.completion?.enrolled ? {label:"Procedure target credit", logged:logs.completion.summary?.logged??0,
-      required:logs.completion.summary?.requiredTotal??0,verified:logs.completion.summary?.creditedTowardTotal??0,
-      icon:Stethoscope,href:"/procedures",hasTarget:!!logs.completion.summary} : { label: "Procedures", logged: logs.procedureLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredProcedures ?? 0, verified: logs.procedureLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/procedures", hasTarget: deptConfig?.requiredProcedures !== null && deptConfig?.requiredProcedures !== undefined },
-    { label: "Clinical work", logged: logs.clinicalWorkLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: clinicalTarget, verified: logs.clinicalWorkLogs?.filter((l: any) => l.status === "verified").length || 0, icon: Stethoscope, href: "/clinical-works", hasTarget: clinicalTarget > 0 },
-    { label: "Academic activities", logged: logs.academicLogs?.filter((l: any) => l.status !== "rejected").length || 0, required: deptConfig?.requiredAcademic ?? 0, verified: logs.academicLogs?.filter((l: any) => l.status === "verified").length || 0, icon: GraduationCap, href: "/academics", hasTarget: deptConfig?.requiredAcademic !== null && deptConfig?.requiredAcademic !== undefined },
-  ];
-  const categories = allCategories.filter((item) =>
-    item.href === "/cases" ? !features.hideCaseLogs
-      : item.href === "/procedures" ? !features.hideProcedureLogs
-      : item.href === "/clinical-works" ? !!features.clinicalWorks
-      : true);
+  const categoryIcons = { cases: FileText, procedures: Stethoscope, "clinical-works": Stethoscope, academics: GraduationCap };
+  const categories = visibleCompletionCategories(logs, deptConfig, clinicalWorkCategories).map((item) => ({ ...item, icon: categoryIcons[item.key as keyof typeof categoryIcons] }));
   const primaryLogHref = !features.hideCaseLogs ? "/cases" : features.clinicalWorks ? "/clinical-works" : "/academics";
   const clinicalNames = new Map([...clinicalWorkCategories, ...clinicalWorkSubtypes].map((item) => [item.value, item.name]));
 
   const configured = categories.filter((item) => item.hasTarget && item.required > 0);
-  const completion = configured.length && !(logs.completion?.enrolled && !logs.completion.configured) ? Math.round(configured.reduce((sum, item) => sum + Math.min(item.verified / item.required, 1), 0) / configured.length * 100) : null;
+  const completion = overallCompletion(categories, !!logs.completion?.enrolled, logs.completion?.configured);
 
   const hideUhid = isDemoMode();
   const mappedCaseLogs = (logs.caseLogs || []).map((l: any) => ({
-    number: l.id, date: l.date, type: "Case", title: l.diagnosisProvisional || "Case Log", patientUhid: l.patientUhid, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/cases"
+    number: l.id, date: l.date, type: "Case", title: l.diagnosisProvisional || "Case Log", patientUhid: l.patientUhid, status: l.status, timestamp: new Date(l.createdAt).getTime(), createdAt: l.createdAt, supervisorName: l.supervisorName, href: "/cases"
   }));
   const mappedProcLogs = (logs.procedureLogs || []).map((l: any) => ({
-    number: l.id, date: l.date, type: "Procedure", title: l.procedureName || "Procedure Log", patientUhid: l.patientUhid, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/procedures"
+    number: l.id, date: l.date, type: "Procedure", title: l.procedureName || "Procedure Log", patientUhid: l.patientUhid, status: l.status, timestamp: new Date(l.createdAt).getTime(), createdAt: l.createdAt, supervisorName: l.supervisorName, href: "/procedures"
   }));
   const mappedAcadLogs = (logs.academicLogs || []).map((l: any) => ({
-    number: l.id, date: l.date, type: "Academic", title: l.topic || "Academic Log", patientUhid: undefined, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/academics"
+    number: l.id, date: l.date, type: "Academic", title: l.topic || "Academic Log", patientUhid: undefined, status: l.status, timestamp: new Date(l.createdAt).getTime(), createdAt: l.createdAt, supervisorName: l.supervisorName, href: "/academics"
   }));
 
   const mappedClinicalLogs = (features.clinicalWorks ? logs.clinicalWorkLogs || [] : []).map((l: any) => ({
     number: l.id, date: l.date, type: "Clinical work",
     title: [clinicalNames.get(l.category) ?? l.category, l.subType ? clinicalNames.get(l.subType) ?? l.subType : null].filter(Boolean).join(" — "),
-    patientUhid: l.caseNumber, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/clinical-works"
+    patientUhid: l.caseNumber, status: l.status, timestamp: new Date(l.createdAt).getTime(), createdAt: l.createdAt, supervisorName: l.supervisorName, href: "/clinical-works"
   }));
 
   const recent = [...(features.hideCaseLogs ? [] : mappedCaseLogs), ...(features.hideProcedureLogs ? [] : mappedProcLogs), ...mappedClinicalLogs, ...mappedAcadLogs]
@@ -199,7 +205,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
 
   // Home summary: every type the Logbook lists, newest first, from the same loaded data.
   const mappedConferenceLogs = (logs.conferenceLogs || []).map((l: any) => ({
-    number: l.id, date: l.date, type: "Conference", title: l.conferenceName || "Conference Log", patientUhid: undefined, status: l.status, timestamp: new Date(l.createdAt).getTime(), href: "/conferences"
+    number: l.id, date: l.date, type: "Conference", title: l.conferenceName || "Conference Log", patientUhid: undefined, status: l.status, timestamp: new Date(l.createdAt).getTime(), createdAt: l.createdAt, supervisorName: l.supervisorName, href: "/conferences"
   }));
   const summaryEntries: SummaryEntry[] = [...(features.hideCaseLogs ? [] : mappedCaseLogs), ...(features.hideProcedureLogs ? [] : mappedProcLogs), ...mappedClinicalLogs, ...mappedAcadLogs, ...mappedConferenceLogs]
     .sort((a, b) => b.timestamp - a.timestamp);
@@ -216,24 +222,48 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
   const hasAnyNumericTargets = configured.length > 0;
   const progressGaps = progressGapsState?.userId === user?.id ? progressGapsState : null;
   const legacyGaps = progressGaps && "gaps" in progressGaps ? progressGaps.gaps : [];
-  const allGaps:ProgressGap[] = logs.completion?.enrolled ? [...legacyGaps.filter(g=>!g.label.includes(":")&&g.label!=="Procedures"),
-    ...(logs.completion.targets??[]).filter((t:{remaining:number})=>t.remaining>0).map((t:{group:string;name:string;credited:number;required:number})=>({label:t.group+": "+t.name,verified:t.credited,target:t.required}))] : legacyGaps;
+  let targetGaps: ProgressGap[] = [];
+  let targetGapsError = false;
+  if (logs.completion?.enrolled && logs.completion.configured && logs.completion.targets) {
+    try { targetGaps = gapsFromTargets(logs.completion.targets); } catch { targetGapsError = true; }
+  }
+  const allGaps: ProgressGap[] = logs.completion?.enrolled ? [...legacyGaps.filter(g => !g.label.includes(":") && g.label !== "Procedures"), ...targetGaps] : legacyGaps;
+  const displayedProgressGaps = targetGapsError ? { userId: user?.id ?? 0, error: "Progress targets could not be loaded." } : progressGaps;
   const hasSubCategories = allGaps.some((g) => g.label.includes(":"));
   const categoryGaps = hasSubCategories ? allGaps.filter((g) => !g.label.includes(":")) : [];
   const procedureGaps = hasSubCategories ? allGaps.filter((g) => g.label.includes(":")) : allGaps;
 
+  const homeHero = mobileView === "home" && !showPsychiatryHome ? (
+    <HomeHero
+      name={user?.name}
+      completion={completion}
+      caseLogs={logs.caseLogs}
+      procedureLogs={logs.procedureLogs}
+      academicLogs={logs.academicLogs}
+      clinicalWorkLogs={logs.clinicalWorkLogs}
+      hideCases={!!features.hideCaseLogs}
+      hideProcedures={!!features.hideProcedureLogs}
+      showClinicalWork={!!features.clinicalWorks}
+    />
+  ) : psychiatryHero;
+
+  const renderHomeSummary = (sectionEntries: SummaryEntry[] = []) => (
+    <HomeSummary
+      completion={showFreshPsychiatryHome ? null : completion}
+      targets={configured}
+      entries={summaryEntries}
+      sectionEntries={sectionEntries}
+      rejectedCount={rejectedCount}
+      gaps={!displayedProgressGaps ? null : "error" in displayedProgressGaps ? displayedProgressGaps : { gaps: allGaps }}
+      onRetryGaps={() => setProgressRetry((v) => v + 1)}
+    />
+  );
+
   return renderDashboard(
     <>
-      {mobileView === "home" && (
-        <HomeSummary
-          targets={configured}
-          entries={summaryEntries}
-          gaps={!progressGaps ? null : "error" in progressGaps ? progressGaps : { gaps: allGaps }}
-          onRetryGaps={() => setProgressRetry((v) => v + 1)}
-        />
-      )}
+      {mobileView === "home" && !showFreshPsychiatryHome && renderHomeSummary()}
       {rejectedCount > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-terracotta-border bg-terracotta-soft p-4 text-ink shadow-sm animate-float-up ${mobileView === "home" ? "max-md:hidden" : ""}`}>
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-terracotta text-white">
               <RotateCcw className="h-5 w-5" />
@@ -252,8 +282,8 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </Button>
         </div>
       )}
-      {!configured.length && <p className="rounded-xl bg-mist p-4 text-sm text-forest">Your HOD has not configured completion targets yet.</p>}
-      <Card data-mobile-section="identity" className="overflow-hidden border-card-edge bg-card layer-2 animate-float-up">
+      {!configured.length && !showFreshPsychiatryHome && <p className="rounded-xl bg-mist p-4 text-sm text-forest">Your HOD has not configured completion targets yet.</p>}
+      <Card data-mobile-section="identity" className="max-md:hidden overflow-hidden border-card-edge bg-card layer-2 animate-float-up">
         <div className="h-1.5 hero-rule" />
         <CardContent className="p-4 sm:p-6 md:p-8">
           <div className="grid items-stretch gap-7 xl:grid-cols-[.8fr_1.2fr]">
@@ -289,7 +319,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         </CardContent>
       </Card>
 
-      <Card data-tour="dashboard-progress" className="overflow-hidden border-card-edge bg-card layer-2">
+      <Card data-tour="dashboard-progress" className="overflow-hidden border-card-edge bg-card layer-2 max-md:hidden">
         <CardContent className="p-4 sm:p-6 md:p-8">
           <div className="grid gap-8 lg:grid-cols-[1fr_.9fr] lg:items-center">
             <div className="mobile-progress-overview flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-6">
@@ -333,7 +363,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         </CardContent>
       </Card>
 
-      <div data-tour="dashboard-categories" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div data-tour="dashboard-categories" className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 ${mobileView === "home" ? "max-md:hidden" : ""}`}>
         {categories.map((item) => {
           const Icon = item.icon;
           const percent = item.required > 0 ? Math.min(Math.round(item.verified / item.required * 100), 100) : 0;
@@ -376,7 +406,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         })}
       </div>
 
-      <Card data-tour="dashboard-recent" className="border-card-edge bg-card">
+      <Card data-tour="dashboard-recent" className={`border-card-edge bg-card ${mobileView === "home" ? "max-md:hidden" : ""}`}>
           <CardHeader className="flex flex-row items-center justify-between border-b border-card-edge">
             <div>
               <p className="page-eyebrow">Student activity</p>
@@ -433,7 +463,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </CardContent>
         </Card>
 
-      <Card data-tour="dashboard-bottom" className="border-card-edge bg-card">
+      <Card data-tour="dashboard-bottom" className={`border-card-edge bg-card ${mobileView === "home" ? "max-md:hidden" : ""}`}>
         <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
           <div className="flex items-center gap-3">
             <CalendarDays className="h-5 w-5 text-forest" />
@@ -445,8 +475,8 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
         </CardContent>
       </Card>
 
-      {progressGaps && ("error" in progressGaps || progressGaps.gaps.length > 0) && (
-        <Card className="overflow-hidden border-slate-200/80 bg-white/95 shadow-sm layer-1 animate-float-up">
+      {displayedProgressGaps && ("error" in displayedProgressGaps || displayedProgressGaps.gaps.length > 0) && (
+        <Card className={`overflow-hidden border-slate-200/80 bg-white/95 shadow-sm layer-1 animate-float-up ${mobileView === "home" ? "max-md:hidden" : ""}`}>
           <CardHeader className="flex flex-col items-stretch gap-3 border-b border-slate-100/90 bg-slate-50/60 px-4 py-3.5 sm:px-6 md:flex-row md:items-center md:justify-between md:gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-teal-100/60 bg-teal-50 text-teal-700 shadow-sm">
@@ -457,9 +487,9 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
                   <CardTitle className="text-sm font-semibold text-slate-900">
                     Training targets to work on
                   </CardTitle>
-                  {"gaps" in progressGaps && progressGaps.gaps.length > 0 && (
+                  {displayedProgressGaps && "gaps" in displayedProgressGaps && displayedProgressGaps.gaps.length > 0 && (
                     <Badge variant="secondary" className="h-5 px-1.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
-                      {progressGaps.gaps.length} {progressGaps.gaps.length === 1 ? "deficit" : "deficits"}
+                  {displayedProgressGaps.gaps.length} {displayedProgressGaps.gaps.length === 1 ? "deficit" : "deficits"}
                     </Badge>
                   )}
                 </div>
@@ -468,7 +498,7 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
                 </p>
               </div>
             </div>
-            {"gaps" in progressGaps && (
+            {"gaps" in displayedProgressGaps && (
               <Button
                 type="button"
                 variant="outline"
@@ -485,11 +515,11 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
             )}
           </CardHeader>
           <CardContent className="p-4 sm:p-6">
-            {"error" in progressGaps ? (
+            {"error" in displayedProgressGaps ? (
               <MochiFetchError
                 compact
                 title="Unable to load shortfall breakdown"
-                message={progressGaps.error}
+                message={displayedProgressGaps.error}
                 onRetry={() => setProgressRetry((v) => v + 1)}
                 secondaryAction={{
                   label: "Ask Mochi about this",
@@ -598,24 +628,55 @@ export function Dashboard({ mobileView = "home" }: { mobileView?: "home" | "prog
           </CardContent>
         </Card>
       )}
-    </>
+    </>,
+    homeHero,
+    showFreshPsychiatryHome ? renderHomeSummary : undefined,
   );
 }
 
-type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number };
+export type SummaryEntry = { number: number; date: string; type: string; title: string; status: string; timestamp: number; supervisorName?: string; href: string };
 type SummaryTarget = { label: string; logged: number; verified: number; required: number; href: string };
 
-function HomeSummary({ targets, entries, gaps, onRetryGaps }: {
+const homeEntryIcons: Record<string, { asset?: string; fallback: typeof FileText }> = {
+  Case: { asset: "icon-case", fallback: FileText },
+  Procedure: { asset: "icon-procedure", fallback: Stethoscope },
+  Academic: { asset: "icon-academic", fallback: GraduationCap },
+  "Clinical work": { fallback: Stethoscope },
+  Conference: { fallback: Award },
+};
+
+function HomeRowIcon({ asset, fallback: Icon }: { asset?: string; fallback: typeof FileText }) {
+  return (
+    <span className="fp-home-row-icon" aria-hidden="true">
+      {asset && <img src={`${import.meta.env.BASE_URL}fresh/${asset}.png`} alt="" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}
+      <Icon />
+    </span>
+  );
+}
+
+function HomeSummary({ completion, targets, entries, sectionEntries, rejectedCount, gaps, onRetryGaps }: {
+  completion: number | null;
   targets: SummaryTarget[];
   entries: SummaryEntry[];
+  sectionEntries: SummaryEntry[];
+  rejectedCount: number;
   gaps: { gaps: ProgressGap[] } | { error: string } | null;
   onRetryGaps: () => void;
 }) {
-  const returned = entries.filter((entry) => entry.status === "rejected").slice(0, 3);
+  const outbox = useOutbox();
+  const shortCaseIds = new Set(sectionEntries.filter((entry) => entry.type === "Short case").map((entry) => entry.number));
+  const queueEntries = entries.filter((entry) => entry.type !== "Case" || !shortCaseIds.has(entry.number));
+  const returnedEntries = queueEntries.filter((entry) => entry.status === "rejected");
+  const returned = returnedEntries.slice(0, 3);
+  const drafts = outbox.enabled ? outbox.records : [];
+  const fixesCount = returnedEntries.length + drafts.length;
+  const sectionReturned = sectionEntries.filter((entry) => entry.status === "rejected");
+  const sectionPending = sectionEntries.filter((entry) => entry.status === "pending");
+  const pending = queueEntries.filter((entry) => entry.status === "pending");
   const latest = entries.slice(0, 5);
-  const row = "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2 hover:bg-mist";
-  const entryRow = (entry: SummaryEntry, href: string) => (
-    <li key={`${entry.type}-${entry.number}`}>
+  const row = "flex min-h-11 items-center justify-between gap-3 rounded-xl border border-line-soft bg-white px-3 py-2 hover:bg-mist max-md:rounded-[20px] max-md:bg-white max-md:shadow-sm";
+  const entryRow = (entry: SummaryEntry, href: string, className?: string) => (
+    <li key={`${entry.type}-${entry.number}`} className={className}>
       <Link href={href} className={row}>
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-ink">{entry.title}</span>
@@ -627,9 +688,61 @@ function HomeSummary({ targets, entries, gaps, onRetryGaps }: {
   );
 
   return (
-    <section aria-label="Summary" className="space-y-4">
+    <section aria-label="Summary" className="flex flex-col gap-4">
+      <div className="max-md:order-0 md:hidden"><MochiCoachCard completion={completion} gaps={gaps} onRetry={onRetryGaps} /></div>
+      {fixesCount + sectionReturned.length > 0 && <div className="fp-home-group md:hidden">
+        <div className="fp-home-group-heading">
+          <h2 className="fp-section-title">Fix these first</h2>
+          <span className="fp-home-count">{fixesCount + sectionReturned.length}</span>
+        </div>
+        <ul className="fp-card fp-home-list">
+          {[...sectionReturned, ...returned].map((entry) => <li key={`returned-${entry.href}-${entry.type}-${entry.number}`}>
+            <Link href={entry.href} className="fp-home-row">
+              <HomeRowIcon asset="icon-returned" fallback={FilePenLine} />
+              <span className="fp-home-row-copy"><span className="fp-home-row-title">{entry.title}</span><span className="fp-home-row-detail">{entry.type}{entry.date && ` · ${formatLogbookDate(entry.date)}`}</span></span>
+              <span className="fp-home-row-status fp-chip--returned">Revision</span>
+            </Link>
+          </li>)}
+          {drafts.map((draft) => {
+            const stateLabel = draft.status === "unreadable" ? "Can't be read" : draft.status === "failed" ? "Not sent" : "Waiting to send";
+            const title = draft.summary?.label ?? "Saved draft";
+            const content = <>
+              <HomeRowIcon asset="icon-new-entry" fallback={Clock} />
+              <span className="fp-home-row-copy"><span className="fp-home-row-title">{title}</span><span className="fp-home-row-detail">{draft.kind === "case" ? "Case" : "Procedure"} · {stateLabel}</span></span>
+              <span className="fp-home-row-status fp-chip--draft">Draft</span>
+            </>;
+            return <li key={`draft-${draft.id}`}>
+              {draft.status === "failed" ? <button type="button" className="fp-home-row" onClick={() => window.dispatchEvent(new CustomEvent(MOBILE_EDIT_DRAFT_EVENT, { detail: { kind: draft.kind, id: draft.id } }))}>{content}</button> : <div className="fp-home-row">{content}</div>}
+            </li>;
+          })}
+        </ul>
+        {returnedEntries.length > 3 && <Link href="/logbook?status=rejected" className="fp-home-link">View all {returnedEntries.length} returned</Link>}
+      </div>}
+      {pending.length + sectionPending.length > 0 && <div className="fp-home-group md:hidden">
+        <div className="fp-home-group-heading">
+          <h2 className="fp-section-title">Waiting on faculty</h2>
+          <span className="fp-home-count">{pending.length + sectionPending.length}</span>
+        </div>
+        <ul className="fp-card fp-home-list">
+          {[...sectionPending, ...pending.slice(0, 3)].map((entry) => {
+            const date = parseEntryDate(entry.date);
+            return <li key={`pending-${entry.href}-${entry.type}-${entry.number}`}>
+              <Link href={entry.href} className="fp-home-row">
+                <HomeRowIcon {...(homeEntryIcons[entry.type] ?? { fallback: FileText })} />
+                <span className="fp-home-row-copy">
+                  <span className="fp-home-row-title">{entry.title}</span>
+                  <span className="fp-home-row-detail">{entry.supervisorName?.trim() || entry.type}</span>
+                </span>
+                {date && <span className="fp-home-row-date">Dated {formatLogbookDate(date)}</span>}
+                <span className="sr-only">Pending</span>
+              </Link>
+            </li>;
+          })}
+        </ul>
+        {pending.length > 3 && <Link href="/logbook?status=pending" className="fp-home-link">View all {pending.length} pending</Link>}
+      </div>}
       {targets.length > 0 && (
-        <ul aria-label="Progress against targets" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <ul aria-label="Progress against targets" className="order-0 grid grid-cols-2 gap-3 sm:grid-cols-4 max-md:hidden">
           {targets.map((target) => {
             // Procedure target credit counts credited work, as its category card does.
             const credit = target.label === "Procedure target credit";
@@ -649,13 +762,25 @@ function HomeSummary({ targets, entries, gaps, onRetryGaps }: {
       )}
 
       {returned.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold text-ink">Returned for revision</h2>
+        <div className="order-1 space-y-2 max-md:hidden">
+          <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-ink">Returned for revision</h2>{rejectedCount > returned.length && <Link href="/logbook?status=rejected" className="min-h-11 flex items-center text-sm font-semibold text-forest md:hidden">View all {rejectedCount}</Link>}</div>
           <ul className="space-y-2">{returned.map((entry) => entryRow(entry, "/logbook?status=rejected"))}</ul>
         </div>
       )}
 
-      <div className="space-y-2">
+      <div className={`order-3 space-y-2 max-md:hidden`}>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-ink">Recent activity</h2>
+          <Link href="/logbook" className="flex min-h-11 items-center gap-1 text-sm font-semibold text-forest"><span className="md:hidden">View all</span><span className="hidden md:inline">Open Logbook</span><ArrowRight className="h-4 w-4" /></Link>
+        </div>
+        {latest.length === 0 ? (
+          <p className="rounded-xl bg-mist p-3 text-sm text-forest">No entries yet</p>
+        ) : (
+          <ul className="space-y-2">{latest.map((entry) => entryRow(entry, "/logbook", returned.includes(entry) ? "max-md:hidden" : undefined))}</ul>
+        )}
+      </div>
+
+      <div className="order-2 space-y-2 max-md:hidden">
         <h2 className="text-sm font-semibold text-ink">What's due</h2>
         {!gaps ? (
           <p role="status" className="text-sm text-helper">Loading your targets…</p>
@@ -677,18 +802,6 @@ function HomeSummary({ targets, entries, gaps, onRetryGaps }: {
           </>
         )}
       </div>
-
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-ink">Recent activity</h2>
-          <Link href="/logbook" className="flex min-h-11 items-center gap-1 text-sm font-semibold text-forest">Open Logbook <ArrowRight className="h-4 w-4" /></Link>
-        </div>
-        {latest.length === 0 ? (
-          <p className="rounded-xl bg-mist p-3 text-sm text-forest">No entries yet</p>
-        ) : (
-          <ul className="space-y-2">{latest.map((entry) => entryRow(entry, "/logbook"))}</ul>
-        )}
-      </div>
     </section>
   );
 }
@@ -698,9 +811,9 @@ function ProfileField({ label, value }: { label: string; value: string }) {
 }
 
 function Status({ value }: { value: string }) {
-  if (value === "verified") return <Badge className={statusBadgeClasses("verified")}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
+  if (value === "verified") return <Badge className={`${statusBadgeClasses("verified")} max-md:!border-[#A9D3B4] max-md:!bg-[#A9D3B4] max-md:!text-[#123D2B]`}><CheckCircle2 className="mr-1 h-3 w-3" /> Verified</Badge>;
   if (value === "rejected") return <Badge className={statusBadgeClasses("rejected")}>Revision</Badge>;
-  return <Badge className={statusBadgeClasses("pending")}>Pending</Badge>;
+  return <Badge className={`${statusBadgeClasses("pending")} max-md:!border-[#E9B18C] max-md:!bg-[#FBE9DD] max-md:!text-[#8E4C20]`}>Pending</Badge>;
 }
 
 function CircularProgress({ value, strokeClassName }: { value: number; strokeClassName?: string }) {

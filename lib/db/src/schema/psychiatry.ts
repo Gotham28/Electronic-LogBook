@@ -18,6 +18,7 @@ export const psychiatryEntriesTable = pgTable("psychiatry_entries", {
   values: jsonb("values").$type<Record<string, string | string[] | StoredPsychiatryDiagnosis>>().notNull(),
   diagnosisRows: jsonb("diagnosis_rows").$type<StoredPsychiatryDiagnosisRow[]>().notNull().default([]),
   reviewNote: text("review_note"),
+  reviewRating: text("review_rating", { enum: ["below", "met", "exceeds"] }),
   reviewedBy: integer("reviewed_by").references(() => usersTable.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   previousVerifiedBy: integer("previous_verified_by").references(() => usersTable.id, { onDelete: "set null" }),

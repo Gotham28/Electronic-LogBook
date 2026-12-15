@@ -1996,7 +1996,7 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                           <div className="space-y-1">
                             <p className="text-xs font-bold uppercase tracking-wider text-forest">Default Test Login Credentials</p>
                             <p className="text-xs text-forest">
-                              Default password <span className="font-mono font-bold text-forest bg-white px-2 py-0.5 rounded border border-line-soft">{department.mirrorCode}</span> applies only to the canonical auto-provisioned test accounts listed below. Custom test accounts keep their own passwords.
+                              The default password applies only to the canonical auto-provisioned test accounts. Custom test accounts keep their own passwords. “Log in as” in the roster opens only the selected account.
                             </p>
                           </div>
                           <Button
@@ -2015,17 +2015,46 @@ function DepartmentDetail({ department, onRefresh }: { department: AdminDepartme
                             {resetCredentialsError}
                           </div>
                         )}
-                        {defaultTestAccounts.length > 0 ? (
-                          <div className="grid gap-2">
-                            {defaultTestAccounts.map(u => (
-                              <div key={u.id} className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 bg-white rounded border border-line-soft px-3 py-2 text-sm">
-                                <Badge variant="outline" className="capitalize w-fit shrink-0">{u.role}</Badge>
-                                <span className="font-mono text-ink text-xs break-all">{u.email}</span>
-                                <span className="text-helper text-xs shrink-0 sm:ml-auto">default password: <span className="font-mono font-medium text-ink">{department.mirrorCode}</span></span>
+                        {defaultTestAccounts.length > 0 ? (() => {
+                          const testHod = defaultTestAccounts.find(u => u.role === "hod");
+                          const mirrorCode = department.mirrorCode;
+                          if (!testHod || testHod.status !== "approved") {
+                            return (
+                              <div role="status" className="rounded-md border border-status-border bg-status p-2.5 text-xs font-medium text-status-foreground">
+                                The default Test HOD account is missing or inactive, so the one-login switch is unavailable. Reactivate it in the roster below or reset default passwords.
                               </div>
-                            ))}
-                          </div>
-                        ) : (
+                            );
+                          }
+                          if (mirrorCode === null) {
+                            return (
+                              <div role="status" className="rounded-md border border-status-border bg-status p-2.5 text-xs font-medium text-status-foreground">
+                                The default Test HOD password is unavailable. Use Reset default passwords to set it.
+                              </div>
+                            );
+                          }
+
+                          const loginText = `Email: ${testHod.email}\nPassword: ${mirrorCode}`;
+                          const copyCredential = async (value: string, label: string) => {
+                            try {
+                              await navigator.clipboard.writeText(value);
+                              toast.success(`${label} copied`);
+                            } catch {
+                              toast.error("Could not copy. Select the text and copy it by hand.");
+                            }
+                          };
+
+                          return (
+                            <div className="space-y-2">
+                              <pre className="select-all whitespace-pre-wrap break-all rounded border border-line-soft bg-white px-3 py-2 font-mono text-xs text-ink">{loginText}</pre>
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" variant="outline" onClick={() => void copyCredential(loginText, "Login")} className="border-line bg-white text-forest hover:bg-sage">Copy login</Button>
+                                <Button type="button" size="sm" variant="outline" onClick={() => void copyCredential(testHod.email, "Email")} className="border-line bg-white text-forest hover:bg-sage">Copy email</Button>
+                                <Button type="button" size="sm" variant="outline" onClick={() => void copyCredential(mirrorCode, "Password")} className="border-line bg-white text-forest hover:bg-sage">Copy password</Button>
+                              </div>
+                              <p className="text-xs text-soft-ink">After signing in, use <strong>Switch test role</strong> at the top of the page to open Student, Faculty and HOD views.</p>
+                            </div>
+                          );
+                        })() : (
                           <p className="rounded border border-line-soft bg-white px-3 py-2 text-xs text-soft-ink">
                             No canonical default test accounts are present in this roster.
                           </p>

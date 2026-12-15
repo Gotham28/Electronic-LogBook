@@ -589,6 +589,8 @@ router.get("/:professorId/review-queue", async (req, res) => {
         outcome: c.log.outcome,
         learningPoints: c.log.learningPoints,
         category: c.log.category,
+        // Psychiatry short cases are verified one at a time with a rating.
+        takesRating: isPsychiatryShortCase(c.log),
         photoFileType: c.log.photoFileType,
         photoFileSize: c.log.photoFileSize,
         photoFileName: c.log.photoFileName,

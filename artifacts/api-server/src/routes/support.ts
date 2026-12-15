@@ -6,6 +6,7 @@ import { db, usersTable, departmentsTable, supportTicketsTable } from "@workspac
 import { eq } from "drizzle-orm";
 import { JWT_SECRET } from "../lib/env.js";
 import { sendSupportTicketEmail } from "../lib/mailer.js";
+import { validateTestLogin } from "../lib/test-role-session.js";
 
 const router = Router();
 
@@ -61,7 +62,8 @@ async function resolveOptionalUser(req: Request): Promise<{ userId: number | nul
       .where(eq(usersTable.id, decoded.id))
       .limit(1);
 
-    if (!user || user.status !== "approved" || user.sessionVersion !== (decoded.sessionVersion ?? 0)) {
+    if (!user || user.status !== "approved" || user.sessionVersion !== (decoded.sessionVersion ?? 0)
+      || (decoded.testLogin !== undefined && !(await validateTestLogin(decoded.testLogin, user)))) {
       return { userId: null, userRole: null, departmentName: null };
     }
 
