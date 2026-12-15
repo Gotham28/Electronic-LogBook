@@ -14,10 +14,10 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		B10000000000000000000001 /* GothosElogbookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GothosElogbookApp.swift; sourceTree = "<group>"; };
-		B10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		B10000000000000000000003 /* OwlIntroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwlIntroView.swift; sourceTree = "<group>"; };
-		B10000000000000000000004 /* LiveSiteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSiteView.swift; sourceTree = "<group>"; };
+		B10000000000000000000001 /* GothosElogbookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/GothosElogbookApp.swift"; sourceTree = "<group>"; };
+		B10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/ContentView.swift"; sourceTree = "<group>"; };
+		B10000000000000000000003 /* OwlIntroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/OwlIntroView.swift"; sourceTree = "<group>"; };
+		B10000000000000000000004 /* LiveSiteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/LiveSiteView.swift"; sourceTree = "<group>"; };
 		B10000000000000000000005 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000000000000000000007 /* GOTHOS Elogbook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "GOTHOS Elogbook.app"; sourceTree = BUILT_PRODUCTS_DIR; };
