@@ -1,0 +1,35 @@
+name: iOS Simulator Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ios-live-site
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-26
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build for iOS Simulator
+        run: >-
+          xcodebuild
+          -project artifacts/ios-live/GothosElogbook.xcodeproj
+          -scheme GothosElogbook
+          -configuration Debug
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$RUNNER_TEMP/DerivedData"
+          CODE_SIGNING_ALLOWED=NO
+          build
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: gothos-elogbook-ios-simulator
+          path: ${{ runner.temp }}/DerivedData/Build/Products/Debug-iphonesimulator/GOTHOS Elogbook.app
+          if-no-files-found: error
