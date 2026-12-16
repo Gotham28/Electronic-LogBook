@@ -23,6 +23,18 @@ import {
 } from "../src/lib/log-types.ts";
 import { psychiatryStudentNavigation } from "../src/lib/psychiatry-navigation.ts";
 
+test("training book adds only resident registers and leaves demo unchanged", () => {
+  const config = makeConfig({ trainingBook: true });
+  const entries = studentLogTypes({ config, navigation: [] });
+  assert.equal(entries.length, 21);
+  assert.equal(new Set(entries.map(e => e.href)).size, 21);
+  assert.ok(entries.every(e => e.createHref.endsWith("/new") && e.fieldSchema));
+  assert.ok(entries.some(e => e.href === "/training-book/cases/new"));
+  assert.ok(!entries.some(e => /report|marks|attendance|appraisal/.test(e.href)));
+  assert.deepEqual(studentLogTypes({ config, demoMode: true, navigation: [] }), []);
+  assert.deepEqual(studentLogTypes({ config: makeConfig(), navigation: [] }), []);
+});
+
 function makeConfig(enabledFeatures: Record<string, boolean> = {}): DepartmentConfig {
   return {
     requiredCases: null,

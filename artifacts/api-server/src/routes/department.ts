@@ -7,6 +7,7 @@ import { resolveConfigDepartmentId } from "../lib/department-config-source.js";
 import { clinicalWorkTarget, verifiedClinicalWorkCounts } from "../lib/clinical-work-progress.js";
 import { PROCEDURE_ROLE_CODES, resolveProcedureFieldDefinitions } from "@workspace/api-zod";
 import { getAcademicLogbook } from "../lib/academic-logbook.js";
+import { trainingBookBound } from "../lib/training-book.js";
 
 const router: IRouter = Router();
 
@@ -59,6 +60,9 @@ router.get("/:departmentId/catalog", async (req, res) => {
     const canCreateDepartmentAccounts = req.user!.role === "hod" && deptRow?.isTest === false;
     // The stored configuration is the only source of behaviour: no defaults are keyed on the name or code.
     const resolvedConfig = config[0] ? { ...config[0], enabledFeatures: { ...((config[0].enabledFeatures as Record<string, boolean>) || {}) } } : null;
+    if (resolvedConfig?.enabledFeatures.trainingBook && !await trainingBookBound(configSourceId, departmentId)) {
+      delete resolvedConfig.enabledFeatures.trainingBook;
+    }
     const dynamicProcedureFields = Boolean((resolvedConfig?.enabledFeatures as Record<string, boolean> | undefined)?.dynamicProcedureFields);
     const procedureFields = resolveProcedureFieldDefinitions(resolvedConfig?.procedureLogFields, dynamicProcedureFields);
     const roleField = dynamicProcedureFields ? procedureFields.find((field) => field.id === "competencyLevel") : undefined;

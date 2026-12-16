@@ -541,6 +541,9 @@ export function AppLayout({
       ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0,
         { title: "Logbook", icon: BookOpen, href: "/logbook" }, { title: "Mochi", icon: MessageCircle, href: "/mochi" });
     }
+    if (!demoMode && !isDepartmentSwitching && config?.enabledFeatures?.trainingBook) {
+      ordered.splice(1, 0, { title: activeRole === "Student" ? "Paediatrics registers" : "Paediatrics reviews", icon: BookOpen, href: "/training-book" });
+    }
     return ordered;
   }, [activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels, studentNavOrder, isDepartmentSwitching]);
   const visibleNavigationItems = isDepartmentSwitching ? [] : navigationItems;
@@ -559,6 +562,10 @@ export function AppLayout({
 
   const handleMobileAddLogSelect = React.useCallback((option: MobileAddLogOption, source: MobileAddLogSource = "mochi-coach") => {
     if (isDepartmentSwitching || !config) return;
+    if (config.enabledFeatures.trainingBook && option.href.startsWith("/training-book/")) {
+      setLocation(option.href);
+      return;
+    }
     const scope = getCurrentLogCreateScope();
     if (!scope) return;
     const isPhoneViewport = typeof window !== "undefined"

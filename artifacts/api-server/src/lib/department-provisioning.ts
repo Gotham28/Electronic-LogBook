@@ -43,15 +43,17 @@ export async function provisionDepartment(input: unknown, initialPassword?: unkn
       const [sourceConfig] = await tx.select().from(departmentConfigsTable).where(eq(departmentConfigsTable.departmentId, source.id)).limit(1);
       if (sourceConfig) {
         copiedSourceConfig = true;
+        const copiedFeatures = { ...sourceConfig.enabledFeatures };
+        delete copiedFeatures.trainingBook;
         await tx.insert(departmentConfigsTable).values({
         departmentId: department.id, requiredCases: sourceConfig.requiredCases, requiredProcedures: sourceConfig.requiredProcedures,
-        requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: sourceConfig.enabledFeatures,
+        requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: copiedFeatures,
         procedureLogFields: sourceConfig.procedureLogFields,
         caseLogFields: sourceConfig.caseLogFields,
         academicLogbookProfile: sourceConfig.academicLogbookProfile,
         }).onConflictDoUpdate({ target: departmentConfigsTable.departmentId, set: {
         requiredCases: sourceConfig.requiredCases, requiredProcedures: sourceConfig.requiredProcedures,
-        requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: sourceConfig.enabledFeatures,
+        requiredAcademic: sourceConfig.requiredAcademic, enabledFeatures: copiedFeatures,
         procedureLogFields: sourceConfig.procedureLogFields,
         caseLogFields: sourceConfig.caseLogFields,
         academicLogbookProfile: sourceConfig.academicLogbookProfile,

@@ -15,3 +15,4 @@ export * from "./psychiatry-case-id.js";
 export * from "./psychiatry-workspace.js";
 export * from "./monthly-assessments.js";
 export * from "./psychiatry-assistant.js";
+export * from "./training-book.js";

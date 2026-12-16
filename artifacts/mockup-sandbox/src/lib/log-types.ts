@@ -9,7 +9,7 @@
  */
 
 import type * as React from "react";
-import { voiceLogFieldSchemaFor } from "@workspace/api-zod";
+import { bookRegisters, voiceLogFieldSchemaFor } from "@workspace/api-zod";
 import { Award, FileText } from "lucide-react";
 import type { AcademicLogbookProfile } from "@/lib/academic-logbook";
 import type { DepartmentConfig } from "@/lib/department-context";
@@ -95,6 +95,13 @@ export function studentLogTypes(input: StudentLogTypeInput): LogTypeItem[] {
     clinicalWorkCategoriesCount = 0,
   } = input;
   if (!config) return [];
+  if (!demoMode && config.enabledFeatures?.trainingBook === true) {
+    return bookRegisters.filter(section => !section.staff).map(section => ({
+      id: "register-" + section.id, label: section.title, icon: FileText, action: "academic",
+      href: "/training-book/" + section.id + "/new", createHref: "/training-book/" + section.id + "/new",
+      source: "academic", fieldSchema: voiceLogFieldSchemaFor("academic"),
+    }));
+  }
   if (config.enabledFeatures?.psychiatryWorkspace === true) {
     return psychiatryLogEntries().map((entry) => ({
       id: `psychiatry:${entry.key}`, label: entry.label, href: entry.href,
