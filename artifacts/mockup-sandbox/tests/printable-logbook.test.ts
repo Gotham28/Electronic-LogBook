@@ -5,7 +5,7 @@ import { loadPrintableRecord } from "../src/lib/printable-logbook";
 const snapshot = {configured:true,status:"Interim",printToken:"a",preview:"b",gaps:[],months:[],version:1};
 function fixtures(scope: boolean[], reviews: unknown[], sections: Record<string, unknown> = {}) {
   const data: Record<string, unknown> = {
-    logs: {profile:{course:"fixture"},caseLogs:[],procedureLogs:[],academicLogs:[],clinicalWorkLogs:[]},
+    logs: {profile:{course:"fixture"},caseLogs:[],procedureLogs:[],academicLogs:[],clinicalWorkLogs:[],conferenceLogs:[]},
     postings:[],assessments:[],thesis:{data:null},certifications:[],mine:[],...sections,
   };
   return async (path:string) => {
@@ -41,7 +41,7 @@ test("missing, changed, malformed and failed responses prevent printing",async()
   for(const review of [null,{...snapshot,status:"unknown"},{...snapshot,printToken:"changed"},{...snapshot,preview:"changed"}]){
     await assert.rejects(loadPrintableRecord(4,false,fixtures([true],[snapshot,review])));
   }
-  for(const sections of [{mine:{}},{logs:{}},{thesis:{}},{certifications:new Error("fixture failure")}]){
+  for(const sections of [{mine:{}},{logs:{}},{logs:{profile:{},caseLogs:[],procedureLogs:[],academicLogs:[],clinicalWorkLogs:[]}},{thesis:{}},{certifications:new Error("fixture failure")}]){
     await assert.rejects(loadPrintableRecord(4,false,fixtures([true],[snapshot,snapshot],sections)));
   }
 });

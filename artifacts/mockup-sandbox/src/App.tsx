@@ -49,6 +49,7 @@ import { toast } from "sonner";
 
 import { modules as discoveredModules } from "./.generated/mockup-components";
 
+const TrainingBook = lazy(() => import("@/components/pages/TrainingBook"));
 const PsychiatryStudentPages = lazy(() => import("@/components/pages/PsychiatryWorkspace").then((module) => ({ default: module.PsychiatryStudentPages })));
 
 type ModuleMap = Record<string, () => Promise<Record<string, unknown>>>;
@@ -595,6 +596,21 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, onPass
   const { config } = useDepartment();
   const [location, setLocation] = useLocation();
   if (location === "/leave-approvals") return <Redirect to="/" replace />;
+  const book = !demo && config?.enabledFeatures?.trainingBook === true;
+  const student = activeRole === "Student";
+  if (book && student && location === "/training-archive/print") return <PrintableLogbook />;
+  const registers: Record<string,string> = {
+    "/logbook":"", "/cases":"cases", "/procedures":"procedures", "/postings":"units",
+    "/academics":"", "/awards":"portfolio", "/conferences":"events", "/thesis":"thesis"
+  };
+  if (book && student && Object.hasOwn(registers,location)) {
+    return <Redirect to={"/training-book" + (registers[location] ? "/" + registers[location] : "")} replace />;
+  }
+  const bookPage = book && (location === "/training-book" || location.startsWith("/training-book/"));
+  const renderBook = (print=false) => <Suspense fallback={<p role="status">Loading training records…</p>}>
+    <TrainingBook key={location} role={activeRole} path={location} print={print} />
+  </Suspense>;
+  if (book && student && location === "/print") return renderBook(true);
   if (activeRole === "Student" && config?.enabledFeatures?.psychiatryWorkspace === true) {
     if (location === "/cases") return <Redirect to="/psychiatry/short-cases" replace />;
     if (location === "/print") return <Redirect to="/psychiatry/summary" replace />;
@@ -606,7 +622,18 @@ function DepartmentWorkspace({ activeRole, demo, accessNotice, onSignOut, onPass
     <AppLayout activeRole={activeRole} onSignOut={onSignOut} onPasswordChanged={onPasswordChanged}>
       {accessNotice}
       <MochiErrorBoundary scope="workspace" resetKey={location} onNavigateHome={() => setLocation("/")}>
-        {children}
+        {bookPage ? renderBook() : book && student && location === "/training-archive" ? <>
+          <div className="flex flex-wrap gap-4 p-4">
+            <button onClick={() => setLocation("/training-book")}>← Paediatrics registers</button>
+            <button onClick={() => setLocation("/training-archive/print")}>Print earlier records</button>
+          </div>
+          <LogbookPage />
+        </> : <>
+          {book && ["/", "/dashboard", "/review-queue", "/profile", "/assessments", "/attendance"].includes(location) &&
+            <button className="m-3 min-h-11 rounded-xl bg-forest px-5 py-2 font-semibold text-white"
+              onClick={() => setLocation("/training-book")}>{student ? "Open Paediatrics logbook" : "Paediatrics reviews and posting reports"}</button>}
+          {children}
+        </>}
       </MochiErrorBoundary>
     </AppLayout>
   );

@@ -1,0 +1,139 @@
+.training-book label {
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.training-book :is(input, textarea, select) {
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 400;
+}
+.training-book [role="alert"] {
+  color: var(--destructive, #ab2430);
+  font-weight: 600;
+}
+.training-book button:disabled,
+.tb-print button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.tb-print {
+  color: #172820;
+  background: #edf3ee;
+  line-height: 1.6;
+  padding: 1rem;
+  overflow: auto;
+  height: 100dvh;
+}
+.tb-print :is(nav, section) {
+  max-width: 210mm;
+  margin: 0 auto 1rem;
+  padding: clamp(0.8rem, 4vw, 2.5rem);
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.tb-print nav {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 1rem;
+}
+.tb-print button {
+  color: white;
+  background: #17563e;
+  padding: 0.65rem 1rem;
+  border-radius: 1rem;
+}
+.tb-print :is(h1, h2, h3) {
+  font-weight: 700;
+  margin: 1em 0 0.6em;
+  line-height: 1.25;
+}
+.tb-print h1 {
+  font-size: 1.6rem;
+}
+.tb-print h2 {
+  font-size: 1.25rem;
+}
+.tb-print ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.tb-print table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.85rem;
+}
+.tb-print th,
+.tb-print td {
+  border: 1px solid #96a89e;
+  padding: 0.45em;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tb-print th {
+  background: #eff6f2;
+}
+.tb-print img {
+  max-width: 100%;
+  max-height: 60mm;
+  margin: 0.5em 0;
+}
+.tb-print .tb-photo {
+  max-height: 35mm;
+  float: right;
+}
+.tb-print .tb-sign {
+  margin: 4em 0 2em;
+}
+@media screen and (max-width: 640px) {
+  .tb-print section {
+    overflow-x: auto;
+  }
+  .tb-print table {
+    min-width: 600px;
+  }
+}
+@media print {
+  body:has(.tb-print),
+  body:has(.tb-print) #root,
+  .tb-print {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0;
+    background: white;
+    color: black;
+  }
+  .tb-print section {
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    break-before: page;
+  }
+  .tb-print section:first-of-type {
+    break-before: auto;
+  }
+  .tb-print nav,
+  .training-book {
+    display: none !important;
+  }
+  .tb-print tr,
+  .tb-print img {
+    break-inside: avoid;
+  }
+  .tb-print thead {
+    display: table-header-group;
+  }
+  .tb-print table {
+    font-size: 9pt;
+  }
+  .tb-print h3 {
+    break-after: avoid;
+  }
+}
