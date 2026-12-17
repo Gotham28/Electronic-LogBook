@@ -1596,6 +1596,7 @@ router.get("/support/tickets", async (req, res) => {
         referenceCode: supportTicketsTable.referenceCode,
         name: supportTicketsTable.name,
         email: supportTicketsTable.email,
+        phone: supportTicketsTable.phone,
         category: supportTicketsTable.category,
         message: supportTicketsTable.message,
         pageUrl: supportTicketsTable.pageUrl,

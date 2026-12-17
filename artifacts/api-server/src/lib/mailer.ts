@@ -429,6 +429,8 @@ export interface SupportTicketEmailParams {
   category: string;
   name?: string | null;
   email?: string | null;
+  /** Typed by a signed-out reporter. */
+  phone?: string | null;
   message: string;
   pageUrl?: string | null;
   userAgent?: string | null;
@@ -457,7 +459,8 @@ export const sendSupportTicketEmail = async (ticket: SupportTicketEmailParams) =
 
   const safeRef = escapeHtml(ticket.referenceCode);
   const safeCat = escapeHtml(categoryLabel);
-  const safeName = ticket.name ? escapeHtml(ticket.name) : "Anonymous";
+  const safeName = ticket.name ? escapeHtml(ticket.name) : "Not provided";
+  const safePhone = ticket.phone ? escapeHtml(ticket.phone) : null;
   const safeEmail = ticket.email ? escapeHtml(ticket.email) : "Not provided";
   const safeUserRole = ticket.userRole ? escapeHtml(ticket.userRole) : null;
   const safeDept = ticket.departmentName ? escapeHtml(ticket.departmentName) : null;
@@ -468,13 +471,14 @@ export const sendSupportTicketEmail = async (ticket: SupportTicketEmailParams) =
   const safeMsg = escapeHtml(ticket.message);
   const safeAdminLink = escapeHtml(adminSupportUrl);
 
+  const signedOutNote = "Signed out: name and contact were typed by the reporter and are not verified";
   const userInfoHtml = safeUserRole
-    ? `${safeUserRole}${safeDept ? ` (${safeDept})` : ""}`
-    : "Signed out / Guest";
+    ? `Signed-in ${safeUserRole}${safeDept ? ` (${safeDept})` : ""}`
+    : signedOutNote;
 
   const userInfoText = ticket.userRole
-    ? `${ticket.userRole}${ticket.departmentName ? ` (${ticket.departmentName})` : ""}`
-    : "Signed out / Guest";
+    ? `Signed-in ${ticket.userRole}${ticket.departmentName ? ` (${ticket.departmentName})` : ""}`
+    : signedOutNote;
 
   const innerHtml = `
     <h2 style="margin:0 0 16px; font-size:18px; color:#0f172a;">New Support Ticket Received</h2>
@@ -484,6 +488,7 @@ export const sendSupportTicketEmail = async (ticket: SupportTicketEmailParams) =
       ${credentialRow("Category", safeCat)}
       ${credentialRow("Reported by", safeName)}
       ${credentialRow("Email", ticket.email ? `<a href="mailto:${safeEmail}" style="color:#0f766e; text-decoration:none;">${safeEmail}</a>` : "Not provided")}
+      ${safePhone ? credentialRow("Phone", `<a href="tel:${safePhone.replace(/[^0-9+]/g, "")}" style="color:#0f766e; text-decoration:none;">${safePhone}</a>`) : ""}
       ${credentialRow("User account", userInfoHtml)}
       ${credentialRow("Page URL", ticket.pageUrl ? `<a href="${safePageUrl}" style="color:#0f766e; text-decoration:none;">${safePageUrl}</a>` : "Not provided")}
       ${credentialRow("User agent", `<span style="font-size:11px; color:#64748b; word-break:break-all;">${safeUserAgent}</span>`)}
@@ -499,9 +504,9 @@ export const sendSupportTicketEmail = async (ticket: SupportTicketEmailParams) =
   const text = `[E-Logbook Support Ticket]
 Reference: ${ticket.referenceCode}
 Category: ${categoryLabel}
-Reported by: ${ticket.name || "Anonymous"}
+Reported by: ${ticket.name || "Not provided"}
 Email: ${ticket.email || "Not provided"}
-User: ${userInfoText}
+${ticket.phone ? `Phone: ${ticket.phone}\n` : ""}User: ${userInfoText}
 Page URL: ${ticket.pageUrl || "Not provided"}
 User Agent: ${ticket.userAgent || "Not recorded"}
 Submitted at: ${dateStr}

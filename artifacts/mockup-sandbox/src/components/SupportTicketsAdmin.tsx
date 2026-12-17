@@ -13,6 +13,7 @@ import {
   ChevronRight,
   User,
   Mail,
+  Phone,
   Globe,
   Monitor,
 } from "lucide-react";
@@ -312,7 +313,9 @@ export function SupportTicketsAdmin({
                 {tickets.map((t) => {
                   const reporterDisplay = t.userFullName
                     ? `${t.userFullName} (${t.userRole || "User"}${t.departmentName ? ` · ${t.departmentName}` : ""})`
-                    : t.name || (t.email ? t.email : "Anonymous");
+                    : t.name || "Name not given";
+                  // Signed-in reporters are reached at their account email; signed-out ones at what they typed.
+                  const contactLine = t.userFullName ? t.userEmail : [t.email, t.phone].filter(Boolean).join(" · ");
 
                   return (
                     <TableRow
@@ -330,9 +333,10 @@ export function SupportTicketsAdmin({
                       </TableCell>
                       <TableCell className="text-xs text-ink">
                         <div className="font-medium truncate max-w-[180px]">{reporterDisplay}</div>
-                        {t.email && (
-                          <div className="text-[11px] text-helper truncate max-w-[180px]">{t.email}</div>
+                        {contactLine && (
+                          <div className="text-[11px] text-helper truncate max-w-[180px]">{contactLine}</div>
                         )}
+                        {!t.userFullName && <div className="text-[11px] text-helper">Signed out</div>}
                       </TableCell>
                       <TableCell className="text-xs text-soft-ink">
                         <p className="line-clamp-2 max-w-[320px]">{t.message}</p>
@@ -419,24 +423,39 @@ export function SupportTicketsAdmin({
                         Department: {selectedTicket.departmentName}
                       </span>
                     )}
+                    <span className="text-helper block text-[11px] ml-5">
+                      {selectedTicket.userFullName ? "Signed-in account" : "Signed out: name and contact typed by the reporter, not verified"}
+                    </span>
                   </div>
 
                   <div>
                     <span className="text-helper block mb-0.5 font-medium">Contact Email</span>
                     <span className="text-ink flex items-center gap-1.5">
                       <Mail className="h-3.5 w-3.5 text-helper" />
-                      {selectedTicket.email ? (
+                      {(selectedTicket.userFullName ? selectedTicket.userEmail : selectedTicket.email) ? (
                         <a
-                          href={`mailto:${selectedTicket.email}`}
+                          href={`mailto:${selectedTicket.userFullName ? selectedTicket.userEmail : selectedTicket.email}`}
                           className="text-forest hover:underline"
                         >
-                          {selectedTicket.email}
+                          {selectedTicket.userFullName ? selectedTicket.userEmail : selectedTicket.email}
                         </a>
                       ) : (
                         "None provided"
                       )}
                     </span>
                   </div>
+
+                  {selectedTicket.phone && (
+                    <div>
+                      <span className="text-helper block mb-0.5 font-medium">Contact Phone</span>
+                      <span className="text-ink flex items-center gap-1.5">
+                        <Phone className="h-3.5 w-3.5 text-helper" />
+                        <a href={`tel:${selectedTicket.phone.replace(/[^0-9+]/g, "")}`} className="text-forest hover:underline">
+                          {selectedTicket.phone}
+                        </a>
+                      </span>
+                    </div>
+                  )}
 
                   {selectedTicket.pageUrl && (
                     <div className="sm:col-span-2">

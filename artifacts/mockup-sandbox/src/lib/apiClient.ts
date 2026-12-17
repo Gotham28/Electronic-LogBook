@@ -688,6 +688,7 @@ export interface SupportTicket {
   referenceCode: string;
   name: string | null;
   email: string | null;
+  phone?: string | null;
   category: SupportTicketCategory;
   message: string;
   pageUrl: string | null;
@@ -718,6 +719,7 @@ export interface SubmitSupportTicketPayload {
   message: string;
   name?: string | null;
   email?: string | null;
+  phone?: string | null;
   pageUrl?: string | null;
   userAgent?: string | null;
   honeypot?: string | null;
