@@ -1,5 +1,5 @@
 import * as React from "react";
-import { HelpCircle, Send, Check, Copy, AlertTriangle, Loader2 } from "lucide-react";
+import { HelpCircle, Send, Check, Copy, AlertTriangle, Loader2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -73,6 +73,7 @@ export function SupportWidget() {
   const [message, setMessage] = React.useState("");
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
+  const [phone, setPhone] = React.useState("");
   const [honeypot, setHoneypot] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [referenceCode, setReferenceCode] = React.useState<string | null>(null);
@@ -108,19 +109,17 @@ export function SupportWidget() {
     };
   }, []);
 
-  // Prefill user details if available and reset when dialog opens
-  const initUserFields = React.useCallback(() => {
-    const user = getCurrentUser();
-    if (user) {
-      if (user.name) setName(user.name);
-    }
-  }, []);
+  // Signed-in reports are sent as the account (the server attaches it), so there is nothing to prefill.
+  // Signed-out name and contact fields keep what the person typed while the page is open.
+  const initUserFields = React.useCallback(() => {}, []);
 
   React.useEffect(() => {
     const handleOpen = (e: Event) => {
       const customEvent = e as CustomEvent<Parameters<typeof openSupportWidget>[0]>;
       signedOutTriggerRef.current = customEvent.detail?.trigger ?? null;
+      // Read the session afresh: signing in or out does not always reload the page.
       const user = getCurrentUser();
+      setCurrentUser(user);
       if (!user) {
         setCategory("login_issue");
       } else if (customEvent.detail?.category) {
@@ -143,6 +142,7 @@ export function SupportWidget() {
     setIsOpen(open);
     if (open) {
       const user = getCurrentUser();
+      setCurrentUser(user);
       if (!user) {
         setCategory("login_issue");
       }
@@ -153,6 +153,10 @@ export function SupportWidget() {
       if (referenceCode) {
         setMessage("");
         setHoneypot("");
+        // Do not leave one reporter’s name and contact for the next person on a shared computer.
+        setName("");
+        setEmail("");
+        setPhone("");
         setReferenceCode(null);
       }
     }
@@ -176,10 +180,23 @@ export function SupportWidget() {
       return;
     }
 
-    if (email && email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email.trim())) {
+    // Someone who cannot sign in must say who they are and how to reach them.
+    if (!currentUser) {
+      if (name.trim().length < 2) {
+        toast.error("Please enter your name.");
+        return;
+      }
+      if (!email.trim() && !phone.trim()) {
+        toast.error("Please enter an email address or a phone number so we can reach you.");
+        return;
+      }
+      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         toast.error("Please enter a valid email address.");
+        return;
+      }
+      const phoneDigits = phone.replace(/\D/g, "");
+      if (phone.trim() && (!/^\+?[0-9\s\-()]+$/.test(phone.trim()) || phoneDigits.length < 7 || phoneDigits.length > 15)) {
+        toast.error("Please enter a valid phone number.");
         return;
       }
     }
@@ -194,8 +211,8 @@ export function SupportWidget() {
       const res = await submitSupportTicket({
         category: finalCategory,
         message: trimmedMsg,
-        name: name.trim() || null,
-        email: email.trim() || null,
+        // Signed in: the server names the account. Signed out: the details typed here.
+        ...(currentUser ? {} : { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null }),
         pageUrl: pathname,
         userAgent,
         honeypot: honeypot || null,
@@ -371,38 +388,71 @@ export function SupportWidget() {
                 />
               </div>
 
-              {/* Name & Email (optional but encouraged) */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="support-name" className="text-xs font-semibold text-ink">
-                    Your Name <span className="text-helper font-normal">(optional)</span>
-                  </Label>
-                  <Input
-                    id="support-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Dr. Full Name"
-                    maxLength={100}
-                    disabled={isSubmitting || isDemo}
-                    className="text-sm"
-                  />
+              {currentUser ? (
+                // Signed in: the report is sent as this account; nothing to type.
+                <div className="flex items-start gap-2.5 rounded-lg border border-line-soft bg-mist p-3 text-xs">
+                  <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-forest" />
+                  <div>
+                    <p className="font-semibold text-ink">Sending as {currentUser.name}</p>
+                    <p className="text-helper">
+                      {[currentUser.role ? currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1) : null, currentUser.departmentName].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="mt-1 text-helper">Your name and account email are attached so the team can reply to you.</p>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="support-email" className="text-xs font-semibold text-ink">
-                    Email for Reply <span className="text-helper font-normal">(optional)</span>
-                  </Label>
-                  <Input
-                    id="support-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    maxLength={254}
-                    disabled={isSubmitting || isDemo}
-                    className="text-sm"
-                  />
+              ) : (
+                // Signed out (for example, cannot log in): who is reporting and how to reach them.
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="support-name" className="text-xs font-semibold text-ink">
+                      Your name <span className="text-status-foreground">*</span>
+                    </Label>
+                    <Input
+                      id="support-name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Dr. Full Name"
+                      maxLength={100}
+                      autoComplete="name"
+                      required
+                      disabled={isSubmitting || isDemo}
+                      className="text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="support-email" className="text-xs font-semibold text-ink">Email</Label>
+                      <Input
+                        id="support-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        maxLength={254}
+                        autoComplete="email"
+                        disabled={isSubmitting || isDemo}
+                        className="text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="support-phone" className="text-xs font-semibold text-ink">Phone</Label>
+                      <Input
+                        id="support-phone"
+                        type="tel"
+                        inputMode="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        maxLength={30}
+                        autoComplete="tel"
+                        disabled={isSubmitting || isDemo}
+                        className="text-sm"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-helper">Give an email or a phone number (at least one) so we can reach you.</p>
                 </div>
-              </div>
+              )}
 
               {/* Hidden honeypot field for bot protection */}
               <input

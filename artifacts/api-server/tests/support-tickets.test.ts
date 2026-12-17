@@ -7,6 +7,8 @@ import { supportTicketsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
+// A signed-out reporter must give a name and an email or phone number.
+const reporter = { name: "Dr. Synthetic Reporter", email: "reporter@example.test" };
 let admin: { id: number; email: string; role: string; departmentId: number; token: string };
 
 before(async () => {
@@ -155,6 +157,7 @@ test("signed-in submit sets user_id, invalid token works as anonymous", async ()
 
   // Login issue category succeeds as anonymous even with malformed token
   const invalidTokenRes = await request(runtime.base, "/support/tickets", fakeTokenAccount, "POST", {
+    ...reporter,
     category: "login_issue",
     message: "Cannot log in with my credentials.",
   });
@@ -175,6 +178,7 @@ test("ticket is saved even when the mailer throws or fails", async () => {
   simulateFailure.enabled = true;
   try {
     const res = await request(runtime.base, "/support/tickets", undefined, "POST", {
+      ...reporter,
       category: "login_issue",
       message: "Testing resilience when outgoing email provider is unavailable.",
     });
@@ -207,6 +211,7 @@ test("HTML characters in user input are escaped in outgoing email", async () => 
   const res = await request(runtime.base, "/support/tickets", undefined, "POST", {
     category: "login_issue",
     name: "Dr. <script>alert(1)</script>",
+    email: "reporter@example.test",
     message: "Danger <img src=x onerror=alert('xss')> & <tag>",
     pageUrl: "/login?a=<b>test</b>",
   });
@@ -228,6 +233,7 @@ test("rate limit returns 429 after per-IP cap is reached", async () => {
   // Send 5 tickets (the max allowed per IP)
   for (let i = 0; i < 5; i++) {
     const res = await request(runtime.base, "/support/tickets", undefined, "POST", {
+      ...reporter,
       category: "login_issue",
       message: `Rate limit test message number ${i + 1} with sufficient length.`,
     }, extraHeaders);
@@ -236,6 +242,7 @@ test("rate limit returns 429 after per-IP cap is reached", async () => {
 
   // 6th ticket must be rate limited
   const blocked = await request(runtime.base, "/support/tickets", undefined, "POST", {
+    ...reporter,
     category: "login_issue",
     message: "This 6th attempt should be blocked by the IP rate limiter.",
   }, extraHeaders);
@@ -305,4 +312,66 @@ test("admin-only access: AGENTS.md §11 evidence standard (401, 403, 200, 404)",
     status: "resolved",
   });
   assert.equal(nonexistentPatch.status, 404, "Admin PATCH non-existent ticket must return 404");
+});
+
+test("signed-out reports need a name and an email or phone number", async () => {
+  const headers = { "X-Forwarded-For": "198.51.100.21" };
+  const message = "I cannot sign in with my registration number since yesterday.";
+  const noName = await request(runtime.base, "/support/tickets", undefined, "POST", { category: "login_issue", message, email: "a@example.test" }, headers);
+  assert.equal(noName.status, 400);
+  assert.match(noName.body.message, /your name/i);
+  const noContact = await request(runtime.base, "/support/tickets", undefined, "POST", { category: "login_issue", message, name: "Dr. No Contact" }, headers);
+  assert.equal(noContact.status, 400);
+  assert.match(noContact.body.message, /email address or a phone number/i);
+  const badPhone = await request(runtime.base, "/support/tickets", undefined, "POST", { category: "login_issue", message, name: "Dr. Bad Phone", phone: "call me" }, headers);
+  assert.equal(badPhone.status, 400);
+  assert.match(badPhone.body.message, /valid phone/i);
+
+  const sentBefore = sentEmails.length;
+  const phoneOnly = await request(runtime.base, "/support/tickets", undefined, "POST", { category: "login_issue", message, name: "Dr. Phone Only", phone: "+91 98765 43210" }, headers);
+  assert.equal(phoneOnly.status, 200);
+  const [stored] = await db.select().from(supportTicketsTable).where(eq(supportTicketsTable.referenceCode, phoneOnly.body.referenceCode));
+  assert.equal(stored.name, "Dr. Phone Only");
+  assert.equal(stored.phone, "+91 98765 43210");
+  assert.equal(stored.email, null);
+  assert.equal(stored.userId, null);
+  await new Promise((r) => setTimeout(r, 100));
+  const sent = sentEmails.slice(sentBefore).find((item) => item.subject.includes(phoneOnly.body.referenceCode));
+  assert.ok(sent);
+  assert.match(sent.text, /Reported by: Dr\. Phone Only/);
+  assert.match(sent.text, /Phone: \+91 98765 43210/);
+  assert.match(sent.text, /not verified/);
+});
+
+test("signed-in reports are sent as the account, whatever name is typed", async () => {
+  const headers = { "X-Forwarded-For": "198.51.100.22" };
+  const [account] = await db.select({ fullName: usersTable.fullName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, a.student0.id));
+  const sentBefore = sentEmails.length;
+  const res = await request(runtime.base, "/support/tickets", a.student0, "POST", {
+    category: "bug",
+    message: "The save button on the case form does nothing on my phone.",
+    name: "Someone Else",
+    email: "someone-else@example.test",
+    phone: "+91 90000 00000",
+  }, headers);
+  assert.equal(res.status, 200);
+  const [stored] = await db.select().from(supportTicketsTable).where(eq(supportTicketsTable.referenceCode, res.body.referenceCode));
+  assert.equal(stored.userId, a.student0.id);
+  assert.equal(stored.name, null, "typed name is not kept for a signed-in report");
+  assert.equal(stored.email, null);
+  assert.equal(stored.phone, null);
+
+  await new Promise((r) => setTimeout(r, 100));
+  const sent = sentEmails.slice(sentBefore).find((item) => item.subject.includes(res.body.referenceCode)) as (typeof sentEmails)[number] & { reply_to?: string };
+  assert.ok(sent);
+  assert.ok(sent.text.includes(`Reported by: ${account.fullName}`));
+  assert.ok(sent.text.includes(`Email: ${account.email}`));
+  assert.doesNotMatch(sent.text, /Someone Else|Anonymous/);
+  assert.match(sent.text, /User: Signed-in student/);
+  assert.equal(sent.reply_to, account.email);
+
+  const list = await request(runtime.base, "/superadmin/support/tickets", admin, "GET");
+  const row = list.body.tickets.find((item: { referenceCode: string }) => item.referenceCode === res.body.referenceCode);
+  assert.equal(row.userFullName, account.fullName);
+  assert.equal(row.userEmail, account.email);
 });

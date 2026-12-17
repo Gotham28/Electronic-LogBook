@@ -7,6 +7,8 @@ export const supportTicketsTable = pgTable("support_tickets", {
   referenceCode: text("reference_code").notNull().unique(),
   name: text("name"),
   email: text("email"),
+  // Signed-out reporters only; signed-in reports take the name and email from the account.
+  phone: text("phone"),
   category: text("category").notNull(),
   message: text("message").notNull(),
   pageUrl: text("page_url"),

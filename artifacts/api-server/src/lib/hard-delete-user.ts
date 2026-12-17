@@ -212,7 +212,8 @@ export async function hardDeleteUserCascade(tx: any, targetUserId: number, role:
   const _payments = await tx.delete(paymentsTable).where(eq(paymentsTable.userId, targetUserId)).returning({ id: paymentsTable.id });
   deletedCounts.payments = _payments.length;
 
-  await tx.update(supportTicketsTable).set({ userId: null }).where(eq(supportTicketsTable.userId, targetUserId));
+  // Unlink the account and drop any typed name or contact, so a deleted user is not named on old reports.
+  await tx.update(supportTicketsTable).set({ userId: null, name: null, email: null, phone: null }).where(eq(supportTicketsTable.userId, targetUserId));
 
   const _users = await tx.delete(usersTable).where(eq(usersTable.id, targetUserId)).returning({ id: usersTable.id });
   deletedCounts.users = _users.length;
