@@ -56,6 +56,32 @@ export const postingReportSchema = z
   })
   .strict();
 export type PostingReport = z.infer<typeof postingReportSchema>;
+export const portfolioCategories = [
+  "Clinical Cases",
+  "Posters & Paper Presentation",
+  "Achievements",
+  "Certificates",
+  "Mini-CEX Rating Forms",
+] as const;
+export type PortfolioCategory = (typeof portfolioCategories)[number];
+export const TRAINING_ATTACHMENT_MAX_COUNT = 10;
+export const TRAINING_ATTACHMENT_MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const TRAINING_ATTACHMENT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const trainingAttachmentContentTypes = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type TrainingAttachmentContentType = (typeof trainingAttachmentContentTypes)[number];
+export type TrainingAttachment = {
+  id: string;
+  fileName: string;
+  contentType: TrainingAttachmentContentType;
+  byteSize: number;
+  caption: string | null;
+  createdAt: string;
+};
 export type Register = {
   id: string;
   title: string;
@@ -63,6 +89,7 @@ export type Register = {
   fields: BookField[];
   staff?: boolean;
   photo?: boolean;
+  attachments?: boolean;
   posting?: boolean;
   dateLabel?: string;
 };
@@ -238,9 +265,15 @@ export const bookRegisters: Register[] = [
   register(
     "portfolio",
     "Portfolio",
-    [field("topic", "Achievement, prize or presentation"), field("details", "Details", "textarea")],
+    [
+      select("category", "Portfolio heading", [...portfolioCategories]),
+      field("topic", "Title / topic"),
+      field("subtitle", "Event, venue, journal or assessor", "text", true),
+      field("diagnosis", "Diagnosis, award or rating", "text", true),
+      field("details", "Summary / details", "textarea"),
+    ],
     "Guide",
-    { photo: true },
+    { photo: true, attachments: true },
   ),
 ];
 export const bookById = (id: string) => bookRegisters.find((section) => section.id === id);
@@ -317,6 +350,7 @@ export type BookEntry = Pick<BookInput, "section" | "date" | "values" | "posting
   note: string | null;
   revision: number;
   hasPhoto: boolean;
+  attachmentCount?: number;
 };
 export type BookPerson = { id: number; name: string; role: string; mentorId?: number | null };
 export type BookSummary = {

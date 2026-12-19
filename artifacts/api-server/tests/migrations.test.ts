@@ -82,7 +82,7 @@ test("fresh installation and rerunning migrations are safe and checksum-tracked"
   try {
     await applyMigrations(migrationConnection(database));
     await applyMigrations(migrationConnection(database));
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 64);
     assert.equal((await database.query("SELECT to_regclass('push_subscriptions') AS table_name")).rows[0].table_name, "push_subscriptions");
     const pushEndpointIndex = await database.query<{ indexdef: string }>(
       "SELECT indexdef FROM pg_indexes WHERE tablename = 'push_subscriptions' AND indexname = 'push_subscriptions_endpoint_uidx'",
@@ -182,7 +182,7 @@ test("0047 upgrades the target college display name while leaving other colleges
     const targetBefore = beforeTarget.rows[0];
     assert.equal(targetBefore.name, "Kannur Medical College");
     assert.equal(targetBefore.accepting_registrations, true);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 61);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 62);
 
     const deptBefore = (await database.query<{ id: number; college_id: number }>(
       "INSERT INTO departments (name, code, college_id) VALUES ('Pediatrics', 'PED-0047', $1) RETURNING id, college_id",
@@ -233,7 +233,7 @@ test("0047 upgrades the target college display name while leaving other colleges
       [migration47],
     );
     assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }]);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 64);
   } finally {
     await database.close();
   }
@@ -276,7 +276,7 @@ test("0047 is a no-op when the target college is already renamed, custom-named, 
         [migration47],
       );
       assert.deepEqual(ledgerRows.rows, [{ name: migration47, checksum: expectedChecksum }], testCase.label);
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63, testCase.label);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 64, testCase.label);
     } finally {
       await database.close();
     }
@@ -408,7 +408,7 @@ test("historical 0039 checksum allows pending 0040 without rewriting history and
     const before = (await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0];
     await applyMigrations(connection);
     await applyMigrations(connection);
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 64);
     assert.equal((await database.query<{name:string}>("SELECT to_regclass('completion_policy_versions') AS name")).rows[0].name, "completion_policy_versions");
     assert.deepEqual((await database.query("SELECT * FROM elogbook_migrations WHERE name = $1", [migration39])).rows[0], before);
     await database.query("UPDATE elogbook_migrations SET checksum = 'unknown' WHERE name = $1", [migration39]);
@@ -563,7 +563,7 @@ test("migration 0044 repairs and activates pre-existing pg-1yr rows and deactiva
         },
       });
 
-      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 62, testCase.name);
+      assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63, testCase.name);
 
       const activePlans = await database.query<{
         code: string;
@@ -973,7 +973,7 @@ test("migration 0051 updates only Kannur real Forensic Medicine config & posting
     await applyMigrations(connection);
     await applyMigrations(connection);
 
-    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 63);
+    assert.equal((await database.query("SELECT * FROM elogbook_migrations")).rows.length, 64);
     const { rows: [forensicConfig] } = await database.query<{
       academic_logbook_profile: string | null;
       required_cases: number | null;
@@ -1137,6 +1137,72 @@ test("0064 adds a nullable phone to support tickets, keeps existing tickets, and
     await database.exec(await readFile(new URL("../../../lib/db/migrations/0064_support_ticket_phone.sql", import.meta.url), "utf8"));
     const kept = await database.query<{ phone: string | null }>("SELECT phone FROM support_tickets WHERE reference_code = 'SUP-OLD001'");
     assert.deepEqual(kept.rows, [{ phone: null }]);
+  } finally {
+    await database.close();
+  }
+});
+
+test("0065 creates training_attachments, enforces type/size checks, and queues cleanup on delete", async () => {
+  const database = new PGlite();
+  try {
+    await applyMigrations(migrationConnection(database));
+    assert.equal((await database.query("SELECT to_regclass('training_attachments') AS table_name")).rows[0].table_name, "training_attachments");
+    assert.equal((await database.query("SELECT to_regclass('training_attachment_cleanup') AS table_name")).rows[0].table_name, "training_attachment_cleanup");
+    const { rows: [college] } = await database.query<{ id: number }>("SELECT id FROM colleges LIMIT 1");
+    const { rows: [dept] } = await database.query<{ id: number }>(
+      "INSERT INTO departments (name, code, college_id) VALUES ('Test Dept', 'TEST-0065', $1) RETURNING id",
+      [college.id],
+    );
+    const { rows: [hod] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test HOD', 'hod0065@example.test', 'hod', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [studentUser] } = await database.query<{ id: number }>(
+      "INSERT INTO users (full_name, email, role, status, department_id) VALUES ('Test Student', 'student0065@example.test', 'student', 'approved', $1) RETURNING id",
+      [dept.id],
+    );
+    const { rows: [student] } = await database.query<{ id: number }>(
+      "INSERT INTO students (user_id, batch, registration_number, date_of_joining, kuhs_id, specialty) VALUES ($1, '2026', 'REG-0065', '2026-01-01', 'KUHS-0065', 'Test Dept') RETURNING id",
+      [studentUser.id],
+    );
+    const { rows: [entry] } = await database.query<{ id: number }>(
+      "INSERT INTO training_entries (department_id, student_id, reviewer_id, section, entry_date, fields, status) VALUES ($1, $2, $3, 'portfolio', '2026-01-10', '{\"category\":\"Certificates\",\"topic\":\"Test\",\"details\":\"Test\"}'::jsonb, 'pending') RETURNING id",
+      [dept.id, student.id, hod.id],
+    );
+    const validId = "11111111-1111-4111-8111-111111111111";
+    const pdfId = "22222222-2222-4222-8222-222222222222";
+    await database.query(
+      "INSERT INTO training_attachments (id, entry_id, file_name, content_type, byte_size, caption) VALUES ($1, $2, 'img.png', 'image/png', 1024, 'Synthetic')",
+      [validId, entry.id],
+    );
+    await database.query(
+      "INSERT INTO training_attachments (id, entry_id, file_name, content_type, byte_size) VALUES ($1, $2, 'doc.pdf', 'application/pdf', 9000000)",
+      [pdfId, entry.id],
+    );
+    await assert.rejects(
+      database.query(
+        "INSERT INTO training_attachments (id, entry_id, file_name, content_type, byte_size) VALUES ('33333333-3333-4333-8333-333333333333', $1, 'bad.html', 'text/html', 100)",
+        [entry.id],
+      ),
+      (error: any) => error?.code === "23514",
+    );
+    await assert.rejects(
+      database.query(
+        "INSERT INTO training_attachments (id, entry_id, file_name, content_type, byte_size) VALUES ('44444444-4444-4444-8444-444444444444', $1, 'big.webp', 'image/webp', 6000000)",
+        [entry.id],
+      ),
+      (error: any) => error?.code === "23514",
+    );
+    await database.query("DELETE FROM training_attachments WHERE id = $1", [validId]);
+    assert.equal(
+      (await database.query("SELECT id FROM training_attachment_cleanup WHERE id = $1", [validId])).rows.length,
+      1,
+    );
+    await database.query("DELETE FROM training_entries WHERE id = $1", [entry.id]);
+    assert.equal(
+      (await database.query("SELECT id FROM training_attachment_cleanup WHERE id = $1", [pdfId])).rows.length,
+      1,
+    );
   } finally {
     await database.close();
   }

@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { startNameChangeEmailDispatcher } from "./lib/name-change-email-dispatcher.js";
 import { startPostingAttachmentCleanup } from "./lib/posting-attachment-storage.js";
+import { startTrainingAttachmentCleanup } from "./lib/training-attachment-storage.js";
 
 // A missing value is visible at startup, while the app remains available. Email routes also
 // surface per-message acceptance failures to the actor who initiated the action.
@@ -33,17 +34,23 @@ const server = app.listen(port, "0.0.0.0", (err?: Error) => {
   logger.info({ port }, "Server listening");
   stopNameChangeEmailDispatcher = startNameChangeEmailDispatcher();
   stopPostingAttachmentCleanup = startPostingAttachmentCleanup();
+  stopTrainingAttachmentCleanup = startTrainingAttachmentCleanup();
 });
 
 let stopNameChangeEmailDispatcher: (() => Promise<void>) | undefined;
 let stopPostingAttachmentCleanup: (() => Promise<void>) | undefined;
+let stopTrainingAttachmentCleanup: (() => Promise<void>) | undefined;
 let shuttingDown = false;
 
 async function shutdown(signal: NodeJS.Signals) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "Server shutting down");
-  await Promise.all([stopNameChangeEmailDispatcher?.(), stopPostingAttachmentCleanup?.()]);
+  await Promise.all([
+    stopNameChangeEmailDispatcher?.(),
+    stopPostingAttachmentCleanup?.(),
+    stopTrainingAttachmentCleanup?.(),
+  ]);
   server.close((error) => {
     if (error) {
       logger.error({ status: 500 }, "Server shutdown failed");

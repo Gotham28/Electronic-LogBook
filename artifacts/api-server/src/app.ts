@@ -69,6 +69,7 @@ const CERTIFICATE_FILE_UPLOAD = /^\/api\/students?\/[^/]+\/certifications\/[^/]+
 const CASE_LOG_PHOTO_UPLOAD = /^\/api\/students?\/[^/]+\/case-logs\/[^/]+\/file$/;
 const CONFERENCE_FILE_UPLOAD = /^\/api\/students?\/[^/]+\/conference-logs\/[^/]+\/file$/;
 const POSTING_ATTACHMENT_UPLOAD = /^\/api\/students?\/[^/]+\/postings\/[^/]+\/attachments\/?$/;
+const TRAINING_ATTACHMENT_UPLOAD = /^\/api\/training-book\/entries\/[^/]+\/attachments\/?$/;
 const VOICE_LOG_EXTRACT = /^\/api\/students\/[^/]+\/voice-log\/extract$/;
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -79,7 +80,8 @@ app.use((req, res, next) => {
     const isConferenceFileUpload = req.method === "PUT" && CONFERENCE_FILE_UPLOAD.test(req.path);
     const isVoiceLogExtract = req.method === "POST" && VOICE_LOG_EXTRACT.test(req.path);
     const isPostingAttachmentUpload = req.method === "POST" && POSTING_ATTACHMENT_UPLOAD.test(req.path);
-    if (!isCertificateFileUpload && !isCaseLogPhotoUpload && !isConferenceFileUpload && !isVoiceLogExtract && !isPostingAttachmentUpload && !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
+    const isTrainingAttachmentUpload = req.method === "POST" && TRAINING_ATTACHMENT_UPLOAD.test(req.path);
+    if (!isCertificateFileUpload && !isCaseLogPhotoUpload && !isConferenceFileUpload && !isVoiceLogExtract && !isPostingAttachmentUpload && !isTrainingAttachmentUpload && !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) {
       res.status(415).json({ message: "Use application/json" }); return;
     }
     const origin = req.headers.origin;

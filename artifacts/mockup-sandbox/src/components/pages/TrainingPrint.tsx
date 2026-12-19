@@ -1,22 +1,42 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { bookDays, bookRegisters, type BookEntry, type BookSummary, type Register } from "@workspace/api-zod";
-import { apiGet } from "@/lib/apiClient";
+import {
+  bookDays,
+  bookRegisters,
+  portfolioCategories,
+  type BookEntry,
+  type BookSummary,
+  type Register,
+  type TrainingAttachment,
+} from "@workspace/api-zod";
+import { apiGet, apiGetBlob } from "@/lib/apiClient";
+
+type PrintAttachment = TrainingAttachment & { imageUrl?: string };
+const formatPrintBytes = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 function RegisterPage({
   section,
   rows,
   images,
+  attachments,
   number,
   all,
 }: {
   section: Register;
   rows: BookEntry[];
   images: Record<number, string>;
+  attachments: Record<number, PrintAttachment[]>;
   number: number;
   all: BookEntry[];
 }) {
-  const groups = section.id === "attendance" || section.id === "reflection" ? ["1", "2", "3"] : [""];
+  const isPortfolio = section.id === "portfolio";
+  const groups =
+    section.id === "attendance" || section.id === "reflection"
+      ? ["1", "2", "3"]
+      : isPortfolio
+        ? [...portfolioCategories, "__earlier__"]
+        : [""];
   const wide = section.fields.length > 4 || section.photo;
   return (
     <section id={"reg-" + section.id}>
@@ -25,11 +45,21 @@ function RegisterPage({
         {section.title}
       </h2>
       {section.id === "appraisal" && <p>1–3 Not satisfactory · 4–6 Satisfactory · 7–9 More than satisfactory</p>}
-      {groups.map((year) => {
-        const entries = rows.filter((r) => !year || r.values.year === year);
+      {groups.map((group) => {
+        const entries = rows.filter((r) => {
+          if (!group) return true;
+          if (isPortfolio) {
+            if (group === "__earlier__") {
+              return !portfolioCategories.includes(r.values.category as (typeof portfolioCategories)[number]);
+            }
+            return r.values.category === group;
+          }
+          return r.values.year === group;
+        });
+        if (isPortfolio && group === "__earlier__" && entries.length === 0) return null;
         return (
-          <div key={year}>
-            {year && <h3>Year {year}</h3>}
+          <div key={group}>
+            {group && <h3>{isPortfolio ? (group === "__earlier__" ? "Earlier entries" : group) : `Year ${group}`}</h3>}
             <table>
               <thead>
                 <tr>
@@ -63,13 +93,27 @@ function RegisterPage({
                           )}
                           {section.fields.map(
                             (f) =>
-                              row.values[f.key] && (
+                              row.values[f.key] &&
+                              !(isPortfolio && f.key === "category") && (
                                 <p key={f.key}>
                                   <b>{f.label}</b> — {row.values[f.key]}
                                 </p>
                               ),
                           )}
                           {images[row.id] && <img src={images[row.id]} alt="Supporting evidence" />}
+                          {(attachments[row.id] ?? []).map((item) =>
+                            item.imageUrl ? (
+                              <figure key={item.id}>
+                                <img src={item.imageUrl} alt={item.caption ?? item.fileName} />
+                                {item.caption && <figcaption>{item.caption}</figcaption>}
+                              </figure>
+                            ) : (
+                              <p key={item.id}>
+                                <b>Attached PDF</b> — {item.fileName} ({formatPrintBytes(item.byteSize)})
+                                {item.caption ? ` · ${item.caption}` : ""}
+                              </p>
+                            ),
+                          )}
                           {section.id === "appraisal" && (
                             <p className="tb-sign">Assessee __________ Consultant __________ HOD __________</p>
                           )}
@@ -109,12 +153,15 @@ export function TrainingPrint({
 }) {
   const [, go] = useLocation();
   const [images, setImages] = useState<Record<number, string>>({});
+  const [attachments, setAttachments] = useState<Record<number, PrintAttachment[]>>({});
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
     let live = true;
+    const objectUrls: string[] = [];
     const load = async () => {
       const loaded: Record<number, string> = {};
+      const loadedAttachments: Record<number, PrintAttachment[]> = {};
       for (const row of rows.filter((r) => r.hasPhoto)) {
         if (!live) return;
         const { jpeg } = await apiGet<{ jpeg: string }>("/api/training-book/entries/" + row.id + "/image");
@@ -123,8 +170,29 @@ export function TrainingPrint({
         await img.decode();
         loaded[row.id] = jpeg;
       }
+      for (const row of rows.filter((r) => (r.attachmentCount ?? 0) > 0)) {
+        if (!live) return;
+        const list = await apiGet<TrainingAttachment[]>("/api/training-book/entries/" + row.id + "/attachments");
+        const resolved: PrintAttachment[] = [];
+        for (const item of list) {
+          if (!live) return;
+          if (item.contentType === "application/pdf") {
+            resolved.push(item);
+            continue;
+          }
+          const blob = await apiGetBlob("/api/training-book/entries/" + row.id + "/attachments/" + item.id);
+          const url = URL.createObjectURL(blob);
+          objectUrls.push(url);
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          resolved.push({ ...item, imageUrl: url });
+        }
+        loadedAttachments[row.id] = resolved;
+      }
       if (live) {
         setImages(loaded);
+        setAttachments(loadedAttachments);
         setReady(true);
       }
     };
@@ -133,6 +201,7 @@ export function TrainingPrint({
     });
     return () => {
       live = false;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [rows]);
   const course = rows.find((row) => row.section === "course");
@@ -146,7 +215,9 @@ export function TrainingPrint({
           Print / Save PDF
         </button>
         {!ready && (
-          <span role="status">{error ? "Image unavailable. Reload before printing." : "Preparing images…"}</span>
+          <span role="status">
+            {error ? "Attachment unavailable. Reload before printing." : "Preparing images and attachments…"}
+          </span>
         )}
       </nav>
       {ready && (
@@ -213,6 +284,7 @@ export function TrainingPrint({
               rows={ordered.filter((r) => r.section === s.id)}
               all={rows}
               images={images}
+              attachments={attachments}
             />
           ))}
           <section>

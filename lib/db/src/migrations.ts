@@ -49,6 +49,7 @@ export async function applyMigrations(connection: MigrationConnection, adoptExis
   files.push("0062_year_based_subscription_prices.sql");
   files.push("0063_training_registers.sql");
   files.push("0064_support_ticket_phone.sql");
+  files.push("0065_training_portfolio_attachments.sql");
   await connection.query("BEGIN");
   try {
     await connection.query("SELECT pg_advisory_xact_lock(hashtext('elogbook-schema-migrations'))");

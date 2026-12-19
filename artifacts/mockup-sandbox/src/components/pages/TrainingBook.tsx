@@ -1,19 +1,35 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { useLocation } from "wouter";
-import { BookOpen, ChevronRight, Plus, Printer } from "lucide-react";
+import {
+  BookOpen,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Paperclip,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
 import {
   bookById,
   bookDays,
   bookInput,
   bookRegisters,
+  portfolioCategories,
   reportCriteria,
   reportGrades,
+  trainingAttachmentContentTypes,
+  TRAINING_ATTACHMENT_MAX_COUNT,
+  TRAINING_ATTACHMENT_MAX_IMAGE_BYTES,
+  TRAINING_ATTACHMENT_MAX_PDF_BYTES,
   type BookEntry,
   type BookSummary,
   type Register,
   type PostingReport,
+  type TrainingAttachment,
 } from "@workspace/api-zod";
-import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/apiClient";
+import { ApiError, apiDelete, apiGet, apiGetBlob, apiPatch, apiPost, apiPostFile } from "@/lib/apiClient";
 import { getCurrentUser } from "@/lib/session";
 import { VoiceLogRecorder } from "@/components/VoiceLogRecorder";
 import { TrainingPrint } from "./TrainingPrint";
@@ -51,12 +67,268 @@ async function shrink(file: File) {
   }
 }
 
+type StagedFile = { key: string; file: File; caption: string };
+const allowedAttachmentTypes = new Set<string>(trainingAttachmentContentTypes);
+const formatBytes = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+function attachmentValidationError(file: File): string | null {
+  if (!allowedAttachmentTypes.has(file.type)) {
+    return `${file.name}: choose a PDF, JPEG, PNG or WebP file.`;
+  }
+  const limit = file.type === "application/pdf" ? TRAINING_ATTACHMENT_MAX_PDF_BYTES : TRAINING_ATTACHMENT_MAX_IMAGE_BYTES;
+  if (file.size === 0) return `${file.name}: file is empty.`;
+  if (file.size > limit) {
+    return `${file.name}: maximum size is ${file.type === "application/pdf" ? "10 MB" : "5 MB"}.`;
+  }
+  return null;
+}
+async function openAttachmentBlob(apiPath: string) {
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null;
+  try {
+    const blob = await apiGetBlob(apiPath);
+    const url = URL.createObjectURL(blob);
+    if (tab) tab.location.href = url;
+    else window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+}
+function uploadTrainingAttachment(entryId: number, file: File, caption: string) {
+  const trimmed = caption.trim();
+  return apiPostFile<TrainingAttachment>(
+    `${base}/entries/${entryId}/attachments`,
+    file,
+    trimmed ? { "X-File-Caption": encodeURIComponent(trimmed) } : undefined,
+  );
+}
+
+function AttachmentPanel({
+  entryId,
+  canEdit,
+  onCountChange,
+}: {
+  entryId: number;
+  canEdit: boolean;
+  onCountChange: (count: number) => void;
+}) {
+  const [items, setItems] = useState<TrainingAttachment[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [caption, setCaption] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const path = `${base}/entries/${entryId}/attachments`;
+
+  useEffect(() => {
+    let live = true;
+    apiGet<TrainingAttachment[]>(path)
+      .then((list) => {
+        if (live) {
+          setItems(list);
+          setLoaded(true);
+          onCountChange(list.length);
+        }
+      })
+      .catch((e) => {
+        if (live) {
+          setError(message(e));
+          setLoaded(true);
+        }
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(previews).forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [previews]);
+
+  const toggleImage = async (item: TrainingAttachment) => {
+    if (previews[item.id]) {
+      URL.revokeObjectURL(previews[item.id]);
+      setPreviews((old) => {
+        const next = { ...old };
+        delete next[item.id];
+        return next;
+      });
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await apiGetBlob(`${path}/${item.id}`);
+      const url = URL.createObjectURL(blob);
+      setPreviews((old) => ({ ...old, [item.id]: url }));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPdf = async (item: TrainingAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      await openAttachmentBlob(`${path}/${item.id}`);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (item: TrainingAttachment) => {
+    setBusy(true);
+    setError("");
+    try {
+      await apiDelete(`${path}/${item.id}`);
+      if (previews[item.id]) {
+        URL.revokeObjectURL(previews[item.id]);
+        setPreviews((old) => {
+          const next = { ...old };
+          delete next[item.id];
+          return next;
+        });
+      }
+      setItems((old) => {
+        const next = old.filter((entry) => entry.id !== item.id);
+        onCountChange(next.length);
+        return next;
+      });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addFile = async (file: File) => {
+    const invalid = attachmentValidationError(file);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const created = await uploadTrainingAttachment(entryId, file, caption);
+      setCaption("");
+      setItems((old) => {
+        const next = [...old, created];
+        onCountChange(next.length);
+        return next;
+      });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 space-y-3 rounded-xl border border-card-edge bg-mist/60 p-3 print:hidden">
+      {!loaded && <p className="text-sm text-helper">Loading attachments…</p>}
+      {loaded && items.length === 0 && !error && <p className="text-sm text-helper">No files attached yet.</p>}
+      {items.map((item) => {
+        const isPdf = item.contentType === "application/pdf";
+        return (
+          <div key={item.id} className="space-y-2 rounded-lg border border-card-edge bg-card p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {isPdf ? (
+                  <FileText size={16} className="shrink-0 text-forest" aria-hidden="true" />
+                ) : (
+                  <ImageIcon size={16} className="shrink-0 text-forest" aria-hidden="true" />
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{item.fileName}</p>
+                  <p className="text-xs text-helper">
+                    {formatBytes(item.byteSize)}
+                    {item.caption ? ` · ${item.caption}` : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {isPdf ? (
+                  <button type="button" className={subtle} disabled={busy} onClick={() => openPdf(item)}>
+                    <ExternalLink size={14} aria-hidden="true" />
+                    Open PDF
+                  </button>
+                ) : (
+                  <button type="button" className={subtle} disabled={busy} onClick={() => toggleImage(item)}>
+                    {previews[item.id] ? "Hide" : "View"}
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    className={subtle}
+                    disabled={busy}
+                    aria-label={`Remove ${item.fileName}`}
+                    onClick={() => remove(item)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            {previews[item.id] && (
+              <img src={previews[item.id]} className="max-h-72 rounded-lg" alt={item.caption ?? item.fileName} />
+            )}
+          </div>
+        );
+      })}
+      {canEdit && loaded && items.length < TRAINING_ATTACHMENT_MAX_COUNT && (
+        <div className="space-y-2 border-t border-card-edge pt-2">
+          <p className="text-xs text-helper">
+            Add images or PDFs ({items.length}/{TRAINING_ATTACHMENT_MAX_COUNT}). Keep patient names, IP numbers and
+            identifiable faces out of captions, images and PDFs.
+          </p>
+          <input
+            type="text"
+            className={fieldClass}
+            maxLength={240}
+            disabled={busy}
+            placeholder="Caption (optional, e.g., Poster PDF or Certificate)"
+            aria-label="Attachment caption"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+          />
+          <input
+            type="file"
+            className={fieldClass}
+            disabled={busy}
+            accept="application/pdf,image/jpeg,image/png,image/webp"
+            aria-label="Attach image or PDF"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void addFile(file);
+            }}
+          />
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function Editor({
   section,
   summary,
   rows,
   editing,
   reference,
+  initialCategory,
   done,
   cancel,
 }: {
@@ -65,15 +337,23 @@ function Editor({
   rows: BookEntry[];
   editing?: BookEntry;
   reference?: Reference;
+  initialCategory?: string;
   done: () => void;
   cancel: () => void;
 }) {
   const [date, setDate] = useState(editing?.date ?? today());
-  const [values, setValues] = useState<Record<string, string>>(editing?.values ?? {});
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    if (editing?.values) return editing.values;
+    if (section.id === "portfolio" && initialCategory) return { category: initialCategory };
+    return {};
+  });
   const [patient, setPatient] = useState(reference?.patientName ?? "");
   const [ip, setIp] = useState(reference?.ipNumber ?? "");
   const [posting, setPosting] = useState(editing?.postingId ?? 0);
   const [photo, setPhoto] = useState<string>();
+  const [staged, setStaged] = useState<StagedFile[]>([]);
+  const [savedId, setSavedId] = useState<number | undefined>(editing?.id);
+  const [savedRevision, setSavedRevision] = useState<number | undefined>(editing?.revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const reviewers = summary.staff.filter(
@@ -85,31 +365,62 @@ function Editor({
   const [person, setPerson] = useState(editing?.reviewerId ?? (people.length === 1 ? people[0].id : 0));
   const patientFields = ["cases", "procedures"].includes(section.id);
   const set = (k: string, v: string) => setValues((old) => ({ ...old, [k]: v }));
+  const entryAlreadyCreated = !editing && savedId !== undefined;
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const parsed = bookInput.safeParse({
-      section: section.id,
-      date,
-      values,
-      photo,
-      ...(section.staff ? { studentId: person } : { reviewerId: person }),
-      ...(patientFields ? { ipNumber: ip } : {}),
-      ...(section.id === "cases" ? { patientName: patient } : {}),
-      ...(section.id === "reflection" ? { postingId: posting } : {}),
-    });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0].message);
-      return;
-    }
     setBusy(true);
     setError("");
     try {
-      if (editing)
-        await apiPatch(base + "/entries/" + editing.id, parsed.data, {
-          headers: { "If-Match": String(editing.revision) },
+      let targetId = savedId;
+      if (!entryAlreadyCreated) {
+        const parsed = bookInput.safeParse({
+          section: section.id,
+          date,
+          values,
+          photo,
+          ...(section.staff ? { studentId: person } : { reviewerId: person }),
+          ...(patientFields ? { ipNumber: ip } : {}),
+          ...(section.id === "cases" ? { patientName: patient } : {}),
+          ...(section.id === "reflection" ? { postingId: posting } : {}),
         });
-      else await apiPost(base + "/entries", parsed.data);
+        if (!parsed.success) {
+          setError(parsed.error.issues[0].message);
+          setBusy(false);
+          return;
+        }
+        if (editing) {
+          await apiPatch(base + "/entries/" + editing.id, parsed.data, {
+            headers: { "If-Match": String(savedRevision ?? editing.revision) },
+          });
+          targetId = editing.id;
+          setSavedRevision((r) => (r ?? editing.revision) + 1);
+        } else {
+          const created = await apiPost<{ id: number }>(base + "/entries", parsed.data);
+          targetId = created.id;
+          setSavedId(created.id);
+        }
+      }
+      if (section.attachments && targetId && staged.length > 0) {
+        const remaining: StagedFile[] = [];
+        let firstError = "";
+        for (const item of staged) {
+          try {
+            await uploadTrainingAttachment(targetId, item.file, item.caption);
+          } catch (uploadErr) {
+            remaining.push(item);
+            if (!firstError) firstError = `${item.file.name}: ${message(uploadErr)}`;
+          }
+        }
+        setStaged(remaining);
+        if (remaining.length > 0) {
+          setError(
+            `Record saved, but ${remaining.length} file(s) failed to upload (${firstError}). Click retry or remove them.`,
+          );
+          setBusy(false);
+          return;
+        }
+      }
       done();
     } catch (e) {
       setError(message(e));
@@ -264,7 +575,7 @@ function Editor({
         })}
       </div>
       {section.id === "appraisal" && <p>Score each area from 1 to 9. Scores under 4 require remediation.</p>}
-      {section.photo && (
+      {section.photo && !section.attachments && (
         <label className="block">
           Attach photograph or artwork (optional, JPEG, PNG or WebP up to 8 MB)
           <input
@@ -290,13 +601,98 @@ function Editor({
           {photo && <img className="max-h-40" src={photo} alt="New attachment" />}
         </label>
       )}
+      {section.attachments && (
+        <div className="space-y-3 rounded-xl border border-card-edge bg-mist/50 p-4">
+          <div className="space-y-1">
+            <p className="font-semibold">Images &amp; PDFs (optional, up to {TRAINING_ATTACHMENT_MAX_COUNT} files)</p>
+            <p className="text-xs text-helper">
+              JPEG, PNG or WebP up to 5 MB each; PDF up to 10 MB each. Keep patient names, IP numbers and identifiable
+              faces out of descriptions, captions, images and PDFs.
+            </p>
+          </div>
+          <input
+            className={fieldClass}
+            type="file"
+            multiple
+            accept="application/pdf,image/jpeg,image/png,image/webp"
+            disabled={busy || staged.length >= TRAINING_ATTACHMENT_MAX_COUNT}
+            aria-label="Attach images or PDFs"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (!files.length) return;
+              const errors: string[] = [];
+              const accepted: StagedFile[] = [];
+              for (const file of files) {
+                if (staged.length + accepted.length >= TRAINING_ATTACHMENT_MAX_COUNT) {
+                  errors.push(`Maximum ${TRAINING_ATTACHMENT_MAX_COUNT} files per upload.`);
+                  break;
+                }
+                const err = attachmentValidationError(file);
+                if (err) errors.push(err);
+                else accepted.push({ key: `${Date.now()}-${Math.random()}`, file, caption: "" });
+              }
+              if (accepted.length) setStaged((old) => [...old, ...accepted]);
+              setError(errors.join(" "));
+            }}
+          />
+          {staged.length > 0 && (
+            <ul className="space-y-2">
+              {staged.map((item) => (
+                <li key={item.key} className="space-y-2 rounded-lg border border-card-edge bg-card p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-semibold">
+                      {item.file.name} · {formatBytes(item.file.size)}
+                    </span>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-card-edge px-2 text-sm text-forest"
+                      disabled={busy}
+                      onClick={() => setStaged((old) => old.filter((s) => s.key !== item.key))}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      Remove
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    className={fieldClass}
+                    maxLength={240}
+                    disabled={busy}
+                    placeholder="Caption (optional)"
+                    aria-label={`Caption for ${item.file.name}`}
+                    value={item.caption}
+                    onChange={(e) =>
+                      setStaged((old) =>
+                        old.map((s) => (s.key === item.key ? { ...s, caption: e.target.value } : s)),
+                      )
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+          {editing && (
+            <div className="space-y-1 border-t border-card-edge pt-2">
+              <p className="text-sm font-semibold">Existing attachments</p>
+              <AttachmentPanel entryId={editing.id} canEdit onCountChange={() => {}} />
+            </div>
+          )}
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
         <button className={primary} disabled={busy || !person}>
-          {busy ? "Please wait…" : section.staff ? "Save assessment" : "Submit for verification"}
+          {busy
+            ? "Please wait…"
+            : entryAlreadyCreated
+              ? "Retry file uploads"
+              : section.staff
+                ? "Save assessment"
+                : "Submit for verification"}
         </button>
-        <button type="button" className={subtle} onClick={cancel}>
-          Cancel
+        <button type="button" className={subtle} onClick={entryAlreadyCreated ? done : cancel}>
+          {entryAlreadyCreated ? "Finish without failed files" : "Cancel"}
         </button>
       </div>
     </form>
@@ -427,10 +823,14 @@ function Entry({
   const [ref, setRef] = useState<Reference>();
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState("");
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [attachmentCount, setAttachmentCount] = useState(row.attachmentCount ?? 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const path = base + "/entries/" + row.id;
   const privateFields = ["cases", "procedures"].includes(row.section);
+  const canEditAttachments = Boolean(section.attachments && student && row.status !== "verified");
+  const showAttachmentsButton = Boolean(section.attachments && (attachmentCount > 0 || canEditAttachments));
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -451,7 +851,14 @@ function Entry({
     <article className={card + " space-y-3 break-words"}>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="font-bold">{student ? section.title : row.resident + " · " + section.title}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-bold">{student ? section.title : row.resident + " · " + section.title}</h3>
+            {section.id === "portfolio" && row.values.category && (
+              <span className="rounded-full border border-card-edge bg-mist px-2.5 py-0.5 text-xs font-semibold text-forest">
+                {row.values.category}
+              </span>
+            )}
+          </div>
           <p className="text-sm text-helper">
             {row.date}
             {section.posting ? " · " + bookDays(row.date, row.values.end) + " days" : ""}
@@ -501,6 +908,20 @@ function Entry({
             {photo ? "Hide" : "View"} image
           </button>
         )}
+        {showAttachmentsButton && (
+          <button
+            className={subtle}
+            disabled={busy}
+            onClick={() => setFilesOpen((open) => !open)}
+          >
+            <Paperclip size={15} aria-hidden="true" />
+            {filesOpen
+              ? "Hide attachments"
+              : attachmentCount > 0
+                ? `Attachments (${attachmentCount})`
+                : "Attach files"}
+          </button>
+        )}
         {student && !section.staff && row.status !== "verified" && (
           <button
             className={subtle}
@@ -519,6 +940,13 @@ function Entry({
         </p>
       )}
       {photo && <img src={photo} className="max-h-64" alt="Attached evidence" />}
+      {filesOpen && (
+        <AttachmentPanel
+          entryId={row.id}
+          canEdit={canEditAttachments}
+          onCountChange={setAttachmentCount}
+        />
+      )}
       {!student && row.status === "pending" && (
         <div className="space-y-2">
           <input
@@ -579,6 +1007,7 @@ export default function TrainingBook({
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  const [portfolioHeading, setPortfolioHeading] = useState("");
   const [counts, setCounts] = useState<Array<{ section: string; status: string; total: number }>>([]);
   const [postings, setPostings] = useState<BookEntry[]>([]);
   const [more, setMore] = useState(false);
@@ -703,6 +1132,7 @@ export default function TrainingBook({
           rows={postings}
           editing={editor.row}
           reference={editor.reference}
+          initialCategory={section.id === "portfolio" ? portfolioHeading || undefined : undefined}
           cancel={close}
           done={() => {
             close();
@@ -711,6 +1141,29 @@ export default function TrainingBook({
         />
       ) : (
         <>
+          {section?.id === "portfolio" && (
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Portfolio headings">
+              {["", ...portfolioCategories].map((heading) => {
+                const active = portfolioHeading === heading;
+                const headingCount = heading
+                  ? rows.filter((r) => r.values.category === heading).length
+                  : rows.length;
+                return (
+                  <button
+                    key={heading || "all"}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={active ? primary : subtle}
+                    onClick={() => setPortfolioHeading(heading)}
+                  >
+                    {heading || "All headings"}
+                    {headingCount > 0 ? ` (${headingCount})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {!section && (
             <>
               <div className="rounded-2xl bg-forest p-5 text-white">
@@ -785,20 +1238,76 @@ export default function TrainingBook({
               <option value="returned">Returned</option>
             </select>
           </div>
-          {!rows.length && <p className={card}>No matching records.</p>}
-          {rows.map((row) => (
-            <Entry
-              key={row.id}
-              row={row}
-              student={student}
-              refresh={refresh}
-              posting={row.postingId ? postings.find((p) => p.id === row.postingId) : undefined}
-              edit={(reference) => {
-                setEditor({ row, reference });
-                document.querySelector(".training-book")?.scrollIntoView();
-              }}
-            />
-          ))}
+          {section?.id === "portfolio" ? (
+            (() => {
+              const visible = portfolioHeading
+                ? rows.filter((r) => r.values.category === portfolioHeading)
+                : rows;
+              if (!visible.length) return <p className={card}>No matching records.</p>;
+              if (portfolioHeading) {
+                return visible.map((row) => (
+                  <Entry
+                    key={row.id}
+                    row={row}
+                    student={student}
+                    refresh={refresh}
+                    posting={row.postingId ? postings.find((p) => p.id === row.postingId) : undefined}
+                    edit={(reference) => {
+                      setEditor({ row, reference });
+                      document.querySelector(".training-book")?.scrollIntoView();
+                    }}
+                  />
+                ));
+              }
+              const groups = [
+                ...portfolioCategories.map((heading) => ({
+                  heading,
+                  items: visible.filter((r) => r.values.category === heading),
+                })),
+                {
+                  heading: "Earlier entries",
+                  items: visible.filter(
+                    (r) => !portfolioCategories.includes(r.values.category as (typeof portfolioCategories)[number]),
+                  ),
+                },
+              ].filter((group) => group.items.length > 0);
+              return groups.map((group) => (
+                <section key={group.heading} className="space-y-3">
+                  <h2 className="text-lg font-bold text-forest">{group.heading}</h2>
+                  {group.items.map((row) => (
+                    <Entry
+                      key={row.id}
+                      row={row}
+                      student={student}
+                      refresh={refresh}
+                      posting={row.postingId ? postings.find((p) => p.id === row.postingId) : undefined}
+                      edit={(reference) => {
+                        setEditor({ row, reference });
+                        document.querySelector(".training-book")?.scrollIntoView();
+                      }}
+                    />
+                  ))}
+                </section>
+              ));
+            })()
+          ) : (
+            <>
+              {!rows.length && <p className={card}>No matching records.</p>}
+              {rows.map((row) => (
+                <Entry
+                  key={row.id}
+                  row={row}
+                  student={student}
+                  refresh={refresh}
+                  posting={row.postingId ? postings.find((p) => p.id === row.postingId) : undefined}
+                  edit={(reference) => {
+                    setEditor({ row, reference });
+                    document.querySelector(".training-book")?.scrollIntoView();
+                  }}
+                />
+              ))}
+            </>
+          )}
           {more && (
             <button className={subtle} disabled={fetching} onClick={loadMore}>
               Show more
