@@ -12,16 +12,69 @@ import {
   usersTable,
 } from "./database.js";
 import { prepareTrainingBook, trainingBookBound } from "../src/lib/training-book.js";
-import { bookRegisters, bookInput } from "@workspace/api-zod";
+import { setFileStorageForTests, type FileStorage } from "../src/lib/file-storage.js";
+import { cleanUpTrainingAttachments, trainingAttachmentKey } from "../src/lib/training-attachment-storage.js";
+import { bookRegisters, bookInput, portfolioCategories } from "@workspace/api-zod";
+
+const objects = new Map<string, { bytes: Buffer; contentType: string }>();
+const storage: FileStorage = {
+  async put(key, bytes, contentType) {
+    objects.set(key, { bytes, contentType });
+  },
+  async get(key) {
+    return objects.get(key) ?? null;
+  },
+  async delete(key) {
+    objects.delete(key);
+  },
+};
+const pdfBytes = Buffer.from("%PDF-1.4\n%%EOF\n");
+const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+const webpBytes = Buffer.from("RIFF\x10\x00\x00\x00WEBP", "latin1");
+const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9]);
+const missingUuid = "00000000-0000-4000-8000-000000000000";
 
 let runtime: Awaited<ReturnType<typeof setup>>;
 before(async () => {
+  setFileStorageForTests(storage);
   runtime = await setup();
 });
 after(async () => {
+  setFileStorageForTests(undefined);
   runtime?.server.close();
   await engine.close();
 });
+async function uploadAttachment(
+  entryId: number,
+  account: Account | undefined,
+  bytes: Buffer,
+  fileName: string,
+  caption?: string,
+) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/octet-stream",
+    "X-File-Name": encodeURIComponent(fileName),
+  };
+  if (caption) headers["X-File-Caption"] = encodeURIComponent(caption);
+  if (account) headers.Authorization = `Bearer ${account.token}`;
+  const response = await fetch(`${runtime.base}/api/training-book/entries/${entryId}/attachments`, {
+    method: "POST",
+    body: new Uint8Array(bytes),
+    headers,
+  });
+  const body = await response.json().catch(() => null);
+  const label = Object.keys(accounts).find((key) => accounts[key] === account) ?? "anonymous";
+  console.log("POST", `/api/training-book/entries/${entryId}/attachments`, label, "=>", response.status);
+  return { status: response.status, body };
+}
+async function downloadAttachment(entryId: number, attachmentId: string, account?: Account) {
+  const response = await fetch(`${runtime.base}/api/training-book/entries/${entryId}/attachments/${attachmentId}`, {
+    headers: account ? { Authorization: `Bearer ${account.token}` } : {},
+  });
+  const label = Object.keys(accounts).find((key) => accounts[key] === account) ?? "anonymous";
+  console.log("GET", `/api/training-book/entries/${entryId}/attachments/${attachmentId}`, label, "=>", response.status);
+  return response;
+}
 async function expect(status: number, path: string, account?: Account, data?: unknown, patch = false) {
   const method = patch ? "PATCH" : data ? "POST" : "GET";
   const response = await request(
@@ -175,10 +228,18 @@ test("activation, conflict protection, scope, ordinary and confidential record l
   const portfolio = {
     section: "portfolio",
     date: entry.date,
-    values: { topic: "Example", details: "Test" },
+    values: { category: "Achievements", topic: "Example", details: "Test" },
     reviewerId: hod.id,
     photo: image,
   };
+  await expect(400, "/entries", student, {
+    ...portfolio,
+    values: { topic: "Missing heading", details: "Test" },
+  });
+  await expect(400, "/entries", student, {
+    ...portfolio,
+    values: { category: "Unknown heading", topic: "Bad heading", details: "Test" },
+  });
   const award = await expect(200, "/entries", student, portfolio);
   const media = "/entries/" + award.id + "/image";
   await expect(401, media);
@@ -187,6 +248,68 @@ test("activation, conflict protection, scope, ordinary and confidential record l
   assert.equal((await expect(200, media, student)).jpeg, image);
   assert.ok(!JSON.stringify(await expect(200, "/entries", student)).includes(image));
   await expect(400, "/entries", student, { ...portfolio, photo: "data:text/html;base64,AAAA" });
+
+  // Portfolio multi-file R2 attachments: PDF, JPEG, PNG, WebP + auth matrix (401/403/200/404)
+  const attListPath = `/entries/${award.id}/attachments`;
+  await expect(401, attListPath);
+  await expect(403, attListPath, peer);
+  await expect(403, attListPath, other);
+  await expect(403, attListPath, outside);
+  await expect(404, "/entries/999999/attachments", student);
+  assert.deepEqual(await expect(200, attListPath, student), []);
+  await expect(200, attListPath, hod);
+
+  assert.equal((await uploadAttachment(award.id, undefined, pdfBytes, "poster.pdf")).status, 401);
+  assert.equal((await uploadAttachment(award.id, peer, pdfBytes, "poster.pdf")).status, 403);
+  assert.equal((await uploadAttachment(award.id, hod, pdfBytes, "poster.pdf")).status, 403);
+  assert.equal((await uploadAttachment(award.id, outside, pdfBytes, "poster.pdf")).status, 403);
+  assert.equal((await uploadAttachment(999999, student, pdfBytes, "poster.pdf")).status, 404);
+  assert.equal((await uploadAttachment(p, student, pdfBytes, "posting.pdf")).status, 400);
+  assert.equal((await uploadAttachment(award.id, student, Buffer.from("not a file"), "bad.txt")).status, 415);
+  assert.equal(
+    (await uploadAttachment(award.id, student, Buffer.concat([jpegBytes, Buffer.alloc(5 * 1024 * 1024)]), "big.jpg"))
+      .status,
+    413,
+  );
+
+  const upPdf = await uploadAttachment(award.id, student, pdfBytes, "../poster.pdf", "Synthetic poster");
+  assert.equal(upPdf.status, 201);
+  assert.equal(upPdf.body.contentType, "application/pdf");
+  assert.equal(upPdf.body.fileName, "poster.pdf");
+  assert.equal(upPdf.body.caption, "Synthetic poster");
+  assert.equal((await uploadAttachment(award.id, student, pngBytes, "case.png", "Synthetic PNG")).status, 201);
+  assert.equal((await uploadAttachment(award.id, student, webpBytes, "cert.webp")).status, 201);
+  const upJpeg = await uploadAttachment(award.id, student, jpegBytes, "stage.jpg");
+  assert.equal(upJpeg.status, 201);
+
+  const listedWithFiles = await expect(200, "/entries?section=portfolio", student);
+  assert.equal(listedWithFiles[0].attachmentCount, 4);
+
+  const pdfDlAnon = await downloadAttachment(award.id, upPdf.body.id);
+  assert.equal(pdfDlAnon.status, 401);
+  const pdfDlPeer = await downloadAttachment(award.id, upPdf.body.id, peer);
+  assert.equal(pdfDlPeer.status, 403);
+  const pdfDlOther = await downloadAttachment(award.id, upPdf.body.id, other);
+  assert.equal(pdfDlOther.status, 403);
+  const pdfDlMiss = await downloadAttachment(award.id, missingUuid, student);
+  assert.equal(pdfDlMiss.status, 404);
+  const pdfDlOwner = await downloadAttachment(award.id, upPdf.body.id, student);
+  assert.equal(pdfDlOwner.status, 200);
+  assert.equal(pdfDlOwner.headers.get("x-content-type-options"), "nosniff");
+  assert.match(pdfDlOwner.headers.get("cache-control") ?? "", /no-store/);
+  assert.deepEqual(Buffer.from(await pdfDlOwner.arrayBuffer()), pdfBytes);
+  assert.equal((await downloadAttachment(award.id, upPdf.body.id, hod)).status, 200);
+
+  const deletePath = `${attListPath}/${upJpeg.body.id}`;
+  assert.equal((await request(runtime.base, "/training-book" + deletePath, undefined, "DELETE")).status, 401);
+  assert.equal((await request(runtime.base, "/training-book" + deletePath, peer, "DELETE")).status, 403);
+  assert.equal((await request(runtime.base, "/training-book" + deletePath, hod, "DELETE")).status, 403);
+  assert.equal((await request(runtime.base, `/training-book${attListPath}/${missingUuid}`, student, "DELETE")).status, 404);
+  assert.equal((await request(runtime.base, "/training-book" + deletePath, student, "DELETE")).status, 200);
+  assert.equal(objects.has(trainingAttachmentKey(upJpeg.body.id)), true);
+  await cleanUpTrainingAttachments();
+  assert.equal(objects.has(trainingAttachmentKey(upJpeg.body.id)), false);
+
   const marks = {
     section: "marks",
     date: posting.date,
@@ -204,6 +327,12 @@ test("activation, conflict protection, scope, ordinary and confidential record l
   });
   assert.equal(edited.status, 200);
   await expect(200, "/entries/" + award.id + "/review", hod, { verify: true, revision: 3 });
+  assert.equal((await uploadAttachment(award.id, student, pdfBytes, "locked.pdf")).status, 409);
+  assert.equal(
+    (await request(runtime.base, `/training-book${attListPath}/${upPdf.body.id}`, student, "DELETE")).status,
+    409,
+  );
+  assert.equal(portfolioCategories.length, 5);
 });
 test("all 22 registers plus course and portfolio validate, rejecting undeclared fields", () => {
   assert.equal(bookRegisters.length, 24);

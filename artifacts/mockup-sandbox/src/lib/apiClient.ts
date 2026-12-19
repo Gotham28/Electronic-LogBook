@@ -344,15 +344,29 @@ export function apiPutFile<T = any>(path: string, file: Blob, fileName: string):
   return uploadFile(path, file, fileName, "PUT");
 }
 
-export function apiPostFile<T>(path: string, file: File): Promise<T> {
-  return uploadFile(path, file, file.name, "POST");
+export function apiPostFile<T>(
+  path: string,
+  file: File,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  return uploadFile(path, file, file.name, "POST", extraHeaders);
 }
 
-function uploadFile<T>(path: string, file: Blob, fileName: string, method: "PUT" | "POST"): Promise<T> {
+function uploadFile<T>(
+  path: string,
+  file: Blob,
+  fileName: string,
+  method: "PUT" | "POST",
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   return fetchWithAuth(path, {
     method,
     body: file,
-    headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(fileName) },
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(fileName),
+      ...extraHeaders,
+    },
   });
 }
 
