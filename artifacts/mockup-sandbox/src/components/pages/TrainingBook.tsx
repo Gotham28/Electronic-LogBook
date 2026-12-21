@@ -352,6 +352,7 @@ function Editor({
   const [posting, setPosting] = useState(editing?.postingId ?? 0);
   const [photo, setPhoto] = useState<string>();
   const [staged, setStaged] = useState<StagedFile[]>([]);
+  const [existingAttachmentCount, setExistingAttachmentCount] = useState(editing?.attachmentCount ?? 0);
   const [savedId, setSavedId] = useState<number | undefined>(editing?.id);
   const [savedRevision, setSavedRevision] = useState<number | undefined>(editing?.revision);
   const [busy, setBusy] = useState(false);
@@ -362,7 +363,10 @@ function Editor({
       (section.signer !== "HOD" && (section.signer !== "Guide" || s.id === summary.profile?.mentorId)),
   );
   const people = section.staff ? summary.residents : reviewers;
-  const [person, setPerson] = useState(editing?.reviewerId ?? (people.length === 1 ? people[0].id : 0));
+  const [person, setPerson] = useState(
+    editing ? (section.staff ? editing.studentId : editing.reviewerId) : people.length === 1 ? people[0].id : 0,
+  );
+  const maxNewFiles = Math.max(0, TRAINING_ATTACHMENT_MAX_COUNT - existingAttachmentCount);
   const patientFields = ["cases", "procedures"].includes(section.id);
   const set = (k: string, v: string) => setValues((old) => ({ ...old, [k]: v }));
   const entryAlreadyCreated = !editing && savedId !== undefined;
@@ -604,8 +608,11 @@ function Editor({
       {section.attachments && (
         <div className="space-y-3 rounded-xl border border-card-edge bg-mist/50 p-4">
           <div className="space-y-1">
-            <p className="font-semibold">Images &amp; PDFs (optional, up to {TRAINING_ATTACHMENT_MAX_COUNT} files)</p>
+            <p className="font-semibold">Images &amp; PDFs (optional, up to {TRAINING_ATTACHMENT_MAX_COUNT} files total)</p>
             <p className="text-xs text-helper">
+              {existingAttachmentCount > 0
+                ? `${existingAttachmentCount} attached · ${staged.length} queued · ${Math.max(0, maxNewFiles - staged.length)} remaining. `
+                : ""}
               JPEG, PNG or WebP up to 5 MB each; PDF up to 10 MB each. Keep patient names, IP numbers and identifiable
               faces out of descriptions, captions, images and PDFs.
             </p>
@@ -615,7 +622,7 @@ function Editor({
             type="file"
             multiple
             accept="application/pdf,image/jpeg,image/png,image/webp"
-            disabled={busy || staged.length >= TRAINING_ATTACHMENT_MAX_COUNT}
+            disabled={busy || staged.length >= maxNewFiles}
             aria-label="Attach images or PDFs"
             onChange={(e) => {
               const files = Array.from(e.target.files ?? []);
@@ -624,8 +631,8 @@ function Editor({
               const errors: string[] = [];
               const accepted: StagedFile[] = [];
               for (const file of files) {
-                if (staged.length + accepted.length >= TRAINING_ATTACHMENT_MAX_COUNT) {
-                  errors.push(`Maximum ${TRAINING_ATTACHMENT_MAX_COUNT} files per upload.`);
+                if (existingAttachmentCount + staged.length + accepted.length >= TRAINING_ATTACHMENT_MAX_COUNT) {
+                  errors.push(`Maximum ${TRAINING_ATTACHMENT_MAX_COUNT} files per entry.`);
                   break;
                 }
                 const err = attachmentValidationError(file);
@@ -675,7 +682,7 @@ function Editor({
           {editing && (
             <div className="space-y-1 border-t border-card-edge pt-2">
               <p className="text-sm font-semibold">Existing attachments</p>
-              <AttachmentPanel entryId={editing.id} canEdit onCountChange={() => {}} />
+              <AttachmentPanel entryId={editing.id} canEdit onCountChange={setExistingAttachmentCount} />
             </div>
           )}
         </div>
@@ -824,13 +831,15 @@ function Entry({
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState("");
   const [filesOpen, setFilesOpen] = useState(false);
-  const [attachmentCount, setAttachmentCount] = useState(row.attachmentCount ?? 0);
+  const [attachmentCount, setAttachmentCount] = useState<number | undefined>(row.attachmentCount);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const path = base + "/entries/" + row.id;
   const privateFields = ["cases", "procedures"].includes(row.section);
   const canEditAttachments = Boolean(section.attachments && student && row.status !== "verified");
-  const showAttachmentsButton = Boolean(section.attachments && (attachmentCount > 0 || canEditAttachments));
+  const showAttachmentsButton = Boolean(
+    section.attachments && (attachmentCount === undefined || attachmentCount > 0 || canEditAttachments),
+  );
   const run = async (task: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -917,9 +926,11 @@ function Entry({
             <Paperclip size={15} aria-hidden="true" />
             {filesOpen
               ? "Hide attachments"
-              : attachmentCount > 0
-                ? `Attachments (${attachmentCount})`
-                : "Attach files"}
+              : attachmentCount === undefined
+                ? "Attachments"
+                : attachmentCount > 0
+                  ? `Attachments (${attachmentCount})`
+                  : "Attach files"}
           </button>
         )}
         {student && !section.staff && row.status !== "verified" && (
@@ -980,11 +991,12 @@ function pageOfEntries(filter: string, search: string) {
     ? apiPost<BookEntry[]>(base + "/search?" + filter, { search })
     : apiGet<BookEntry[]>(base + "/entries?" + filter);
 }
-async function fetchEntries(section = "") {
+async function fetchEntries(section = "", includeAttachments = false) {
   const rows: BookEntry[] = [];
   let end = "";
+  const extra = includeAttachments ? "&includeAttachments=1" : "";
   for (;;) {
-    const page = await apiGet<BookEntry[]>(base + "/entries?section=" + section + end);
+    const page = await apiGet<BookEntry[]>(base + "/entries?section=" + section + extra + end);
     rows.push(...page);
     if (page.length < 100) return rows;
     end = "&before=" + page[page.length - 1].id;
@@ -1004,7 +1016,8 @@ export default function TrainingBook({
   const student = role === "Student";
   const [summary, setSummary] = useState<BookSummary>();
   const [rows, setRows] = useState<BookEntry[]>([]);
-  const [error, setError] = useState("");
+  const [overviewError, setOverviewError] = useState("");
+  const [entriesError, setEntriesError] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [portfolioHeading, setPortfolioHeading] = useState("");
@@ -1013,6 +1026,7 @@ export default function TrainingBook({
   const [more, setMore] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [version, setVersion] = useState(0);
+  const [entriesVersion, setEntriesVersion] = useState(0);
   const [editor, setEditor] = useState<{ row?: BookEntry; reference?: Reference } | null>(
     path.endsWith("/new") ? {} : null,
   );
@@ -1021,29 +1035,53 @@ export default function TrainingBook({
   const filter = new URLSearchParams({ section: bookById(key)?.id ?? "", status }).toString();
   const refresh = () => {
     setSummary(undefined);
-    setError("");
+    setOverviewError("");
+    setEntriesError("");
     setVersion((v) => v + 1);
+  };
+  const retryEntries = () => {
+    setEntriesError("");
+    setEntriesVersion((v) => v + 1);
   };
   useEffect(() => {
     let current = true;
-    setFetching(true);
+    setOverviewError("");
     Promise.all([
       apiGet<BookSummary>(base + "/overview"),
-      print ? fetchEntries() : pageOfEntries(filter, query),
       print ? [] : apiGet<Array<{ section: string; status: string; total: number }>>(base + "/entries?counts=1"),
       student && !print ? Promise.all([fetchEntries("units"), fetchEntries("external")]) : [],
     ])
-      .then(([profile, entries, stats, linked]) => {
+      .then(([profile, stats, linked]) => {
         if (current) {
-          setRows(entries);
           setSummary(profile);
           setCounts(stats);
-          setMore(entries.length === 100);
           setPostings(linked.flat());
         }
       })
       .catch((e) => {
-        if (current) setError(message(e));
+        if (current) setOverviewError(message(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [version, print, student]);
+  useEffect(() => {
+    let current = true;
+    setFetching(true);
+    setEntriesError("");
+    (print ? fetchEntries("", true) : pageOfEntries(filter, query))
+      .then((entries) => {
+        if (current) {
+          setRows(entries);
+          setMore(entries.length === 100);
+        }
+      })
+      .catch((e) => {
+        if (current) {
+          setRows([]);
+          setMore(false);
+          setEntriesError(message(e));
+        }
       })
       .finally(() => {
         if (current) setFetching(false);
@@ -1051,11 +1089,20 @@ export default function TrainingBook({
     return () => {
       current = false;
     };
-  }, [version, filter, query, print, student]);
-  if (error)
+  }, [version, entriesVersion, filter, query, print]);
+  if (overviewError)
     return (
       <div role="alert" className={card}>
-        {error}{" "}
+        {overviewError}{" "}
+        <button className={subtle} onClick={refresh}>
+          Retry
+        </button>
+      </div>
+    );
+  if (print && entriesError)
+    return (
+      <div role="alert" className={card}>
+        {entriesError}{" "}
         <button className={subtle} onClick={refresh}>
           Retry
         </button>
@@ -1067,7 +1114,15 @@ export default function TrainingBook({
         Loading training records…
       </p>
     );
-  if (print && summary.profile) return <TrainingPrint rows={rows} profile={summary.profile} />;
+  if (print && summary.profile) {
+    return fetching ? (
+      <p role="status" className="p-6">
+        Loading training records…
+      </p>
+    ) : (
+      <TrainingPrint rows={rows} profile={summary.profile} />
+    );
+  }
   const canAdd =
     section && (student ? !section.staff : section.staff && (role === "HOD" || section.signer !== "HOD"));
   const count = (register?: string, state?: string) =>
@@ -1078,12 +1133,13 @@ export default function TrainingBook({
     );
   const loadMore = async () => {
     setFetching(true);
+    setEntriesError("");
     try {
       const page = await pageOfEntries(filter + "&before=" + rows[rows.length - 1].id, query);
       setRows((old) => old.concat(page));
       setMore(page.length === 100);
     } catch (e) {
-      setError(message(e));
+      setEntriesError(message(e));
     } finally {
       setFetching(false);
     }
@@ -1142,26 +1198,33 @@ export default function TrainingBook({
       ) : (
         <>
           {section?.id === "portfolio" && (
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Portfolio headings">
-              {["", ...portfolioCategories].map((heading) => {
-                const active = portfolioHeading === heading;
-                const headingCount = heading
-                  ? rows.filter((r) => r.values.category === heading).length
-                  : rows.length;
-                return (
-                  <button
-                    key={heading || "all"}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={active ? primary : subtle}
-                    onClick={() => setPortfolioHeading(heading)}
-                  >
-                    {heading || "All headings"}
-                    {headingCount > 0 ? ` (${headingCount})` : ""}
-                  </button>
-                );
-              })}
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Portfolio headings">
+                {["", ...portfolioCategories].map((heading) => {
+                  const active = portfolioHeading === heading;
+                  const headingCount = heading
+                    ? rows.filter((r) => r.values.category === heading).length
+                    : rows.length;
+                  return (
+                    <button
+                      key={heading || "all"}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={active ? primary : subtle}
+                      onClick={() => setPortfolioHeading(heading)}
+                    >
+                      {heading || "All headings"}
+                      {headingCount > 0 ? ` (${headingCount})` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              {more && (
+                <p className="text-xs text-helper">
+                  Heading tabs and counts reflect loaded records only. Use Show more below to include older entries.
+                </p>
+              )}
             </div>
           )}
           {!section && (
@@ -1238,7 +1301,14 @@ export default function TrainingBook({
               <option value="returned">Returned</option>
             </select>
           </div>
-          {section?.id === "portfolio" ? (
+          {entriesError ? (
+            <div role="alert" className={card + " flex flex-wrap items-center justify-between gap-2"}>
+              <span>{entriesError}</span>
+              <button className={subtle} onClick={retryEntries}>
+                Retry
+              </button>
+            </div>
+          ) : section?.id === "portfolio" ? (
             (() => {
               const visible = portfolioHeading
                 ? rows.filter((r) => r.values.category === portfolioHeading)

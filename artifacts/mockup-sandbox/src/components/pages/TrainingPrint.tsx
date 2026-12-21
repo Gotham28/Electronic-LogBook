@@ -156,40 +156,53 @@ export function TrainingPrint({
   const [attachments, setAttachments] = useState<Record<number, PrintAttachment[]>>({});
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     const objectUrls: string[] = [];
+    setReady(false);
+    setError(false);
     const load = async () => {
       const loaded: Record<number, string> = {};
       const loadedAttachments: Record<number, PrintAttachment[]> = {};
-      for (const row of rows.filter((r) => r.hasPhoto)) {
-        if (!live) return;
-        const { jpeg } = await apiGet<{ jpeg: string }>("/api/training-book/entries/" + row.id + "/image");
-        const img = new Image();
-        img.src = jpeg;
-        await img.decode();
-        loaded[row.id] = jpeg;
-      }
-      for (const row of rows.filter((r) => (r.attachmentCount ?? 0) > 0)) {
-        if (!live) return;
-        const list = await apiGet<TrainingAttachment[]>("/api/training-book/entries/" + row.id + "/attachments");
-        const resolved: PrintAttachment[] = [];
-        for (const item of list) {
-          if (!live) return;
-          if (item.contentType === "application/pdf") {
-            resolved.push(item);
-            continue;
-          }
-          const blob = await apiGetBlob("/api/training-book/entries/" + row.id + "/attachments/" + item.id);
-          const url = URL.createObjectURL(blob);
-          objectUrls.push(url);
-          const img = new Image();
-          img.src = url;
-          await img.decode();
-          resolved.push({ ...item, imageUrl: url });
-        }
-        loadedAttachments[row.id] = resolved;
-      }
+      const photoEntries = rows.filter((r) => r.hasPhoto);
+      const attachmentEntries = rows.filter((r) => (r.attachmentCount ?? 0) > 0);
+      await Promise.all([
+        Promise.all(
+          photoEntries.map(async (row) => {
+            const { jpeg } = await apiGet<{ jpeg: string }>("/api/training-book/entries/" + row.id + "/image");
+            if (!live) return;
+            const img = new Image();
+            img.src = jpeg;
+            await img.decode();
+            loaded[row.id] = jpeg;
+          }),
+        ),
+        Promise.all(
+          attachmentEntries.map(async (row) => {
+            const list = await apiGet<TrainingAttachment[]>(
+              "/api/training-book/entries/" + row.id + "/attachments",
+            );
+            if (!live) return;
+            const resolved = await Promise.all(
+              list.map(async (item): Promise<PrintAttachment> => {
+                if (item.contentType === "application/pdf") return item;
+                const blob = await apiGetBlob(
+                  "/api/training-book/entries/" + row.id + "/attachments/" + item.id,
+                );
+                if (!live) return item;
+                const url = URL.createObjectURL(blob);
+                objectUrls.push(url);
+                const img = new Image();
+                img.src = url;
+                await img.decode();
+                return { ...item, imageUrl: url };
+              }),
+            );
+            loadedAttachments[row.id] = resolved;
+          }),
+        ),
+      ]);
       if (live) {
         setImages(loaded);
         setAttachments(loadedAttachments);
@@ -203,7 +216,7 @@ export function TrainingPrint({
       live = false;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [rows]);
+  }, [rows, attempt]);
   const course = rows.find((row) => row.section === "course");
   const registers = bookRegisters.slice(1);
   const ordered = [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
@@ -215,9 +228,12 @@ export function TrainingPrint({
           Print / Save PDF
         </button>
         {!ready && (
-          <span role="status">
-            {error ? "Attachment unavailable. Reload before printing." : "Preparing images and attachments…"}
-          </span>
+          <>
+            <span role="status">
+              {error ? "Attachment unavailable. Retry before printing." : "Preparing images and attachments…"}
+            </span>
+            {error && <button onClick={() => setAttempt((a) => a + 1)}>Retry</button>}
+          </>
         )}
       </nav>
       {ready && (

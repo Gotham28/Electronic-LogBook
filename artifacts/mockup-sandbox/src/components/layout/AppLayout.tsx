@@ -536,12 +536,16 @@ export function AppLayout({
     const items = navigationForRole(activeRole, dashboardData, loadingBadges, config, demoMode, academicLogbook, department, label, labels)
       .map((item) => (item.href === "/academics" && academicLogbook ? { ...item, title: academicLogbook.title } : item));
     const ordered = studentNavOrder.length ? applyNavOrder(items, studentNavOrder) : items;
+    const hasTrainingBook = !demoMode && !isDepartmentSwitching && config?.enabledFeatures?.trainingBook === true;
     if (activeRole === "Student" && !isDepartmentSwitching) {
       // The Mochi entry is how a resident reaches the page on desktop, where the bottom bar is hidden.
-      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0,
-        { title: "Logbook", icon: BookOpen, href: "/logbook" }, { title: "Mochi", icon: MessageCircle, href: "/mochi" });
+      // When trainingBook is enabled, /logbook just redirects to /training-book, so skip the duplicate link.
+      const desktopItems = hasTrainingBook
+        ? [{ title: "Mochi", icon: MessageCircle, href: "/mochi" }]
+        : [{ title: "Logbook", icon: BookOpen, href: "/logbook" }, { title: "Mochi", icon: MessageCircle, href: "/mochi" }];
+      ordered.splice(ordered.findIndex((item) => item.href === "/") + 1, 0, ...desktopItems);
     }
-    if (!demoMode && !isDepartmentSwitching && config?.enabledFeatures?.trainingBook) {
+    if (hasTrainingBook) {
       ordered.splice(1, 0, { title: activeRole === "Student" ? "Paediatrics registers" : "Paediatrics reviews", icon: BookOpen, href: "/training-book" });
     }
     return ordered;
