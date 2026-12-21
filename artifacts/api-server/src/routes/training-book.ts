@@ -51,7 +51,12 @@ function id(value: unknown) {
   check(Number.isSafeInteger(n) && n > 0 && n <= 2147483647, 400, "Invalid record number");
   return n;
 }
-// Never forward database exception details or request bodies to logs.
+// Never forward database exception details or request bodies to logs; only safe 5-char PG codes.
+function safePgCode(error: unknown): string {
+  const err = error as { code?: string; cause?: { code?: string } } | null | undefined;
+  const code = err?.cause?.code ?? err?.code;
+  return typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "UNEXPECTED";
+}
 function guarded(fn: (req: Request, res: Response) => Promise<unknown>): RequestHandler {
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
@@ -62,12 +67,12 @@ function guarded(fn: (req: Request, res: Response) => Promise<unknown>): Request
         res.status(e.status).json({ message: e.message });
         return;
       }
-      const err = e as { code?: string; cause?: { code?: string } };
-      if ((err.cause?.code ?? err.code) === "23505") {
+      const code = safePgCode(e);
+      if (code === "23505") {
         res.status(409).json({ message: "A record for this period already exists" });
         return;
       }
-      req.log?.error({ status: 500 }, "Training register request failed");
+      req.log?.error({ status: 500, code }, "Training register request failed");
       res.status(500).json({ message: "Could not process the training register" });
     }
   };
@@ -156,12 +161,16 @@ const listEntries = guarded(async (req, res) => {
   const filter = sql`${section ? sql`AND e.section=${section}` : sql``}
     ${status ? sql`AND e.status=${status}` : sql``}
     ${search ? sql`AND strpos(lower(concat_ws(' ',u.full_name,e.section,e.entry_date::text,e.fields::text)),lower(${search}))>0` : sql``}`;
+  const includeAttachments =
+    bookById(section)?.attachments === true || req.query.includeAttachments === "1";
+  const attachmentCountColumn = includeAttachments
+    ? sql`, (SELECT count(*)::int FROM training_attachments a WHERE a.entry_id=e.id) AS "attachmentCount"`
+    : sql``;
   const rows = (
     await db.execute(sql`SELECT e.id,e.section,e.student_id AS "studentId",u.full_name AS resident,
     e.entry_date::text AS date,e.fields AS values,e.posting_id AS "postingId",e.status,e.note,e.revision,
     e.reviewer_id AS "reviewerId",f.full_name AS reviewer,v.full_name AS "signedBy",e.signed_at AS "signedAt",
-    EXISTS(SELECT 1 FROM training_images p WHERE p.entry_id=e.id) AS "hasPhoto",
-    (SELECT count(*)::int FROM training_attachments a WHERE a.entry_id=e.id) AS "attachmentCount"
+    EXISTS(SELECT 1 FROM training_images p WHERE p.entry_id=e.id) AS "hasPhoto"${attachmentCountColumn}
     FROM training_entries e JOIN students s ON e.student_id=s.id JOIN users u ON u.id=s.user_id
     JOIN users f ON f.id=e.reviewer_id LEFT JOIN users v ON v.id=e.signed_by
     WHERE ${access} ${filter} AND e.id<${before} ORDER BY e.id DESC LIMIT 100`)
@@ -361,6 +370,18 @@ router.post(
       check(actor.role === "student" && row.user_id === actor.id);
       check(bookById(row.section)?.attachments === true, 400, "Attachments are unavailable for this register");
       check(row.status !== "verified", 409, "This record is locked");
+      const currentTotal = Number(
+        (
+          await tx.execute(sql`
+            SELECT count(*)::int AS total FROM training_attachments WHERE entry_id = ${entryId}
+          `)
+        ).rows[0]?.total ?? 0,
+      );
+      check(
+        currentTotal < TRAINING_ATTACHMENT_MAX_COUNT,
+        409,
+        `Each entry can have at most ${TRAINING_ATTACHMENT_MAX_COUNT} attachments`,
+      );
     });
     if (rejectExpiredResidentWrite(req, res)) return;
     const bytes = req.body;
@@ -375,11 +396,13 @@ router.post(
     const safeName = cleanAttachmentName(req.get("X-File-Name"), detected.extension);
     const readyAt = new Date(Date.now() + TRAINING_ATTACHMENT_UPLOAD_GRACE_MS);
 
-    // Register a cleanup job before uploading so an interrupted request cannot orphan an R2 object.
+    // Register a cleanup job and upload to R2 outside any DB transaction/row lock so slow
+    // mobile uploads never hold Postgres locks or pool connections during network I/O.
     await db.execute(sql`
       INSERT INTO training_attachment_cleanup(id, ready_at)
       VALUES (${attachmentId}, ${readyAt})
     `);
+    await getFileStorage().put(trainingAttachmentKey(attachmentId), bytes, detected.contentType);
 
     const saved = await db.transaction(async (tx) => {
       const row = await owned(tx, actor, entryId);
@@ -404,7 +427,6 @@ router.post(
         `)
       ).rows[0];
       check(job, 409, "The upload expired. Please try again.");
-      await getFileStorage().put(trainingAttachmentKey(attachmentId), bytes, detected.contentType);
       const [inserted] = (
         await tx.execute(sql`
           INSERT INTO training_attachments(id, entry_id, file_name, content_type, byte_size, caption)

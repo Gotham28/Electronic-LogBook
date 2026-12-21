@@ -11,6 +11,13 @@ export function trainingAttachmentKey(id: string) {
   return `training-attachments/${id}`;
 }
 
+/** Extract only a 5-character PostgreSQL SQLSTATE code; never log error text or parameters. */
+function safePgCode(error: unknown): string {
+  const err = error as { code?: string; cause?: { code?: string } } | null | undefined;
+  const code = err?.cause?.code ?? err?.code;
+  return typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : "UNEXPECTED";
+}
+
 export async function cleanUpTrainingAttachments() {
   const now = new Date();
   const jobs = (
@@ -54,8 +61,8 @@ export function startTrainingAttachmentCleanup() {
   let active: Promise<void> | undefined;
   const run = () => {
     active ??= cleanUpTrainingAttachments()
-      .catch(() => {
-        logger.error({ status: 500 }, "Could not process training attachment cleanup");
+      .catch((error) => {
+        logger.error({ status: 500, code: safePgCode(error) }, "Could not process training attachment cleanup");
       })
       .finally(() => {
         active = undefined;

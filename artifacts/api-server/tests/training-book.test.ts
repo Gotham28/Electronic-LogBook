@@ -282,6 +282,14 @@ test("activation, conflict protection, scope, ordinary and confidential record l
   const upJpeg = await uploadAttachment(award.id, student, jpegBytes, "stage.jpg");
   assert.equal(upJpeg.status, 201);
 
+  const listedIndex = await expect(200, "/entries", student);
+  const indexPortfolio = listedIndex.find((row: any) => row.id === award.id);
+  assert.ok(indexPortfolio);
+  assert.equal("attachmentCount" in indexPortfolio, false);
+  const listedCases = await expect(200, "/entries?section=cases", student);
+  assert.equal("attachmentCount" in listedCases[0], false);
+  const listedWithFlag = await expect(200, "/entries?includeAttachments=1", student);
+  assert.equal(listedWithFlag.find((row: any) => row.id === award.id).attachmentCount, 4);
   const listedWithFiles = await expect(200, "/entries?section=portfolio", student);
   assert.equal(listedWithFiles[0].attachmentCount, 4);
 
@@ -309,6 +317,12 @@ test("activation, conflict protection, scope, ordinary and confidential record l
   assert.equal(objects.has(trainingAttachmentKey(upJpeg.body.id)), true);
   await cleanUpTrainingAttachments();
   assert.equal(objects.has(trainingAttachmentKey(upJpeg.body.id)), false);
+
+  // Enforce max 10 attachments per entry (3 remain after delete; add 7 more -> 10 ok, 11th -> 409)
+  for (let i = 4; i <= 10; i++) {
+    assert.equal((await uploadAttachment(award.id, student, pngBytes, `extra-${i}.png`)).status, 201);
+  }
+  assert.equal((await uploadAttachment(award.id, student, pngBytes, "extra-11.png")).status, 409);
 
   const marks = {
     section: "marks",
